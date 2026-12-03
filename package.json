@@ -1,9 +1,0 @@
-{
-  "name":"internal-audit-downstream",
-  "private":true,
-  "version":"0.1.0",
-  "type":"module",
-  "scripts":{"dev":"vite --config frontend/vite.config.ts","build":"tsc -b && vite build --config frontend/vite.config.ts","dev:api":"wrangler dev backend/src/index.ts","db:local":"wrangler d1 execute ia-downstream --local --file=backend/migrations/0001_initial.sql","deploy:api":"wrangler deploy backend/src/index.ts","deploy:web":"wrangler pages deploy frontend/dist"},
-  "dependencies":{"@vitejs/plugin-react":"latest","drizzle-orm":"latest","hono":"latest","lucide-react":"latest","react":"latest","react-dom":"latest","zod":"latest"},
-  "devDependencies":{"@cloudflare/workers-types":"latest","@types/react":"latest","@types/react-dom":"latest","autoprefixer":"latest","bcryptjs":"latest","typescript":"latest","vite":"latest","wrangler":"latest","tailwindcss":"latest","postcss":"latest"}
-}
