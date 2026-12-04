@@ -1,5 +1,5 @@
 // Klien API — semua request lewat sini
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8787';
+const API_URL = import.meta.env.VITE_API_URL || 'https://ia-ds-backend.yudatriutomo6.workers.dev';
 
 export function getToken() { return localStorage.getItem('token'); }
 export function setToken(t: string) { localStorage.setItem('token', t); }
