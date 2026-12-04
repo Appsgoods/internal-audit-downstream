@@ -1,7 +1,55 @@
-import {Hono} from "hono";import {cors} from "hono/cors";import authRoutes from "./routes/auth";import findings from "./routes/findings";import admin from "./routes/admin";import type {Env} from "./middleware/auth";import {verify} from "hono/jwt";
-const app=new Hono<Env>();app.use("*",cors({origin:["http://localhost:5173"],allowHeaders:["Content-Type","Authorization"],allowMethods:["GET","POST","PATCH","OPTIONS"]}));
-app.get("/health",c=>c.json({status:"ok",app:"IA-DS"}));app.route("/api/auth",authRoutes);
-app.use("/api/findings/*",async(c,next)=>{const h=c.req.header("Authorization");if(!h?.startsWith("Bearer "))return c.json({message:"Silakan login"},401);try{const p=await verify(h.slice(7),c.env.JWT_SECRET);const user=await c.env.DB.prepare("SELECT id,nama,email,role,departemen FROM users WHERE id=? AND is_active=1").bind(p.id).first<any>();if(!user)return c.json({message:"Akun tidak aktif"},401);c.set("user",user);await next()}catch{return c.json({message:"Sesi tidak valid"},401)}});
-app.use("/api/admin/*",async(c,next)=>{const h=c.req.header("Authorization");if(!h?.startsWith("Bearer "))return c.json({message:"Silakan login"},401);try{const p=await verify(h.slice(7),c.env.JWT_SECRET);const user=await c.env.DB.prepare("SELECT id,nama,email,role,departemen FROM users WHERE id=? AND is_active=1").bind(p.id).first<any>();if(!user||user.role!=="Admin")return c.json({message:"Akses ditolak"},403);c.set("user",user);await next()}catch{return c.json({message:"Sesi tidak valid"},401)}});
-app.route("/api/findings",findings);app.route("/api/admin",admin);
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import type { Env } from "./middleware/auth";
+import { auth, allow } from "./middleware/auth";
+import authRoutes from "./routes/auth";
+import findingsRoutes from "./routes/findings";
+import adminRoutes from "./routes/admin";
+import dashboardRoutes from "./routes/dashboard";
+
+const app = new Hono<Env>();
+
+// CORS - ganti dengan origin frontend yang sebenarnya
+app.use(
+  "*",
+  cors({
+    origin: (origin) => origin,
+    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowHeaders: ["Content-Type", "Authorization"],
+    credentials: true,
+  })
+);
+
+// Health check (termasuk tes D1)
+app.get("/health", async (c) => {
+  try {
+    await c.env.DB.prepare("SELECT 1").first();
+    return c.json({ ok: true, db: "ok" });
+  } catch (e) {
+    return c.json({ ok: false, db: "error", message: String(e) }, 500);
+  }
+});
+
+// Auth publik (login)
+app.route("/api/auth", authRoutes);
+
+// Middleware proteksi
+app.use("/api/findings/*", auth);
+app.use("/api/dashboard/*", auth);
+app.use("/api/admin/*", auth, allow("Admin"));
+
+// Routes
+app.route("/api/findings", findingsRoutes);
+app.route("/api/dashboard", dashboardRoutes);
+app.route("/api/admin", adminRoutes);
+
+// 404
+app.notFound((c) => c.json({ message: "Endpoint tidak ditemukan" }, 404));
+
+// Error handler
+app.onError((err, c) => {
+  console.error("Unhandled error:", err);
+  return c.json({ message: "Terjadi kesalahan pada server" }, 500);
+});
+
 export default app;
