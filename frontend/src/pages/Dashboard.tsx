@@ -5,12 +5,12 @@ import type { DashboardData, Finding, User } from "../types";
 
 type ColorKey = "blue" | "red" | "amber" | "purple" | "green";
 
-const COLOR_MAP: Record<ColorKey, { bg: string; text: string; icon: string }> = {
-  blue: { bg: "bg-blue-50", text: "text-blue-600", icon: "text-blue-500" },
-  red: { bg: "bg-red-50", text: "text-red-600", icon: "text-red-500" },
-  amber: { bg: "bg-amber-50", text: "text-amber-600", icon: "text-amber-500" },
-  purple: { bg: "bg-purple-50", text: "text-purple-600", icon: "text-purple-500" },
-  green: { bg: "bg-emerald-50", text: "text-emerald-600", icon: "text-emerald-500" },
+const COLOR_MAP: Record<ColorKey, { icon: string }> = {
+  blue: { icon: "text-blue-400" },
+  red: { icon: "text-red-400" },
+  amber: { icon: "text-amber-400" },
+  purple: { icon: "text-purple-400" },
+  green: { icon: "text-emerald-400" },
 };
 
 const KPI_CARDS: {
@@ -63,22 +63,22 @@ export default function Dashboard({ user }: { user: User }) {
   }
 
   return (
-    <div className="space-y-5 animate-fadeIn">
-      {/* HERO */}
-      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0d1f2d] via-[#0f4c5c] to-[#0f766e] p-6 lg:p-8 text-white shadow-xl">
+    <div className="space-y-6 animate-fadeIn">
+      {/* HERO SECTION */}
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0d1f2d]/90 via-[#0f4c5c]/80 to-[#0f766e]/60 border border-white/10 backdrop-blur-xl p-6 lg:p-8 text-white shadow-[0_8px_32px_0_rgba(0,0,0,0.4)]">
         <div
-          className="absolute inset-0 opacity-25 pointer-events-none"
+          className="absolute inset-0 opacity-30 pointer-events-none"
           style={{ backgroundImage: "radial-gradient(circle at 85% 15%, #2dd4bf 0, transparent 45%)" }}
-        />
-        <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
+        ></div>
+        <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
           <div className="max-w-xl">
             <div className="text-[10px] uppercase tracking-[.2em] text-teal-300 font-bold mb-2">
               Audit Control Center
             </div>
-            <h2 className="text-2xl lg:text-3xl font-bold leading-tight">
+            <h2 className="text-2xl lg:text-3xl font-black leading-tight drop-shadow-md">
               Selamat datang, {user.nama.split(" ")[0]}
             </h2>
-            <p className="mt-2 text-sm text-teal-50/90">
+            <p className="mt-2 text-sm text-teal-50/80 font-medium">
               Ringkasan real-time kondisi tindak lanjut audit. Klik kartu untuk langsung membuka data terkait.
             </p>
           </div>
@@ -91,14 +91,14 @@ export default function Dashboard({ user }: { user: User }) {
 
       {/* OVERDUE ALERT */}
       {data.overdue_count > 0 && (
-        <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 flex items-center gap-3 text-sm">
-          <span className="text-amber-600 text-xl">⚠</span>
-          <div className="flex-1 text-amber-900">
-            <strong>{data.overdue_count} action plan</strong> melewati target tanggal dan belum terverifikasi.
+        <div className="rounded-2xl bg-amber-500/10 backdrop-blur-md border border-amber-500/30 px-5 py-4 flex items-center gap-4 text-sm shadow-lg">
+          <span className="text-amber-400 text-2xl drop-shadow-[0_0_8px_rgba(251,191,36,0.8)]">⚠</span>
+          <div className="flex-1 text-amber-100">
+            <strong className="text-amber-300 font-bold">{data.overdue_count} action plan</strong> melewati target tanggal dan belum terverifikasi.
           </div>
           <button
             onClick={() => navigate("/findings?status=overdue")}
-            className="text-amber-800 font-bold hover:underline text-xs whitespace-nowrap"
+            className="text-amber-300 font-bold hover:text-amber-100 hover:underline text-xs uppercase tracking-wider whitespace-nowrap transition-colors"
           >
             Lihat →
           </button>
@@ -106,36 +106,42 @@ export default function Dashboard({ user }: { user: User }) {
       )}
 
       {/* KPI GRID */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
         {KPI_CARDS.map((kpi) => {
           const c = COLOR_MAP[kpi.color];
           return (
-          <button
-  key={kpi.key}
-  onClick={() => navigate(`/findings${kpi.filter ? `?status=${encodeURIComponent(kpi.filter)}` : ""}`)}
-  className="text-left glass-panel rounded-2xl p-5 hover:-translate-y-1 hover:bg-white/10 hover:shadow-[0_10px_40px_rgba(20,184,166,0.2)] transition-all duration-300 group relative"
->
-  <div className={`w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center mb-4 ${c.icon} text-xl font-bold border border-white/5`}>
-    {kpi.icon}
-  </div>
-  <div className="text-[10px] uppercase tracking-[0.15em] text-slate-400 font-bold">
-    {kpi.label}
-  </div>
-  <div className={`text-4xl font-black mt-1 text-white drop-shadow-md`}>{kpiValue(kpi.key)}</div>
-  <div className="text-[11px] text-slate-500 mt-2 font-medium">{kpi.hint}</div>
-  <span className="absolute top-4 right-4 text-teal-500/0 group-hover:text-teal-400 transition-colors duration-300 text-lg">
-    ↗
-  </span>
-</button>
-      {/* DISTRIBUTION */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <button
+              key={kpi.key}
+              onClick={() => navigate(`/findings${kpi.filter ? `?status=${encodeURIComponent(kpi.filter)}` : ""}`)}
+              className="text-left glass-panel rounded-2xl p-5 hover:-translate-y-1 hover:bg-white/10 hover:shadow-[0_10px_40px_rgba(20,184,166,0.2)] transition-all duration-300 group relative"
+            >
+              <div className={`w-10 h-10 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center mb-4 ${c.icon} text-xl font-bold shadow-inner`}>
+                {kpi.icon}
+              </div>
+              <div className="text-[10px] uppercase tracking-[0.15em] text-slate-400 font-bold">
+                {kpi.label}
+              </div>
+              <div className="text-4xl font-black mt-1 text-white drop-shadow-md">
+                {kpiValue(kpi.key)}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-2 font-medium">{kpi.hint}</div>
+              <span className="absolute top-4 right-4 text-teal-500/0 group-hover:text-teal-400 transition-colors duration-300 text-lg">
+                ↗
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* DISTRIBUTION SECTION */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <Panel title="Distribusi Prioritas">
           <DistributionBars
             total={data.total_findings}
             items={[
-              { label: "Tinggi", value: data.prioritas.Tinggi || 0, color: "bg-red-500" },
-              { label: "Sedang", value: data.prioritas.Sedang || 0, color: "bg-amber-500" },
-              { label: "Rendah", value: data.prioritas.Rendah || 0, color: "bg-emerald-500" },
+              { label: "Tinggi", value: data.prioritas.Tinggi || 0, color: "bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.5)]" },
+              { label: "Sedang", value: data.prioritas.Sedang || 0, color: "bg-amber-500 shadow-[0_0_10px_rgba(245,158,11,0.5)]" },
+              { label: "Rendah", value: data.prioritas.Rendah || 0, color: "bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.5)]" },
             ]}
           />
         </Panel>
@@ -144,33 +150,33 @@ export default function Dashboard({ user }: { user: User }) {
           <DistributionBars
             total={data.total_findings}
             items={[
-              { label: "Open", value: data.findings.Open || 0, color: "bg-blue-500" },
-              { label: "In Progress", value: data.findings["In Progress"] || 0, color: "bg-cyan-500" },
-              { label: "Menunggu Verifikasi", value: data.findings["Menunggu Verifikasi"] || 0, color: "bg-purple-500" },
-              { label: "Perlu Perbaikan", value: data.findings["Perlu Perbaikan"] || 0, color: "bg-amber-500" },
-              { label: "Closed", value: data.findings.Closed || 0, color: "bg-emerald-500" },
+              { label: "Open", value: data.findings.Open || 0, color: "bg-blue-500 shadow-[0_0_10px_rgba(59,130,246,0.5)]" },
+              { label: "In Progress", value: data.findings["In Progress"] || 0, color: "bg-cyan-500 shadow-[0_0_10px_rgba(6,182,212,0.5)]" },
+              { label: "Menunggu Verifikasi", value: data.findings["Menunggu Verifikasi"] || 0, color: "bg-purple-500 shadow-[0_0_10px_rgba(168,85,247,0.5)]" },
+              { label: "Perlu Perbaikan", value: data.findings["Perlu Perbaikan"] || 0, color: "bg-amber-500 shadow-[0_0_10px_rgba(245,158,11,0.5)]" },
+              { label: "Closed", value: data.findings.Closed || 0, color: "bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.5)]" },
             ]}
           />
         </Panel>
       </div>
 
       {/* BOTTOM ROW */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <Panel
           title="Status Action Plan"
           action={
-            <Link to="/findings" className="text-xs text-teal-600 hover:underline font-semibold">
+            <Link to="/findings" className="text-xs text-teal-400 hover:text-teal-300 hover:underline font-semibold transition-colors">
               Lihat semua →
             </Link>
           }
         >
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-3">
             {Object.entries(data.action_plans).map(([status, count]) => (
-              <div key={status} className="rounded-xl border border-slate-200 p-3 bg-slate-50">
-                <div className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">
+              <div key={status} className="rounded-xl border border-white/5 p-4 bg-white/5 hover:bg-white/10 transition-colors">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
                   {status}
                 </div>
-                <div className="text-2xl font-black text-slate-800 mt-1">{count}</div>
+                <div className="text-2xl font-black text-white mt-1 drop-shadow-sm">{count}</div>
               </div>
             ))}
           </div>
@@ -179,22 +185,22 @@ export default function Dashboard({ user }: { user: User }) {
         <Panel
           title="Temuan Terbaru"
           action={
-            <Link to="/findings" className="text-xs text-teal-600 hover:underline font-semibold">
+            <Link to="/findings" className="text-xs text-teal-400 hover:text-teal-300 hover:underline font-semibold transition-colors">
               Lihat semua →
             </Link>
           }
         >
           {data.recent.length === 0 ? (
-            <div className="text-center py-10 text-slate-400 text-sm">Belum ada temuan.</div>
+            <div className="text-center py-10 text-slate-500 text-sm font-medium">Belum ada temuan.</div>
           ) : (
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-white/5">
               {data.recent.map((f: Finding) => (
-                <div key={f.id} className="flex items-center justify-between gap-3 py-2.5">
+                <div key={f.id} className="flex items-center justify-between gap-3 py-3">
                   <div className="min-w-0 flex-1">
-                    <div className="font-mono text-[10px] text-slate-500">{f.nomor}</div>
-                    <div className="text-sm font-semibold text-slate-800 truncate">{f.judul}</div>
+                    <div className="font-mono text-[10px] text-teal-500/80 font-semibold">{f.nomor}</div>
+                    <div className="text-sm font-semibold text-slate-200 truncate">{f.judul}</div>
                   </div>
-                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                  <div className="flex items-center gap-2 flex-shrink-0">
                     <PillBadge text={f.prioritas} kind="prioritas" />
                     <PillBadge text={f.status} kind="status" />
                   </div>
@@ -208,25 +214,33 @@ export default function Dashboard({ user }: { user: User }) {
   );
 }
 
-/* ---- Sub components ---- */
+/* ---- Sub Components ---- */
 
 function HeroChip({ label, value }: { label: string; value: string }) {
   return (
-    <div className="min-w-[140px] rounded-xl border border-white/20 bg-white/10 backdrop-blur px-3 py-2.5">
-      <div className="text-[9px] uppercase tracking-widest text-teal-100 font-bold">{label}</div>
-      <div className="text-lg font-black mt-0.5">{value}</div>
+    <div className="min-w-[140px] rounded-2xl border border-white/20 bg-white/10 backdrop-blur-md px-4 py-3 shadow-lg">
+      <div className="text-[9px] uppercase tracking-widest text-teal-200 font-bold">{label}</div>
+      <div className="text-xl font-black mt-1 text-white drop-shadow-md">{value}</div>
     </div>
   );
 }
 
-function Panel({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+function Panel({
+  title,
+  action,
+  children,
+}: {
+  title: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
   return (
-    <div className="glass-panel rounded-2xl overflow-hidden animate-fadeIn">
+    <div className="glass-panel rounded-2xl overflow-hidden flex flex-col">
       <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between bg-white/5">
         <h3 className="font-bold text-sm text-white tracking-wide">{title}</h3>
         {action}
       </div>
-      <div className="p-5">{children}</div>
+      <div className="p-5 flex-1">{children}</div>
     </div>
   );
 }
@@ -239,23 +253,23 @@ function DistributionBars({
   total: number;
 }) {
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       {items.map((item) => {
         const pct = total > 0 ? Math.round((item.value / total) * 100) : 0;
         return (
           <div key={item.label}>
-            <div className="flex items-center justify-between text-xs mb-1">
-              <span className="text-slate-700 font-semibold">{item.label}</span>
-              <span className="text-slate-500">
-                <strong className="text-slate-800">{item.value}</strong>{" "}
-                <span className="text-[10px]">({pct}%)</span>
+            <div className="flex items-center justify-between text-xs mb-1.5">
+              <span className="text-slate-300 font-semibold">{item.label}</span>
+              <span className="text-slate-400">
+                <strong className="text-white">{item.value}</strong>{" "}
+                <span className="text-[10px] opacity-70">({pct}%)</span>
               </span>
             </div>
-            <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+            <div className="h-2.5 bg-black/40 rounded-full overflow-hidden border border-white/5">
               <div
-                className={`h-full ${item.color} rounded-full transition-all duration-700`}
+                className={`h-full ${item.color} rounded-full transition-all duration-1000 ease-out`}
                 style={{ width: `${pct}%` }}
-              />
+              ></div>
             </div>
           </div>
         );
@@ -266,21 +280,21 @@ function DistributionBars({
 
 function PillBadge({ text, kind }: { text: string; kind: "prioritas" | "status" }) {
   const PRIO: Record<string, string> = {
-    Tinggi: "bg-red-100 text-red-700",
-    Sedang: "bg-amber-100 text-amber-700",
-    Rendah: "bg-emerald-100 text-emerald-700",
+    Tinggi: "bg-red-500/20 text-red-300 border-red-500/30",
+    Sedang: "bg-amber-500/20 text-amber-300 border-amber-500/30",
+    Rendah: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
   };
   const STATUS: Record<string, string> = {
-    Open: "bg-blue-100 text-blue-700",
-    "In Progress": "bg-cyan-100 text-cyan-700",
-    "Menunggu Verifikasi": "bg-purple-100 text-purple-700",
-    "Perlu Perbaikan": "bg-amber-100 text-amber-700",
-    Closed: "bg-emerald-100 text-emerald-700",
+    Open: "bg-blue-500/20 text-blue-300 border-blue-500/30",
+    "In Progress": "bg-cyan-500/20 text-cyan-300 border-cyan-500/30",
+    "Menunggu Verifikasi": "bg-purple-500/20 text-purple-300 border-purple-500/30",
+    "Perlu Perbaikan": "bg-amber-500/20 text-amber-300 border-amber-500/30",
+    Closed: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
   };
   const cls =
-    kind === "prioritas" ? PRIO[text] ?? "bg-slate-100 text-slate-700" : STATUS[text] ?? "bg-slate-100 text-slate-700";
+    kind === "prioritas" ? PRIO[text] ?? "bg-slate-500/20 text-slate-300 border-slate-500/30" : STATUS[text] ?? "bg-slate-500/20 text-slate-300 border-slate-500/30";
   return (
-    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${cls}`}>
+    <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full border whitespace-nowrap backdrop-blur-sm ${cls}`}>
       {text}
     </span>
   );
@@ -288,16 +302,16 @@ function PillBadge({ text, kind }: { text: string; kind: "prioritas" | "status" 
 
 function SkeletonDashboard() {
   return (
-    <div className="space-y-5 animate-pulse">
-      <div className="h-32 rounded-2xl bg-slate-200" />
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+    <div className="space-y-6 animate-pulse">
+      <div className="h-32 rounded-3xl bg-white/5 border border-white/10" />
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
         {[...Array(5)].map((_, i) => (
-          <div key={i} className="h-32 rounded-2xl bg-slate-200" />
+          <div key={i} className="h-32 rounded-2xl bg-white/5 border border-white/10" />
         ))}
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {[...Array(2)].map((_, i) => (
-          <div key={i} className="h-64 rounded-2xl bg-slate-200" />
+          <div key={i} className="h-64 rounded-2xl bg-white/5 border border-white/10" />
         ))}
       </div>
     </div>
@@ -306,10 +320,13 @@ function SkeletonDashboard() {
 
 function ErrorState({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <div className="rounded-xl bg-red-50 border border-red-200 p-4 text-red-800 text-sm">
-      {message}
-      <button onClick={onRetry} className="ml-3 underline font-bold">
-        Coba lagi
+    <div className="glass-panel rounded-2xl p-6 text-red-200 border-red-500/30 bg-red-500/10 flex items-center justify-between">
+      <div className="flex items-center gap-3">
+        <span className="text-2xl">⚠</span>
+        <span className="font-semibold">{message}</span>
+      </div>
+      <button onClick={onRetry} className="bg-red-500/20 hover:bg-red-500/40 text-red-100 px-4 py-2 rounded-xl font-bold transition-all">
+        Coba Lagi
       </button>
     </div>
   );
