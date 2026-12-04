@@ -68,99 +68,109 @@ export default function AdminSettings({ user }: { user: User }) {
     }
   }
 
+  const inputClass = "w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:border-teal-400 focus:outline-none transition-all";
+
   return (
-    <div className="space-y-4">
-      <h2 className="text-xl font-semibold">Admin Settings</h2>
+    <div className="space-y-6 animate-fadeIn">
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <h2 className="text-xl font-black text-white tracking-wide">Manajemen Pengguna</h2>
+      </div>
 
-      {error && <div className="p-3 bg-red-50 text-red-700 rounded">{error}</div>}
+      {error && (
+        <div className="p-4 bg-red-500/10 border border-red-500/30 text-red-200 rounded-xl">
+          {error}
+        </div>
+      )}
 
-      <form
-        onSubmit={createUser}
-        className="bg-white p-4 rounded shadow grid md:grid-cols-2 gap-3"
-      >
-        <input
-          required
-          placeholder="Nama"
-          value={nama}
-          onChange={(e) => setNama(e.target.value)}
-          className="border rounded px-3 py-2"
-        />
-        <input
-          required
-          type="email"
-          placeholder="Email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          className="border rounded px-3 py-2"
-        />
-        <input
-          required
-          type="password"
-          placeholder="Password (min. 6)"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          className="border rounded px-3 py-2"
-        />
-        <select
-          value={role}
-          onChange={(e) => setRole(e.target.value as Role)}
-          className="border rounded px-3 py-2"
-        >
-          <option value="PIC">PIC</option>
-          <option value="Auditor">Auditor</option>
-          <option value="Admin">Admin</option>
-        </select>
-        <input
-          placeholder="Departemen (opsional)"
-          value={departemen}
-          onChange={(e) => setDepartemen(e.target.value)}
-          className="border rounded px-3 py-2 md:col-span-2"
-        />
+      {/* Form Tambah User (Kaca) */}
+      <form onSubmit={createUser} className="glass-panel p-6 rounded-2xl grid md:grid-cols-2 gap-4">
+        <div className="md:col-span-2">
+          <h3 className="text-white font-bold mb-4">Tambah Pengguna Baru</h3>
+        </div>
+        
+        <div>
+          <label className="block text-xs font-bold text-slate-300 mb-1">Nama Lengkap</label>
+          <input required placeholder="Nama" value={nama} onChange={(e) => setNama(e.target.value)} className={inputClass} />
+        </div>
+        <div>
+          <label className="block text-xs font-bold text-slate-300 mb-1">Email</label>
+          <input required type="email" placeholder="email@perusahaan.com" value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} />
+        </div>
+        <div>
+          <label className="block text-xs font-bold text-slate-300 mb-1">Password Sementara</label>
+          <input required type="password" placeholder="Minimal 6 karakter" value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} />
+        </div>
+        <div>
+          <label className="block text-xs font-bold text-slate-300 mb-1">Role / Hak Akses</label>
+          <select value={role} onChange={(e) => setRole(e.target.value as Role)} className={`${inputClass} appearance-none`}>
+            <option value="PIC">PIC (Auditee)</option>
+            <option value="Auditor">Internal Auditor</option>
+            <option value="Admin">Administrator</option>
+          </select>
+        </div>
+        <div className="md:col-span-2">
+          <label className="block text-xs font-bold text-slate-300 mb-1">Departemen (Opsional)</label>
+          <input placeholder="Contoh: Produksi, Keuangan" value={departemen} onChange={(e) => setDepartemen(e.target.value)} className={inputClass} />
+        </div>
         <button
           disabled={saving}
           type="submit"
-          className="md:col-span-2 bg-blue-600 hover:bg-blue-700 text-white rounded py-2 disabled:opacity-50"
+          className="md:col-span-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold rounded-xl py-3 mt-2 transition-all shadow-[0_0_15px_rgba(20,184,166,0.3)] disabled:opacity-50"
         >
-          {saving ? "Menyimpan…" : "Tambah User"}
+          {saving ? "Menyimpan…" : "Tambahkan Pengguna"}
         </button>
       </form>
 
-      {loading ? (
-        <div className="p-3 text-slate-600">Memuat…</div>
-      ) : (
-        <div className="bg-white rounded shadow overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-slate-100">
-              <tr>
-                <th className="text-left p-2">Nama</th>
-                <th className="text-left p-2">Email</th>
-                <th className="text-left p-2">Role</th>
-                <th className="text-left p-2">Status</th>
-                <th className="text-left p-2">Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((u) => (
-                <tr key={u.id} className="border-t">
-                  <td className="p-2">{u.nama}</td>
-                  <td className="p-2">{u.email}</td>
-                  <td className="p-2">{u.role}</td>
-                  <td className="p-2">{u.is_active === 1 ? "Aktif" : "Nonaktif"}</td>
-                  <td className="p-2">
-                    <button
-                      onClick={() => toggleActive(u)}
-                      disabled={u.id === user.id}
-                      className="text-blue-600 hover:underline disabled:text-slate-400 disabled:no-underline"
-                    >
-                      {u.is_active === 1 ? "Nonaktifkan" : "Aktifkan"}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {/* Tabel User (Kaca) */}
+      <div className="glass-panel rounded-2xl overflow-hidden mt-6">
+        <div className="p-5 border-b border-white/10 bg-white/5">
+          <h3 className="text-white font-bold">Daftar Pengguna Aktif</h3>
         </div>
-      )}
+        {loading ? (
+          <div className="p-10 text-center text-slate-400 font-medium">Memuat data user…</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-black/20 border-b border-white/10">
+                <tr>
+                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Nama</th>
+                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Email</th>
+                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Role</th>
+                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Status</th>
+                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/5">
+                {users.map((u) => (
+                  <tr key={u.id} className="hover:bg-white/5 transition-colors">
+                    <td className="p-4 text-slate-200 font-medium">{u.nama}</td>
+                    <td className="p-4 text-slate-400">{u.email}</td>
+                    <td className="p-4">
+                      <span className="bg-teal-500/20 text-teal-300 border border-teal-500/30 px-2.5 py-1 rounded-full text-[10px] font-bold">
+                        {u.role}
+                      </span>
+                    </td>
+                    <td className="p-4">
+                      <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${u.is_active === 1 ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' : 'bg-red-500/20 text-red-300 border-red-500/30'}`}>
+                        {u.is_active === 1 ? "Aktif" : "Nonaktif"}
+                      </span>
+                    </td>
+                    <td className="p-4 text-right">
+                      <button
+                        onClick={() => toggleActive(u)}
+                        disabled={u.id === user.id}
+                        className="text-teal-400 hover:text-teal-300 hover:underline disabled:text-slate-600 disabled:no-underline font-bold text-xs uppercase tracking-wider transition-colors"
+                      >
+                        {u.is_active === 1 ? "Nonaktifkan" : "Aktifkan"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
