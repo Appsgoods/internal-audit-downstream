@@ -6,7 +6,7 @@ import bcrypt from 'bcryptjs';
 import { users } from '../db/schema';
 import { authMiddleware, requireRole, type JwtPayload } from '../middleware/auth';
 
-const BCRYPT_ROUNDS = 10;
+const BCRYPT_ROUNDS = 8;
 
 export const adminRoutes = new Hono<{ Bindings: any }>();
 adminRoutes.use('*', authMiddleware, requireRole('Admin'));
