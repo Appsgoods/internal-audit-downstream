@@ -9,47 +9,23 @@ import dashboardRoutes from "./routes/dashboard";
 
 const app = new Hono<Env>();
 
-// CORS - ganti dengan origin frontend yang sebenarnya
-app.use(
-  "*",
-  cors({
-    origin: (origin) => origin,
-    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowHeaders: ["Content-Type", "Authorization"],
-    credentials: true,
-  })
-);
+app.use("*", cors({
+  origin: ["http://localhost:5173"], // ganti nanti dengan URL Pages
+  allowHeaders: ["Content-Type", "Authorization"],
+  allowMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+}));
 
-// Health check (termasuk tes D1)
-app.get("/health", async (c) => {
-  try {
-    await c.env.DB.prepare("SELECT 1").first();
-    return c.json({ ok: true, db: "ok" });
-  } catch (e) {
-    return c.json({ ok: false, db: "error", message: String(e) }, 500);
-  }
-});
+app.get("/health", c => c.json({ status: "ok", app: "IA-DS" }));
 
-// Auth publik (login)
 app.route("/api/auth", authRoutes);
 
-// Middleware proteksi
+// Pakai middleware, bukan duplikasi
 app.use("/api/findings/*", auth);
 app.use("/api/dashboard/*", auth);
 app.use("/api/admin/*", auth, allow("Admin"));
 
-// Routes
 app.route("/api/findings", findingsRoutes);
 app.route("/api/dashboard", dashboardRoutes);
 app.route("/api/admin", adminRoutes);
-
-// 404
-app.notFound((c) => c.json({ message: "Endpoint tidak ditemukan" }, 404));
-
-// Error handler
-app.onError((err, c) => {
-  console.error("Unhandled error:", err);
-  return c.json({ message: "Terjadi kesalahan pada server" }, 500);
-});
 
 export default app;
