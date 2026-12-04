@@ -18,6 +18,7 @@ export type Finding = {
 };
 
 export type DashboardData = {
+  monthly_cutoff: { bulan: string; total: number; closed: number }[];
   role: Role;
   total_findings: number;
   closed_count: number;
