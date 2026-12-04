@@ -74,7 +74,16 @@ app.get("/", async (c) => {
   const binds: unknown[] = [];
 
   if (q) { where.push("f.judul LIKE ?"); binds.push(`%${q}%`); }
-  if (status) { where.push("f.status = ?"); binds.push(status); }
+  if (status === "open") {
+  where.push("f.status != 'Closed'");
+} else if (status === "overdue") {
+  where.push(
+    "EXISTS (SELECT 1 FROM action_plans ap3 WHERE ap3.finding_id = f.id AND ap3.archived_at IS NULL AND ap3.status != 'Terverifikasi' AND ap3.target_tanggal < date('now'))"
+  );
+} else if (status) {
+  where.push("f.status = ?");
+  binds.push(status);
+}
   if (prioritas) { where.push("f.prioritas = ?"); binds.push(prioritas); }
   if (bulan) { where.push("SUBSTR(f.created_at, 1, 7) = ?"); binds.push(bulan); }
 
