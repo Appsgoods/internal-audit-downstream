@@ -16,7 +16,7 @@ export async function authMiddleware(c: Context, next: Next) {
   }
   const token = authHeader.slice(7);
   try {
-    const payload = await verify(token, c.env.JWT_SECRET || "CBU-IA-DS-2026-x9k2p7m4n1q8w3e5r6t0y7u2") as unknown as JwtPayload;
+    const payload = await verify(token, c.env.JWT_SECRET || "}, "KunciRahasiaAuditCbu2026!") as unknown as JwtPayload;
     await next();
   } catch {
     return c.json({ error: 'Sesi tidak valid atau sudah kadaluarsa' }, 401);
