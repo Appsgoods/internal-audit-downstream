@@ -110,26 +110,23 @@ export default function Dashboard({ user }: { user: User }) {
         {KPI_CARDS.map((kpi) => {
           const c = COLOR_MAP[kpi.color];
           return (
-            <button
-              key={kpi.key}
-              onClick={() =>
-                navigate(`/findings${kpi.filter ? `?status=${encodeURIComponent(kpi.filter)}` : ""}`)
-              }
-              className="text-left bg-white rounded-2xl p-4 border border-slate-200 hover:-translate-y-0.5 hover:shadow-lg hover:border-slate-300 transition-all group relative"
-            >
-              <div className={`w-9 h-9 rounded-xl ${c.bg} flex items-center justify-center mb-3 ${c.icon} text-lg font-bold`}>
-                {kpi.icon}
-              </div>
-              <div className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">
-                {kpi.label}
-              </div>
-              <div className={`text-3xl font-black mt-1 ${c.text}`}>{kpiValue(kpi.key)}</div>
-              <div className="text-[10px] text-slate-400 mt-1">{kpi.hint}</div>
-              <span className="absolute top-3 right-3 text-slate-300 group-hover:text-slate-500 transition">
-                ↗
-              </span>
-            </button>
-          );
+           <button
+  key={kpi.key}
+  onClick={() => navigate(`/findings${kpi.filter ? `?status=${encodeURIComponent(kpi.filter)}` : ""}`)}
+  className="text-left glass-panel rounded-2xl p-5 hover:-translate-y-1 hover:bg-white/10 hover:shadow-[0_10px_40px_rgba(20,184,166,0.2)] transition-all duration-300 group relative"
+>
+  <div className={`w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center mb-4 ${c.icon} text-xl font-bold border border-white/5`}>
+    {kpi.icon}
+  </div>
+  <div className="text-[10px] uppercase tracking-[0.15em] text-slate-400 font-bold">
+    {kpi.label}
+  </div>
+  <div className={`text-4xl font-black mt-1 text-white drop-shadow-md`}>{kpiValue(kpi.key)}</div>
+  <div className="text-[11px] text-slate-500 mt-2 font-medium">{kpi.hint}</div>
+  <span className="absolute top-4 right-4 text-teal-500/0 group-hover:text-teal-400 transition-colors duration-300 text-lg">
+    ↗
+  </span>
+</button>          );
         })}
       </div>
 
@@ -225,22 +222,14 @@ function HeroChip({ label, value }: { label: string; value: string }) {
   );
 }
 
-function Panel({
-  title,
-  action,
-  children,
-}: {
-  title: string;
-  action?: ReactNode;
-  children: ReactNode;
-}) {
+function Panel({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-      <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-        <h3 className="font-bold text-sm text-slate-800">{title}</h3>
+    <div className="glass-panel rounded-2xl overflow-hidden animate-fadeIn">
+      <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between bg-white/5">
+        <h3 className="font-bold text-sm text-white tracking-wide">{title}</h3>
         {action}
       </div>
-      <div className="p-4">{children}</div>
+      <div className="p-5">{children}</div>
     </div>
   );
 }
