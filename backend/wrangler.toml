@@ -7,7 +7,7 @@ compatibility_flags = ["nodejs_compat"]
 [[d1_databases]]
 binding = "DB"
 database_name = "internal-audit-downstream"
-database_id = "GANTI_DENGAN_ID_DATABASE_KAMU"
+database_id = "20dd579c-4cd7-438c-bc92-1ca3b6ea9897"
 migrations_dir = "migrations"
 
 # Binding R2 untuk bukti (dipakai di Langkah 2)
