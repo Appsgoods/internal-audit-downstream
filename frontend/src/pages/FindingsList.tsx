@@ -156,6 +156,7 @@ export default function FindingsList({ user }: { user: User }) {
                   <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Prioritas</th>
                   <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Status</th>
                   <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Dibuat</th>
+                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
@@ -164,6 +165,14 @@ export default function FindingsList({ user }: { user: User }) {
                     <td className="p-4 whitespace-nowrap font-mono text-teal-400 font-semibold">{f.nomor}</td>
                     <td className="p-4 text-slate-200 font-medium">{f.judul}</td>
                     <td className="p-4">
+                      <td className="p-4">
+  <button
+    onClick={() => setSelectedId(f.id)}
+    className="bg-teal-600/20 text-teal-300 hover:bg-teal-600/40 border border-teal-500/30 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors"
+  >
+     Buka Detail
+  </button>
+</td>
                       <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
                         f.prioritas === 'Tinggi' ? 'bg-red-500/20 text-red-300 border-red-500/30' :
                         f.prioritas === 'Sedang' ? 'bg-amber-500/20 text-amber-300 border-amber-500/30' :
