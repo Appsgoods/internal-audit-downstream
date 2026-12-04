@@ -3,74 +3,86 @@ import type { Env } from "../middleware/auth";
 
 const app = new Hono<Env>();
 
-// Helper: bind hanya jika ada parameter (hindari error D1)
 function runQuery(db: D1Database, sql: string, binds: unknown[]) {
   const stmt = db.prepare(sql);
   return binds.length > 0 ? stmt.bind(...binds) : stmt;
 }
 
-// GET /api/dashboard — ringkasan per role
 app.get("/", async (c) => {
   const user = c.get("user");
+  const isPIC = user.role === "PIC";
 
-  // Bab 5: dashboard PIC hanya menghitung temuan miliknya
-  const scopeFinding =
-    user.role === "PIC"
-      ? "AND EXISTS (SELECT 1 FROM action_plans ap WHERE ap.finding_id = f.id AND ap.pic_id = ? AND ap.archived_at IS NULL)"
-      : "";
-  const bindFinding: unknown[] = user.role === "PIC" ? [user.id] : [];
+  const scopeFinding = isPIC
+    ? "AND EXISTS (SELECT 1 FROM action_plans ap WHERE ap.finding_id = f.id AND ap.pic_id = ? AND ap.archived_at IS NULL)"
+    : "";
+  const bindFinding: unknown[] = isPIC ? [user.id] : [];
 
-  const counts = await runQuery(
+  const scopePlan = isPIC ? "AND ap.pic_id = ?" : "";
+  const bindPlan: unknown[] = isPIC ? [user.id] : [];
+
+  // Findings by status
+  const statusRows = await runQuery(
     c.env.DB,
-    `SELECT f.status, COUNT(*) AS n
-     FROM findings f
-     WHERE f.archived_at IS NULL ${scopeFinding}
-     GROUP BY f.status`,
+    `SELECT f.status, COUNT(*) AS n FROM findings f WHERE f.archived_at IS NULL ${scopeFinding} GROUP BY f.status`,
     bindFinding
   ).all<{ status: string; n: number }>();
-
   const findings: Record<string, number> = {
-    Open: 0,
-    "In Progress": 0,
-    "Menunggu Verifikasi": 0,
-    "Perlu Perbaikan": 0,
-    Closed: 0,
+    Open: 0, "In Progress": 0, "Menunggu Verifikasi": 0, "Perlu Perbaikan": 0, Closed: 0,
   };
-  for (const r of counts.results ?? []) findings[r.status] = r.n;
+  for (const r of statusRows.results ?? []) findings[r.status] = r.n;
+  const totalFindings = Object.values(findings).reduce((s, n) => s + n, 0);
+  const closed = findings.Closed || 0;
+  const progressPercent = totalFindings > 0 ? Math.round((closed / totalFindings) * 100) : 0;
 
-  // Ringkasan action plan (untuk Auditor & PIC)
-  const planQuery =
-    user.role === "PIC"
-      ? "SELECT status, COUNT(*) AS n FROM action_plans WHERE archived_at IS NULL AND pic_id = ? GROUP BY status"
-      : "SELECT status, COUNT(*) AS n FROM action_plans WHERE archived_at IS NULL GROUP BY status";
-  const planBinds: unknown[] = user.role === "PIC" ? [user.id] : [];
+  // Findings by prioritas
+  const prioRows = await runQuery(
+    c.env.DB,
+    `SELECT f.prioritas, COUNT(*) AS n FROM findings f WHERE f.archived_at IS NULL ${scopeFinding} GROUP BY f.prioritas`,
+    bindFinding
+  ).all<{ prioritas: string; n: number }>();
+  const prioritas: Record<string, number> = { Tinggi: 0, Sedang: 0, Rendah: 0 };
+  for (const r of prioRows.results ?? []) prioritas[r.prioritas] = r.n;
 
-  const planRows = await runQuery(c.env.DB, planQuery, planBinds).all<{
-    status: string;
-    n: number;
-  }>();
-
+  // Action plans by status
+  const planRows = await runQuery(
+    c.env.DB,
+    `SELECT ap.status, COUNT(*) AS n FROM action_plans ap WHERE ap.archived_at IS NULL ${scopePlan} GROUP BY ap.status`,
+    bindPlan
+  ).all<{ status: string; n: number }>();
   const action_plans: Record<string, number> = {
-    "Belum Jalan": 0,
-    Jalan: 0,
-    Selesai: 0,
-    Terverifikasi: 0,
-    "Perlu Perbaikan": 0,
+    "Belum Jalan": 0, Jalan: 0, Selesai: 0, Terverifikasi: 0, "Perlu Perbaikan": 0,
   };
   for (const r of planRows.results ?? []) action_plans[r.status] = r.n;
 
-  // Total temuan terlihat oleh user ini
-  const totalRow = await runQuery(
+  // Overdue action plans (past target, belum Terverifikasi)
+  const today = new Date().toISOString().slice(0, 10);
+  const overdueRow = await runQuery(
     c.env.DB,
-    `SELECT COUNT(*) AS n FROM findings f WHERE f.archived_at IS NULL ${scopeFinding}`,
-    bindFinding
+    `SELECT COUNT(*) AS n FROM action_plans ap
+     WHERE ap.archived_at IS NULL AND ap.status != 'Terverifikasi'
+       AND ap.target_tanggal < ? ${scopePlan}`,
+    [today, ...bindPlan]
   ).first<{ n: number }>();
+
+  // Recent findings (5 terbaru yang terlihat)
+  const recentRows = await runQuery(
+    c.env.DB,
+    `SELECT f.id, f.nomor, f.judul, f.prioritas, f.status, f.created_at
+     FROM findings f WHERE f.archived_at IS NULL ${scopeFinding}
+     ORDER BY f.created_at DESC LIMIT 5`,
+    bindFinding
+  ).all();
 
   return c.json({
     role: user.role,
-    total_findings: totalRow?.n ?? 0,
+    total_findings: totalFindings,
+    closed_count: closed,
+    progress_percent: progressPercent,
+    overdue_count: overdueRow?.n ?? 0,
     findings,
+    prioritas,
     action_plans,
+    recent: recentRows.results ?? [],
   });
 });
 
