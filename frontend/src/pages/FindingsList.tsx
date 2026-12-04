@@ -73,7 +73,13 @@ export default function FindingsList({ user }: { user: User }) {
           >
             {showForm ? "Tutup Form" : "+ Tambah Temuan"}
           </button>
-        )}
+         {selectedId && (
+        <FindingDetail
+          findingId={selectedId}
+          user={user}
+          onClose={() => setSelectedId(null)}
+        /> 
+    )}
       </div>
 
       {showForm && canCreate && (
