@@ -75,7 +75,7 @@ authRoutes.post('/login', async (c) => {
   const token = await sign({
     sub: user.id, email: user.email, role: user.role, nama: user.nama,
     exp: now + JWT_EXP_SECONDS,
-  }, c.env.JWT_SECRET);
+  }, c.env.JWT_SECRET || "CBU-IA-DS-2026-x9k2p7m4n1q8w3e5r6t0y7u2");
 
   return c.json({
     token,
