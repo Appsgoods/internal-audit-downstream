@@ -17,7 +17,7 @@ export async function authMiddleware(c: Context, next: Next) {
   
   const token = authHeader.slice(7);
   try {
-    const payload = await verify(token, "KunciRahasiaAuditCbu2026!") as unknown as JwtPayload;
+    const payload = await verify(token, "KunciRahasiaAuditCbu2026!", 'HS256') as unknown as JwtPayload;
     c.set('user', payload);
     await next();
   } catch (e: any) {
