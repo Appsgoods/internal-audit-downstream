@@ -1,27 +1,67 @@
-import {useEffect,useState} from "react";
-import {api} from "./lib/api";
-type User={id:string;nama:string;email:string;role:"Admin"|"Auditor"|"PIC";departemen?:string};
-type Finding={id:string;nomor:string;judul:string;status:string;prioritas:string;created_at:string};
-export default function App(){
- const [me,setMe]=useState<User|null>(null),[email,setEmail]=useState(""),[password,setPassword]=useState("");
- const [error,setError]=useState(""),[loading,setLoading]=useState(false),[findings,setFindings]=useState<Finding[]>([]);
- const [users,setUsers]=useState<User[]>([]),[page,setPage]=useState("dashboard");
- const [form,setForm]=useState({judul:"",deskripsi:"",pic_id:"",target_tanggal:""});
- async function load(){
-  try{const u=await api<{user:User}>("/api/auth/me");setMe(u.user);
-   const f=await api<{data:Finding[]}>("/api/findings");setFindings(f.data);
-   if(u.user.role==="Admin") {const a=await api<{data:User[]}>("/api/admin/users");setUsers(a.data);}
-   else if(u.user.role==="Auditor") {const a=await api<{data:User[]}>("/api/findings/pics");setUsers(a.data.map((x:any)=>({...x,role:"PIC"})));}
-  }catch{localStorage.removeItem("ia_token");setMe(null);}
- }
- useEffect(()=>{if(localStorage.getItem("ia_token"))load()},[]);
- async function login(e:React.FormEvent){e.preventDefault();setLoading(true);setError("");try{const r=await api<{token:string}>("/api/auth/login",{method:"POST",body:JSON.stringify({email,password})});localStorage.setItem("ia_token",r.token);await load();}catch(x:any){setError(x.message)}finally{setLoading(false)}}
- async function createFinding(e:React.FormEvent){e.preventDefault();setError("");try{await api("/api/findings",{method:"POST",body:JSON.stringify(form)});setForm({judul:"",deskripsi:"",pic_id:"",target_tanggal:""});await load();setPage("temuan")}catch(x:any){setError(x.message)}}
- async function addUser(e:React.FormEvent<HTMLFormElement>){e.preventDefault();const fd=new FormData(e.currentTarget);try{await api("/api/admin/users",{method:"POST",body:JSON.stringify(Object.fromEntries(fd))});e.currentTarget.reset();const r=await api<{data:User[]}>("/api/admin/users");setUsers(r.data)}catch(x:any){setError(x.message)}}
- if(!me)return <main className="login-wrap"><section className="login-card"><div className="brand">IA-DS</div><p className="eyebrow">PT. CITRA BORNEO UTAMA TBK</p><h1>Internal Audit<br/>Downstream</h1><p className="muted">Sistem pemantauan tindak lanjut temuan audit.</p><form onSubmit={login}><label>Email</label><input type="email" value={email} onChange={e=>setEmail(e.target.value)} required/><label>Password</label><input type="password" value={password} onChange={e=>setPassword(e.target.value)} required/><button disabled={loading}>{loading?"Memproses…":"Masuk"}</button>{error&&<p className="error">{error}</p>}</form><small>Gunakan akun Admin awal yang dibuat saat setup pertama.</small></section></main>;
- return <div className="shell"><aside><div className="brand">IA-DS</div><p className="eyebrow">INTERNAL AUDIT</p><nav>{["dashboard","temuan",...(me.role==="Admin"?["pengaturan"]:[])].map(x=><button className={page===x?"nav active":"nav"} onClick={()=>setPage(x)}>{x==="dashboard"?"Dashboard":x==="temuan"?"Daftar Temuan":"Pengaturan Admin"}</button>)}</nav><div className="userbox"><b>{me.nama}</b><small>{me.role} · {me.departemen||"Downstream"}</small><button className="logout" onClick={()=>{localStorage.removeItem("ia_token");setMe(null)}}>Keluar</button></div></aside><main className="content"><header><div><p className="eyebrow">PT. CITRA BORNEO UTAMA TBK</p><h1>{page==="dashboard"?"Dashboard":page==="temuan"?"Daftar Temuan":"Pengaturan Admin"}</h1></div><span className="role">{me.role}</span></header>{error&&<p className="error">{error}</p>}
- {page==="dashboard"&&<><div className="cards"><article><small>Total Temuan Terlihat</small><strong>{findings.length}</strong></article><article><small>Open</small><strong>{findings.filter(x=>x.status==="Open").length}</strong></article><article><small>In Progress</small><strong>{findings.filter(x=>x.status==="In Progress").length}</strong></article><article><small>Closed</small><strong>{findings.filter(x=>x.status==="Closed").length}</strong></article></div><section className="panel"><div className="panel-head"><h2>Temuan Terbaru</h2><button className="secondary" onClick={()=>setPage("temuan")}>Lihat semua</button></div><FindingTable rows={findings.slice(0,5)}/></section></>}
- {page==="temuan"&&<><section className="panel"><h2>Buat Temuan Cepat</h2><form className="gridform" onSubmit={createFinding}><div><label>Judul *</label><input value={form.judul} onChange={e=>setForm({...form,judul:e.target.value})} required/></div><div><label>PIC *</label><select value={form.pic_id} onChange={e=>setForm({...form,pic_id:e.target.value})} required><option value="">Pilih PIC</option>{users.filter(u=>u.role==="PIC").map(u=><option value={u.id}>{u.nama}</option>)}</select></div><div className="wide"><label>Deskripsi *</label><textarea value={form.deskripsi} onChange={e=>setForm({...form,deskripsi:e.target.value})} required/></div><div><label>Target Tanggal *</label><input type="date" value={form.target_tanggal} onChange={e=>setForm({...form,target_tanggal:e.target.value})} required/></div><div className="wide"><button>Kirim Temuan</button></div></form></section><section className="panel"><h2>Seluruh Temuan</h2><FindingTable rows={findings}/></section></>}
- {page==="pengaturan"&&me.role==="Admin"&&<section className="panel"><h2>Kelola User</h2><form className="gridform" onSubmit={addUser}><div><label>Nama</label><input name="nama" required/></div><div><label>Email</label><input name="email" type="email" required/></div><div><label>Password awal</label><input name="password" type="password" minLength={10} required/></div><div><label>Role</label><select name="role"><option>Auditor</option><option>PIC</option><option>Admin</option></select></div><div><label>Departemen</label><input name="departemen"/></div><div className="wide"><button>Tambah User</button></div></form><div className="user-list">{users.map(u=><div><b>{u.nama}</b><span>{u.email} · {u.role}</span></div>)}</div></section>}</main></div>
+import { useEffect, useState } from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
+import Header from "./components/Header";
+import Login from "./pages/Login";
+import Dashboard from "./pages/Dashboard";
+import FindingsList from "./pages/FindingsList";
+import AdminSettings from "./pages/AdminSettings";
+import { api, getToken, setToken } from "./lib/api";
+import type { User } from "./types";
+
+export default function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const token = getToken();
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+    api<{ data: User }>("/api/auth/me")
+      .then((res) => setUser(res.data))
+      .catch(() => {
+        setToken(null);
+        setUser(null);
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  function handleLogout() {
+    setToken(null);
+    setUser(null);
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-slate-600">
+        Memuat…
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <Routes>
+        <Route path="/login" element={<Login onLogin={setUser} />} />
+        <Route path="*" element={<Navigate to="/login" replace />} />
+      </Routes>
+    );
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      <Header user={user} onLogout={handleLogout} />
+      <main className="flex-1 p-4 max-w-6xl mx-auto w-full">
+        <Routes>
+          <Route path="/" element={<Dashboard user={user} />} />
+          <Route path="/findings" element={<FindingsList user={user} />} />
+          {user.role === "Admin" && (
+            <Route path="/admin" element={<AdminSettings user={user} />} />
+          )}
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </main>
+    </div>
+  );
 }
-function FindingTable({rows}:{rows:Finding[]}){return rows.length===0?<div className="empty">Belum ada temuan, silakan tambah temuan baru.</div>:<div className="table-wrap"><table><thead><tr><th>Nomor</th><th>Judul</th><th>Status</th><th>Prioritas</th><th>Dibuat</th></tr></thead><tbody>{rows.map(r=><tr><td>{r.nomor}</td><td>{r.judul}</td><td><span className="pill">{r.status}</span></td><td>{r.prioritas}</td><td>{new Date(r.created_at).toLocaleDateString("id-ID")}</td></tr>)}</tbody></table></div>}
