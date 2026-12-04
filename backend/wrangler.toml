@@ -1,0 +1,21 @@
+name = "internal-audit-downstream-backend"
+main = "src/index.ts"
+compatibility_date = "2024-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Binding D1 (database utama)
+[[d1_databases]]
+binding = "DB"
+database_name = "internal-audit-downstream"
+database_id = "GANTI_DENGAN_ID_DATABASE_KAMU"
+migrations_dir = "migrations"
+
+# Binding R2 untuk bukti (dipakai di Langkah 2)
+[[r2_buckets]]
+binding = "EVIDENCE_BUCKET"
+bucket_name = "internal-audit-evidence"
+
+# Secret wajib (isi lewat: wrangler secret put NAMA_SECRET):
+#   JWT_SECRET
+#   BOOTSTRAP_ADMIN_EMAIL
+#   BOOTSTRAP_ADMIN_PASSWORD
