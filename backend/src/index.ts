@@ -49,6 +49,8 @@ app.use("/api/admin/*", auth, allow("Admin"));
 app.route("/api/findings", findingsRoutes);
 app.route("/api/dashboard", dashboardRoutes);
 app.route("/api/admin", adminRoutes);
+app.route("/api/comments", commentsRoutes); // Tambahkan ini (proteksi auth otomatis)
+app.route("/api/evidence", evidenceRoutes); // Tambahkan ini
 
 // 404
 app.notFound((c) => c.json({ message: "Endpoint tidak ditemukan" }, 404));
