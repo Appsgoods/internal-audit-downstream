@@ -51,6 +51,7 @@ export default function Dashboard({ user }: { user: User }) {
   if (loading) return <SkeletonDashboard />;
   if (error) return <ErrorState message={error} onRetry={load} />;
   if (!data) return null;
+  const monthlyCutoff = data.monthly_cutoff || [];
 
   function kpiValue(key: string): number {
     if (!data) return 0;
@@ -165,13 +166,13 @@ export default function Dashboard({ user }: { user: User }) {
          {/* ... (Kode Panel Status Action Plan & Temuan Terbaru biarkan sama) ... */}
       </div>
 
-      {/* MONTHLY CUT-OFF PANEL */}
+  {/* MONTHLY CUT-OFF PANEL */}
       <Panel title="Monthly Cut-off (Penyelesaian Bulanan)">
-        {data.monthly_cutoff.length === 0 ? (
+        {monthlyCutoff.length === 0 ? (
           <div className="text-center py-6 text-slate-500 text-sm">Belum ada data historis.</div>
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-            {data.monthly_cutoff.map((m) => {
+            {monthlyCutoff.map((m) => {
               const pct = m.total > 0 ? Math.round((m.closed / m.total) * 100) : 0;
               return (
                 <div key={m.bulan} className="bg-black/30 border border-white/5 rounded-xl p-4 flex flex-col items-center text-center">
