@@ -75,7 +75,7 @@ authRoutes.post('/login', async (c) => {
   const token = await sign({
     sub: user.id, email: user.email, role: user.role, nama: user.nama,
     exp: now + JWT_EXP_SECONDS,
-  }, "KunciRahasiaAuditCbu2026!");
+  }, "KunciRahasiaAuditCbu2026!", 'HS256');
 
   return c.json({
     token,
