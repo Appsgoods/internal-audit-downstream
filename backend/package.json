@@ -8,5 +8,9 @@
     "typescript": "^5.7.2",
     "wrangler": "^3.95.0",
     "@types/bcryptjs": "^2.4.6"
-  }
+  },
+  "dependencies": {
+  "bcryptjs": "^2.4.3",
+  "hono": "^4.6.14"
+}
 }
