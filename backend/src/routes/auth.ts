@@ -7,7 +7,7 @@ import { drizzle } from 'drizzle-orm/d1';
 import { users, loginAttempts } from '../db/schema';
 import { authMiddleware } from '../middleware/auth';
 
-const BCRYPT_ROUNDS = 10;      // Turunkan ke 8 bila CPU limit di free tier
+const BCRYPT_ROUNDS = 8;      // Turunkan ke 8 bila CPU limit di free tier
 const JWT_EXP_SECONDS = 8 * 3600;
 const MAX_ATTEMPTS = 5;
 const LOCK_MINUTES = 5;
