@@ -59,7 +59,16 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
           <div className="flex flex-col items-center mb-8">
             <div className="w-24 h-24 mb-4 relative">
               <div className="absolute inset-0 bg-teal-500 blur-2xl opacity-40 rounded-full"></div>
-              <img src="/assets/logo.png" alt="IA-DS Logo" className="w-full h-full object-contain relative z-10 drop-shadow-2xl" />
+              <img 
+  src="/assets/logo.png" 
+  alt="Logo" 
+  className="w-24 h-24 object-contain"
+  onError={(e) => {
+    // Jika gambar gagal load, tampilkan teks IA-DS sebagai gantinya
+    e.currentTarget.style.display = 'none';
+    e.currentTarget.parentElement!.innerHTML = '<div class="text-4xl font-black text-teal-400">IA</div>';
+  }}
+/>
             </div>
             <h1 className="text-3xl font-black text-white tracking-tight">IA-DS</h1>
             <p className="text-teal-400 font-semibold text-sm mt-1 uppercase tracking-widest">Internal Audit Downstream</p>
