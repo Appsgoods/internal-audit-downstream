@@ -160,7 +160,34 @@ export default function Dashboard({ user }: { user: User }) {
         </Panel>
       </div>
 
-      {/* BOTTOM ROW */}
+      {/* BOTTOM ROW (Action Plan + Recent) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+         {/* ... (Kode Panel Status Action Plan & Temuan Terbaru biarkan sama) ... */}
+      </div>
+
+      {/* MONTHLY CUT-OFF PANEL */}
+      <Panel title="Monthly Cut-off (Penyelesaian Bulanan)">
+        {data.monthly_cutoff.length === 0 ? (
+          <div className="text-center py-6 text-slate-500 text-sm">Belum ada data historis.</div>
+        ) : (
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+            {data.monthly_cutoff.map((m) => {
+              const pct = m.total > 0 ? Math.round((m.closed / m.total) * 100) : 0;
+              return (
+                <div key={m.bulan} className="bg-black/30 border border-white/5 rounded-xl p-4 flex flex-col items-center text-center">
+                  <span className="text-xs font-bold text-teal-400 mb-2">{m.bulan}</span>
+                  <div className="relative w-16 h-16 rounded-full flex items-center justify-center mb-2 bg-gradient-to-br from-teal-900 to-emerald-900 border-2 border-teal-500/30">
+                    <span className="text-sm font-black text-white">{pct}%</span>
+                  </div>
+                  <span className="text-[10px] text-slate-400">
+                    <strong className="text-white">{m.closed}</strong> / {m.total} Closed
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Panel>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <Panel
           title="Status Action Plan"
