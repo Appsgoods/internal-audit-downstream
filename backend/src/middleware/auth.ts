@@ -1,8 +1,70 @@
-import type { Context,Next } from "hono";
-import { jwt } from "hono/jwt";
-export type Env={Bindings:{DB:D1Database;JWT_SECRET:string;BOOTSTRAP_ADMIN_EMAIL?:string;BOOTSTRAP_ADMIN_PASSWORD?:string};Variables:{user:{id:string;nama:string;email:string;role:string;departemen?:string}}};
-export async function auth(c:Context<Env>,next:Next){
- const h=c.req.header("Authorization");if(!h?.startsWith("Bearer "))return c.json({message:"Silakan login"},401);
- try{const payload=await (await jwt({secret:c.env.JWT_SECRET,alg:"HS256"})(c,next)) as any; c.set("user",payload); }catch{return c.json({message:"Sesi tidak valid atau sudah berakhir"},401)}
+
+import type { Context, Next } from "hono";
+import { verify } from "hono/jwt";
+
+export type Env = {
+  Bindings: {
+    DB: D1Database;
+    EVIDENCE_BUCKET: R2Bucket;
+    JWT_SECRET: string;
+    BOOTSTRAP_ADMIN_EMAIL?: string;
+    BOOTSTRAP_ADMIN_PASSWORD?: string;
+  };
+  Variables: {
+    user: {
+      id: string;
+      nama: string;
+      email: string;
+      role: string;
+      departemen?: string;
+    };
+  };
+};
+
+export async function auth(c: Context<Env>, next: Next) {
+  const header = c.req.header("Authorization");
+
+  if (!header?.startsWith("Bearer ")) {
+    return c.json({ message: "Silakan login" }, 401);
+  }
+
+  let payload: { id?: unknown };
+
+  try {
+    payload = await verify(
+      header.slice(7),
+      c.env.JWT_SECRET,
+      "HS256"
+    ) as { id?: unknown };
+  } catch {
+    return c.json({ message: "Sesi tidak valid atau sudah berakhir" }, 401);
+  }
+
+  if (typeof payload.id !== "string" || !payload.id) {
+    return c.json({ message: "Token tidak valid" }, 401);
+  }
+
+  const user = await c.env.DB.prepare(
+    "SELECT id, nama, email, role, departemen FROM users WHERE id = ? AND is_active = 1"
+  )
+    .bind(payload.id)
+    .first<Env["Variables"]["user"]>();
+
+  if (!user) {
+    return c.json({ message: "Akun tidak aktif atau tidak ditemukan" }, 401);
+  }
+
+  c.set("user", user);
+  await next();
 }
-export const allow=(...roles:string[])=>(c:Context<Env>,next:Next)=>{if(!roles.includes(c.get("user")?.role))return c.json({message:"Akses ditolak"},403);return next()};
+
+export const allow = (...roles: string[]) =>
+  async (c: Context<Env>, next: Next) => {
+    const user = c.get("user");
+
+    if (!user || !roles.includes(user.role)) {
+      return c.json({ message: "Akses ditolak" }, 403);
+    }
+
+    await next();
+  };
