@@ -23,7 +23,7 @@ export default function Login() {
         method: 'POST', body: JSON.stringify({ email, password }),
       });
       
-      // SIMPAN TOKEN DAN USER
+      // SIMPAN TOKEN KE MEMORI BROWSER SETELAH LOGIN
       setToken(r.token); 
       setUser(r.user); 
       
