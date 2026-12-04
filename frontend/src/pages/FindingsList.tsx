@@ -15,6 +15,11 @@ type PIC = { id: string; nama: string; departemen?: string | null };
 export default function FindingsList({ user }: { user: User }) {
   const canCreate = user.role === "Admin" || user.role === "Auditor";
 
+  import { useSearchParams } from "react-router-dom";
+
+  const [searchParams] = useSearchParams();
+  const initialStatus = searchParams.get("status") || "";
+  const [status, setStatus] = useState(initialStatus);
   const [items, setItems] = useState<Finding[]>([]);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
