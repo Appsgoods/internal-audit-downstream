@@ -20,7 +20,7 @@ app.get("/", async (c) => {
   const scopePlan = isPIC ? "AND ap.pic_id = ?" : "";
   const bindPlan: unknown[] = isPIC ? [user.id] : [];
 
-  // Findings by status
+  // 1. Status Temuan
   const statusRows = await runQuery(
     c.env.DB,
     `SELECT f.status, COUNT(*) AS n FROM findings f WHERE f.archived_at IS NULL ${scopeFinding} GROUP BY f.status`,
@@ -34,7 +34,7 @@ app.get("/", async (c) => {
   const closed = findings.Closed || 0;
   const progressPercent = totalFindings > 0 ? Math.round((closed / totalFindings) * 100) : 0;
 
-  // Findings by prioritas
+  // 2. Prioritas
   const prioRows = await runQuery(
     c.env.DB,
     `SELECT f.prioritas, COUNT(*) AS n FROM findings f WHERE f.archived_at IS NULL ${scopeFinding} GROUP BY f.prioritas`,
@@ -43,7 +43,7 @@ app.get("/", async (c) => {
   const prioritas: Record<string, number> = { Tinggi: 0, Sedang: 0, Rendah: 0 };
   for (const r of prioRows.results ?? []) prioritas[r.prioritas] = r.n;
 
-  // Action plans by status
+  // 3. Action Plan
   const planRows = await runQuery(
     c.env.DB,
     `SELECT ap.status, COUNT(*) AS n FROM action_plans ap WHERE ap.archived_at IS NULL ${scopePlan} GROUP BY ap.status`,
@@ -54,7 +54,7 @@ app.get("/", async (c) => {
   };
   for (const r of planRows.results ?? []) action_plans[r.status] = r.n;
 
-  // Overdue action plans (past target, belum Terverifikasi)
+  // 4. Overdue
   const today = new Date().toISOString().slice(0, 10);
   const overdueRow = await runQuery(
     c.env.DB,
@@ -64,7 +64,7 @@ app.get("/", async (c) => {
     [today, ...bindPlan]
   ).first<{ n: number }>();
 
-  // Recent findings (5 terbaru yang terlihat)
+  // 5. Recent
   const recentRows = await runQuery(
     c.env.DB,
     `SELECT f.id, f.nomor, f.judul, f.prioritas, f.status, f.created_at
@@ -72,6 +72,19 @@ app.get("/", async (c) => {
      ORDER BY f.created_at DESC LIMIT 5`,
     bindFinding
   ).all();
+
+  // 6. MONTHLY CUT-OFF (Rekap Closed vs Total per Bulan)
+  const monthlyRows = await runQuery(
+    c.env.DB,
+    `SELECT SUBSTR(f.created_at, 1, 7) as bulan,
+            COUNT(*) as total,
+            SUM(CASE WHEN f.status = 'Closed' THEN 1 ELSE 0 END) as closed
+     FROM findings f
+     WHERE f.archived_at IS NULL ${scopeFinding}
+     GROUP BY SUBSTR(f.created_at, 1, 7)
+     ORDER BY bulan DESC LIMIT 6`,
+    bindFinding
+  ).all<{ bulan: string; total: number; closed: number }>();
 
   return c.json({
     role: user.role,
@@ -83,6 +96,7 @@ app.get("/", async (c) => {
     prioritas,
     action_plans,
     recent: recentRows.results ?? [],
+    monthly_cutoff: monthlyRows.results ?? [],
   });
 });
 
