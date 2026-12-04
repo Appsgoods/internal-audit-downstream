@@ -1,4 +1,3 @@
-
 import type { Context, Next } from "hono";
 import { verify } from "hono/jwt";
 
@@ -15,27 +14,22 @@ export type Env = {
       id: string;
       nama: string;
       email: string;
-      role: string;
-      departemen?: string;
+      role: "Admin" | "Auditor" | "PIC";
+      departemen?: string | null;
     };
   };
 };
 
+// Middleware: wajib login, lalu re-fetch user dari DB agar akun nonaktif langsung ditolak
 export async function auth(c: Context<Env>, next: Next) {
   const header = c.req.header("Authorization");
-
   if (!header?.startsWith("Bearer ")) {
     return c.json({ message: "Silakan login" }, 401);
   }
 
   let payload: { id?: unknown };
-
   try {
-    payload = await verify(
-      header.slice(7),
-      c.env.JWT_SECRET,
-      "HS256"
-    ) as { id?: unknown };
+    payload = (await verify(header.slice(7), c.env.JWT_SECRET, "HS256")) as { id?: unknown };
   } catch {
     return c.json({ message: "Sesi tidak valid atau sudah berakhir" }, 401);
   }
@@ -46,9 +40,7 @@ export async function auth(c: Context<Env>, next: Next) {
 
   const user = await c.env.DB.prepare(
     "SELECT id, nama, email, role, departemen FROM users WHERE id = ? AND is_active = 1"
-  )
-    .bind(payload.id)
-    .first<Env["Variables"]["user"]>();
+  ).bind(payload.id).first<Env["Variables"]["user"]>();
 
   if (!user) {
     return c.json({ message: "Akun tidak aktif atau tidak ditemukan" }, 401);
@@ -58,13 +50,12 @@ export async function auth(c: Context<Env>, next: Next) {
   await next();
 }
 
-export const allow = (...roles: string[]) =>
+// Middleware: batasi akses berdasarkan role
+export const allow = (...roles: Array<"Admin" | "Auditor" | "PIC">) =>
   async (c: Context<Env>, next: Next) => {
     const user = c.get("user");
-
     if (!user || !roles.includes(user.role)) {
       return c.json({ message: "Akses ditolak" }, 403);
     }
-
     await next();
   };
