@@ -38,7 +38,7 @@ export default function Dashboard() {
           <div className="text-sm text-slate-600">Selamat datang, {user?.nama} ({user?.role})</div>
         </div>
 
-        {err && <div className="card text-red-600">{err}</div>}
+        {err && <div className="card text-red-600 font-bold">Error: {err}</div>}
 
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           {cards.map(c => (
