@@ -2,8 +2,6 @@
 name = "ia-ds-frontend"
 compatibility_date = "2024-11-01"
 
-# Deploy isi folder dist sebagai static assets
-# not_found_handling = SPA routing tanpa butuh _redirects
 [assets]
 directory = "./dist"
 not_found_handling = "single-page-application"
