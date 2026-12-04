@@ -109,6 +109,31 @@ app.post("/login", async (c) => {
     },
   });
 });
+// POST /api/auth/register - Pendaftaran mandiri PIC/Auditor
+app.post("/register", async (c) => {
+  const body = await c.req.json<any>().catch(() => ({}));
+  const nama = String(body.nama || "").trim();
+  const email = String(body.email || "").trim().toLowerCase();
+  const password = String(body.password || "");
+  const role = String(body.role || "PIC"); // Default PIC
+
+  if (!nama || !email || !password) return c.json({ message: "Data tidak lengkap" }, 400);
+  if (!isValidEmail(email)) return c.json({ message: "Email tidak valid" }, 400);
+  if (password.length < 6) return c.json({ message: "Password minimal 6 karakter" }, 400);
+  if (!["PIC", "Auditor"].includes(role)) return c.json({ message: "Role tidak valid" }, 400);
+
+  const exists = await c.env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  if (exists) return c.json({ message: "Email sudah terdaftar" }, 409);
+
+  const hash = await hashPassword(password);
+  const id = crypto.randomUUID();
+  
+  await c.env.DB.prepare(
+    "INSERT INTO users (id, nama, email, password_hash, role, is_active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)"
+  ).bind(id, nama, email, hash, role, new Date().toISOString()).run();
+
+  return c.json({ message: "Pendaftaran berhasil, silakan login" }, 201);
+});
 
 // GET /api/auth/me - cek sesi
 app.get("/me", auth, async (c) => {
