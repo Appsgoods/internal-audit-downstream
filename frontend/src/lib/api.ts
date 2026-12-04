@@ -19,7 +19,7 @@ export async function api<T = any>(path: string, options: RequestInit = {}): Pro
     ...(options.headers as any || {}),
   };
 
-  // JIKA ADA TOKEN, PASTIKAN DIKIRIM
+  // JIKA ADA TOKEN, KIRIM KE BACKEND
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
