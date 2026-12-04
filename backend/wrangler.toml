@@ -18,6 +18,6 @@ bucket_name = "ia-ds-evidence"
 
 # Variabel publik — CORS ke domain Pages
 [vars]
-CORS_ORIGIN = "https://ia-ds-frontend.pages.dev"
+CORS_ORIGIN = "ia-ds-frontend.yudatriutomo6.workers.dev"
 
 # JWT_SECRET diset via dashboard Workers (Secret)
