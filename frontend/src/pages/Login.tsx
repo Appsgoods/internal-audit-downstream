@@ -22,7 +22,12 @@ export default function Login() {
       const r: any = await api('/api/auth/login', {
         method: 'POST', body: JSON.stringify({ email, password }),
       });
-      setToken(r.token); setUser(r.user); nav('/dashboard');
+      
+      // SIMPAN TOKEN DAN USER
+      setToken(r.token); 
+      setUser(r.user); 
+      
+      nav('/dashboard');
     } catch (e: any) {
       setErr(e.message);
     } finally { setLoading(false); }
