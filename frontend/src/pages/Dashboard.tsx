@@ -110,7 +110,7 @@ export default function Dashboard({ user }: { user: User }) {
         {KPI_CARDS.map((kpi) => {
           const c = COLOR_MAP[kpi.color];
           return (
-           <button
+          <button
   key={kpi.key}
   onClick={() => navigate(`/findings${kpi.filter ? `?status=${encodeURIComponent(kpi.filter)}` : ""}`)}
   className="text-left glass-panel rounded-2xl p-5 hover:-translate-y-1 hover:bg-white/10 hover:shadow-[0_10px_40px_rgba(20,184,166,0.2)] transition-all duration-300 group relative"
@@ -126,10 +126,7 @@ export default function Dashboard({ user }: { user: User }) {
   <span className="absolute top-4 right-4 text-teal-500/0 group-hover:text-teal-400 transition-colors duration-300 text-lg">
     ↗
   </span>
-</button>          );
-        })}
-      </div>
-
+</button>
       {/* DISTRIBUTION */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <Panel title="Distribusi Prioritas">
