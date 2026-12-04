@@ -16,6 +16,8 @@ app.use(
     origin: [
       "http://localhost:5173",
       "http://localhost:4173",
+      "https://friendly-engine-xr5g9jj75757fjvp-5173.app.github.dev",
+      "https://internal-audit-downstream.pages.dev",   // ← harus persis begini
     ],
     allowHeaders: ["Content-Type", "Authorization"],
     allowMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
