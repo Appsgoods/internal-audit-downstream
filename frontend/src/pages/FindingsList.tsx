@@ -1,8 +1,8 @@
-import FindingDetail from "../components/FindingDetail";
 import { FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import type { Finding, User } from "../types";
+import FindingDetail from "../components/FindingDetail";
 
 type ListResponse = {
   data: Finding[];
@@ -18,18 +18,19 @@ export default function FindingsList({ user }: { user: User }) {
   const canCreate = user.role === "Admin" || user.role === "Auditor";
   const [searchParams] = useSearchParams();
 
-  // Ambil status dari URL jika ada (dari klik KPI Dashboard)
   const initialStatus = searchParams.get("status") || "";
 
   const [items, setItems] = useState<Finding[]>([]);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [q, setQ] = useState("");
-  const [status, setStatus] = useState(initialStatus); // Hanya dideklarasikan SEKALI di sini
+  const [status, setStatus] = useState(initialStatus);
   const [prioritas, setPrioritas] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
+
+  // State untuk membuka Drawer Detail
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   async function load() {
@@ -73,13 +74,7 @@ export default function FindingsList({ user }: { user: User }) {
           >
             {showForm ? "Tutup Form" : "+ Tambah Temuan"}
           </button>
-         {selectedId && (
-        <FindingDetail
-          findingId={selectedId}
-          user={user}
-          onClose={() => setSelectedId(null)}
-        /> 
-    )}
+        )}
       </div>
 
       {showForm && canCreate && (
@@ -171,14 +166,6 @@ export default function FindingsList({ user }: { user: User }) {
                     <td className="p-4 whitespace-nowrap font-mono text-teal-400 font-semibold">{f.nomor}</td>
                     <td className="p-4 text-slate-200 font-medium">{f.judul}</td>
                     <td className="p-4">
-                      <td className="p-4">
-  <button
-    onClick={() => setSelectedId(f.id)}
-    className="bg-teal-600/20 text-teal-300 hover:bg-teal-600/40 border border-teal-500/30 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors"
-  >
-     Buka Detail
-  </button>
-</td>
                       <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
                         f.prioritas === 'Tinggi' ? 'bg-red-500/20 text-red-300 border-red-500/30' :
                         f.prioritas === 'Sedang' ? 'bg-amber-500/20 text-amber-300 border-amber-500/30' :
@@ -194,6 +181,14 @@ export default function FindingsList({ user }: { user: User }) {
                     </td>
                     <td className="p-4 whitespace-nowrap text-slate-400">
                       {new Date(f.created_at).toLocaleDateString("id-ID")}
+                    </td>
+                    <td className="p-4">
+                      <button
+                        onClick={() => setSelectedId(f.id)}
+                        className="bg-teal-600/20 text-teal-300 hover:bg-teal-600/40 border border-teal-500/30 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors"
+                      >
+                        Buka Detail
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -222,6 +217,15 @@ export default function FindingsList({ user }: { user: User }) {
             </button>
           </div>
         </div>
+      )}
+
+      {/* Render Drawer Detail */}
+      {selectedId && (
+        <FindingDetail
+          findingId={selectedId}
+          user={user}
+          onClose={() => setSelectedId(null)}
+        />
       )}
     </div>
   );
