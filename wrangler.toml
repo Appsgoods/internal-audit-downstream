@@ -9,7 +9,7 @@ compatibility_date = "2026-12-02"
 [[d1_databases]]
 binding = "DB"
 database_name = "followupia-ds"
-database_id = "7cca4da7-8b66-40bb-a6a7-e22bfacf64a1"
+database_id = "961be1eb-9de9-43ba-bcc3-f5845604328c"
 
 [[r2_buckets]]
 binding = "EVIDENCE_BUCKET"
