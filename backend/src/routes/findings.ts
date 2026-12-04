@@ -4,15 +4,25 @@ import { isValidDate } from "../lib/validation";
 
 const app = new Hono<Env>();
 
-// Helper: PIC hanya boleh akses finding miliknya
-async function picHasAccess(db: D1Database, userId: string, findingId: string): Promise<boolean> {
-  const row = await db.prepare(
-    "SELECT id FROM action_plans WHERE finding_id = ? AND pic_id = ? AND archived_at IS NULL LIMIT 1"
-  ).bind(findingId, userId).first();
+// Helper: jalankan prepared statement, bind hanya jika ada parameter.
+// Ini mencegah error D1 saat .bind() dipanggil tanpa argumen.
+function runQuery(db: D1Database, sql: string, binds: unknown[]) {
+  const stmt = db.prepare(sql);
+  return binds.length > 0 ? stmt.bind(...binds) : stmt;
+}
+
+// Helper: cek apakah PIC punya akses ke temuan ini
+async function picHasAccess(db: D1Database, userId: string, findingId: string) {
+  const row = await db
+    .prepare(
+      "SELECT id FROM action_plans WHERE finding_id = ? AND pic_id = ? AND archived_at IS NULL LIMIT 1"
+    )
+    .bind(findingId, userId)
+    .first();
   return !!row;
 }
 
-// GET /api/findings/pics - daftar PIC aktif (untuk form buat temuan)
+// GET /api/findings/pics — daftar PIC aktif untuk form buat temuan
 app.get("/pics", async (c) => {
   const rows = await c.env.DB.prepare(
     "SELECT id, nama, departemen FROM users WHERE role = 'PIC' AND is_active = 1 ORDER BY nama LIMIT 200"
@@ -20,7 +30,7 @@ app.get("/pics", async (c) => {
   return c.json({ data: rows.results });
 });
 
-// GET /api/findings/:id - detail + action plan
+// GET /api/findings/:id — detail temuan + action plan
 app.get("/:id", async (c) => {
   const user = c.get("user");
   const id = c.req.param("id");
@@ -47,7 +57,7 @@ app.get("/:id", async (c) => {
   return c.json({ data: { ...finding, action_plans: plans.results } });
 });
 
-// GET /api/findings - daftar + search + filter + pagination
+// GET /api/findings — daftar + search + filter + pagination
 app.get("/", async (c) => {
   const user = c.get("user");
   const page = Math.max(1, Number(c.req.query("page") || 1));
@@ -58,7 +68,7 @@ app.get("/", async (c) => {
   const status = c.req.query("status") || "";
   const prioritas = c.req.query("prioritas") || "";
   const picId = c.req.query("pic_id") || "";
-  const bulan = c.req.query("bulan") || ""; // YYYY-MM
+  const bulan = c.req.query("bulan") || ""; // format YYYY-MM
 
   const where: string[] = ["f.archived_at IS NULL"];
   const binds: unknown[] = [];
@@ -68,7 +78,7 @@ app.get("/", async (c) => {
   if (prioritas) { where.push("f.prioritas = ?"); binds.push(prioritas); }
   if (bulan) { where.push("SUBSTR(f.created_at, 1, 7) = ?"); binds.push(bulan); }
 
-  // Bab 5: filter PIC wajib di backend, bukan hanya frontend
+  // Bab 5: filter PIC wajib di backend
   if (user.role === "PIC") {
     where.push(
       "EXISTS (SELECT 1 FROM action_plans ap2 WHERE ap2.finding_id = f.id AND ap2.pic_id = ? AND ap2.archived_at IS NULL)"
@@ -83,18 +93,22 @@ app.get("/", async (c) => {
 
   const whereSql = "WHERE " + where.join(" AND ");
 
-  const totalRow = await c.env.DB.prepare(
-    `SELECT COUNT(*) AS n FROM findings f ${whereSql}`
-  ).bind(...binds).first<{ n: number }>();
+  const totalRow = await runQuery(
+    c.env.DB,
+    `SELECT COUNT(*) AS n FROM findings f ${whereSql}`,
+    binds
+  ).first<{ n: number }>();
 
-  const rows = await c.env.DB.prepare(
+  const rows = await runQuery(
+    c.env.DB,
     `SELECT f.id, f.nomor, f.judul, f.prioritas, f.status, f.created_at
      FROM findings f ${whereSql}
      ORDER BY
        CASE f.prioritas WHEN 'Tinggi' THEN 1 WHEN 'Sedang' THEN 2 ELSE 3 END,
        f.created_at DESC
-     LIMIT ? OFFSET ?`
-  ).bind(...binds, limit, offset).all();
+     LIMIT ? OFFSET ?`,
+    [...binds, limit, offset]
+  ).all();
 
   const total = totalRow?.n ?? 0;
   return c.json({
@@ -106,7 +120,7 @@ app.get("/", async (c) => {
   });
 });
 
-// POST /api/findings - buat temuan (Admin/Auditor)
+// POST /api/findings — buat temuan + action plan pertama (Admin/Auditor)
 app.post("/", async (c) => {
   const user = c.get("user");
   if (user.role !== "Admin" && user.role !== "Auditor") {
@@ -148,7 +162,7 @@ app.post("/", async (c) => {
 
   const now = new Date().toISOString();
 
-  // Retry untuk nomor temuan (antisipasi duplikasi bila beberapa auditor bersamaan)
+  // Retry nomor TMP-XXX untuk antisipasi duplikasi jika auditor bersamaan
   for (let attempt = 0; attempt < 5; attempt++) {
     const seq = await c.env.DB.prepare(
       "SELECT COALESCE(MAX(CAST(SUBSTR(nomor, 5) AS INTEGER)), 0) + 1 AS n FROM findings"
@@ -162,12 +176,12 @@ app.post("/", async (c) => {
       await c.env.DB.batch([
         c.env.DB.prepare(
           `INSERT INTO findings
-            (id, nomor, judul, deskripsi, faktor_penyebab, indikasi_risiko, rekomendasi, prioritas, status, created_by, created_at)
+             (id, nomor, judul, deskripsi, faktor_penyebab, indikasi_risiko, rekomendasi, prioritas, status, created_by, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Open', ?, ?)`
         ).bind(findingId, nomor, judul, deskripsi, faktor, risiko, rekomendasi, prioritas, user.id, now),
         c.env.DB.prepare(
           `INSERT INTO action_plans
-            (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, created_at)
+             (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, created_at)
            VALUES (?, ?, ?, ?, ?, ?, 'Belum Jalan', ?)`
         ).bind(planId, findingId, tindakan, jenis, picId, target, now),
       ]);
@@ -185,7 +199,7 @@ app.post("/", async (c) => {
   return c.json({ message: "Gagal membuat nomor temuan, silakan coba lagi" }, 500);
 });
 
-// PATCH /api/findings/:id - edit temuan (Admin/Auditor)
+// PATCH /api/findings/:id — edit temuan (Admin/Auditor)
 app.patch("/:id", async (c) => {
   const user = c.get("user");
   if (user.role !== "Admin" && user.role !== "Auditor") {
@@ -216,7 +230,13 @@ app.patch("/:id", async (c) => {
   const updates: string[] = [];
   const binds: unknown[] = [];
 
-  for (const field of ["judul", "deskripsi", "faktor_penyebab", "indikasi_risiko", "rekomendasi"] as const) {
+  for (const field of [
+    "judul",
+    "deskripsi",
+    "faktor_penyebab",
+    "indikasi_risiko",
+    "rekomendasi",
+  ] as const) {
     if (body[field] !== undefined) {
       const val = body[field] === null ? null : String(body[field]).trim();
       updates.push(`${field} = ?`);
@@ -251,7 +271,7 @@ app.patch("/:id", async (c) => {
   return c.json({ message: "Temuan diperbarui" });
 });
 
-// PATCH /api/findings/:id/action-plans/:apId - PIC edit action plan miliknya
+// PATCH /api/findings/:id/action-plans/:apId — PIC edit action plan miliknya
 app.patch("/:id/action-plans/:apId", async (c) => {
   const user = c.get("user");
   const findingId = c.req.param("id");
@@ -274,10 +294,13 @@ app.patch("/:id/action-plans/:apId", async (c) => {
   const binds: unknown[] = [];
 
   if (body.status !== undefined) {
-    // Status Terverifikasi hanya boleh di-set lewat endpoint verifikasi (Langkah 2)
+    // Terverifikasi hanya boleh lewat endpoint verifikasi (Langkah 2)
     const allowed = ["Belum Jalan", "Jalan", "Selesai", "Perlu Perbaikan"];
     if (!allowed.includes(body.status)) {
-      return c.json({ message: `Status tidak valid untuk role ${user.role}` }, 400);
+      return c.json(
+        { message: "Status tidak valid atau bukan wewenang Anda" },
+        400
+      );
     }
     updates.push("status = ?");
     binds.push(body.status);
