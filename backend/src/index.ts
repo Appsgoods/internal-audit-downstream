@@ -6,6 +6,8 @@ import authRoutes from "./routes/auth";
 import findingsRoutes from "./routes/findings";
 import adminRoutes from "./routes/admin";
 import dashboardRoutes from "./routes/dashboard";
+import commentsRoutes from "./routes/comments";
+import evidenceRoutes from "./routes/evidence";
 
 const app = new Hono<Env>();
 
