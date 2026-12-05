@@ -6,12 +6,14 @@ import type { User } from "../types";
 const NAV_ITEMS = [
   { to: "/", label: "Dashboard", icon: "▦", end: true, roles: ["Admin", "Auditor", "PIC"] },
   { to: "/findings", label: "Temuan", icon: "☷", end: false, roles: ["Admin", "Auditor", "PIC"] },
+  { to: "/audit-logs", label: "Audit Log", icon: "≣", end: false, roles: ["Admin", "Auditor"] },
   { to: "/admin", label: "Admin", icon: "◎", end: false, roles: ["Admin"] },
 ];
 
 const PAGE_META: Record<string, { title: string; subtitle: string }> = {
   "/": { title: "Executive Dashboard", subtitle: "Ringkasan kondisi tindak lanjut audit" },
   "/findings": { title: "Daftar Temuan", subtitle: "Kelola temuan audit dan action plan" },
+  "/audit-logs": { title: "Audit Trail", subtitle: "Rekam jejak seluruh aktivitas sistem" },
   "/admin": { title: "Admin Settings", subtitle: "Kelola user dan pengaturan sistem" },
 };
 

@@ -30,15 +30,28 @@ export type Comment = {
   created_at: string;
 };
 
+export type EvidenceFile = {
+  id: string;
+  file_name: string;
+  created_at: string;
+};
+
 export type Finding = {
   id: string;
   nomor: string;
+  no_laporan: string;
+  periode: string;
+  nama_pt: string;
   judul: string;
   deskripsi: string;
+  action_plan: string;
+  tipe_risiko: string;
+  nilai_temuan: number;
   prioritas: "Tinggi" | "Sedang" | "Rendah";
   status: string;
   created_at: string;
   action_plans?: ActionPlan[];
+  evidence_files?: EvidenceFile[];
 };
 
 export type DashboardData = {
@@ -52,4 +65,13 @@ export type DashboardData = {
   action_plans: Record<string, number>;
   recent: Finding[];
   monthly_cutoff: { bulan: string; total: number; closed: number }[];
+};
+
+export type AuditLog = {
+  id: string;
+  user_nama: string;
+  user_role: string;
+  action: string;
+  details: string;
+  created_at: string;
 };

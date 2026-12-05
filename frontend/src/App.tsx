@@ -7,6 +7,7 @@ import FindingsList from "./pages/FindingsList";
 import AdminSettings from "./pages/AdminSettings";
 import { api, getToken, setToken } from "./lib/api";
 import type { User } from "./types";
+import AuditLogs from "./pages/AuditLogs";
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -58,6 +59,7 @@ export default function App() {
           <Route path="/admin" element={<AdminSettings user={user} />} />
         )}
         <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="/audit-logs" element={<AuditLogs />} />
       </Routes>
     </Layout>
   );

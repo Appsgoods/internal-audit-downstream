@@ -4,20 +4,13 @@ import { api } from "../lib/api";
 import type { Finding, User } from "../types";
 import FindingDetail from "../components/FindingDetail";
 
-type ListResponse = {
-  data: Finding[];
-  page: number;
-  limit: number;
-  total: number;
-  total_pages: number;
-};
-
-type PIC = { id: string; nama: string; departemen?: string | null };
+type ListResponse = { data: Finding[]; page: number; total_pages: number; };
+type PIC = { id: string; nama: string; };
+type PT = { id: string; nama: string; };
 
 export default function FindingsList({ user }: { user: User }) {
   const canCreate = user.role === "Admin" || user.role === "Auditor";
   const [searchParams] = useSearchParams();
-
   const initialStatus = searchParams.get("status") || "";
 
   const [items, setItems] = useState<Finding[]>([]);
@@ -25,334 +18,198 @@ export default function FindingsList({ user }: { user: User }) {
   const [totalPages, setTotalPages] = useState(1);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState(initialStatus);
-  const [prioritas, setPrioritas] = useState("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
-
-  // State untuk membuka Drawer Detail
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [editData, setEditData] = useState<Finding | null>(null);
 
   async function load() {
     setLoading(true);
-    setError(null);
     try {
       const params = new URLSearchParams();
       params.set("page", String(page));
       if (q) params.set("q", q);
       if (status) params.set("status", status);
-      if (prioritas) params.set("prioritas", prioritas);
       const res = await api<ListResponse>(`/api/findings?${params.toString()}`);
       setItems(res.data);
       setTotalPages(res.total_pages || 1);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Gagal memuat");
-    } finally {
-      setLoading(false);
-    }
+    } catch (e) { console.error(e); } finally { setLoading(false); }
   }
 
-  useEffect(() => {
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, status, prioritas]);
+  useEffect(() => { load(); }, [page, status]);
 
-  function handleSearch(e: FormEvent) {
-    e.preventDefault();
-    setPage(1);
-    load();
+  async function handleDelete(id: string) {
+    if (!confirm("Yakin ingin menghapus temuan ini? Data akan diarsipkan.")) return;
+    try {
+      await api(`/api/findings/${id}`, { method: "DELETE" });
+      load();
+    } catch (e) { alert("Gagal menghapus"); }
   }
 
   return (
     <div className="space-y-6 animate-fadeIn">
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <h2 className="text-xl font-black text-white tracking-wide">Daftar Temuan</h2>
+      <div className="flex justify-between items-center">
+        <h2 className="text-xl font-black text-white">Daftar Temuan</h2>
         {canCreate && (
-          <button
-            onClick={() => setShowForm((v) => !v)}
-            className="bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl px-5 py-2.5 shadow-[0_0_15px_rgba(20,184,166,0.3)] transition-all"
-          >
+          <button onClick={() => { setShowForm(!showForm); setEditData(null); }} className="bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl px-5 py-2.5">
             {showForm ? "Tutup Form" : "+ Tambah Temuan"}
           </button>
         )}
       </div>
 
-      {showForm && canCreate && (
-        <CreateFindingForm
-          onCreated={() => {
-            setShowForm(false);
-            setPage(1);
-            load();
-          }}
+      {(showForm || editData) && canCreate && (
+        <FindingForm 
+          initialData={editData} 
+          onSaved={() => { setShowForm(false); setEditData(null); load(); }} 
+          onCancel={() => { setShowForm(false); setEditData(null); }}
         />
       )}
 
-      {/* Filter Bar Kaca */}
-      <form
-        onSubmit={handleSearch}
-        className="glass-panel p-4 rounded-2xl grid md:grid-cols-4 gap-3"
-      >
-        <input
-          placeholder="Cari judul temuan…"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          className="bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-teal-400 transition-all"
-        />
-        <select
-          value={status}
-          onChange={(e) => {
-            setStatus(e.target.value);
-            setPage(1);
-          }}
-          className="bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-teal-400 transition-all appearance-none"
-        >
-          <option value="">Semua status</option>
-          <option value="open">Belum Closed (Open/Proses)</option>
-          <option value="overdue">Overdue</option>
-          <option value="Open">Open</option>
-          <option value="In Progress">In Progress</option>
-          <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
-          <option value="Perlu Perbaikan">Perlu Perbaikan</option>
-          <option value="Closed">Closed</option>
-        </select>
-        <select
-          value={prioritas}
-          onChange={(e) => {
-            setPrioritas(e.target.value);
-            setPage(1);
-          }}
-          className="bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-teal-400 transition-all appearance-none"
-        >
-          <option value="">Semua prioritas</option>
-          <option value="Tinggi">Tinggi</option>
-          <option value="Sedang">Sedang</option>
-          <option value="Rendah">Rendah</option>
-        </select>
-        <button type="submit" className="bg-white/10 hover:bg-white/20 border border-white/10 text-white font-bold rounded-xl px-4 py-2.5 transition-all">
-          Cari Data
-        </button>
-      </form>
+      <div className="glass-panel rounded-2xl overflow-hidden">
+        <table className="w-full text-sm text-left">
+          <thead className="bg-white/5 border-b border-white/10">
+            <tr>
+              <th className="p-4 text-slate-400">No. Laporan</th>
+              <th className="p-4 text-slate-400">Judul / PT</th>
+              <th className="p-4 text-slate-400">Status</th>
+              <th className="p-4 text-slate-400 text-right">Aksi</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-white/5">
+            {items.map((f) => (
+              <tr key={f.id} className="hover:bg-white/5">
+                <td className="p-4 font-mono text-teal-400">{f.no_laporan}<br/><span className="text-[10px] text-slate-500">{f.periode}</span></td>
+                <td className="p-4 text-slate-200 font-medium">{f.judul}<br/><span className="text-xs text-slate-400">{f.nama_pt}</span></td>
+                <td className="p-4"><span className="bg-white/10 text-slate-300 px-2 py-1 rounded border border-white/10 text-[10px]">{f.status}</span></td>
+                <td className="p-4 text-right space-x-2">
+                  <button onClick={() => setSelectedId(f.id)} className="text-teal-400 hover:text-teal-300 font-bold text-xs">Detail</button>
+                  {canCreate && (
+                    <>
+                      <button onClick={() => { setEditData(f); setShowForm(false); window.scrollTo(0,0); }} className="text-amber-400 hover:text-amber-300 font-bold text-xs">Edit</button>
+                      <button onClick={() => handleDelete(f.id)} className="text-red-400 hover:text-red-300 font-bold text-xs">Hapus</button>
+                    </>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
 
-      {error && (
-        <div className="p-4 bg-red-500/10 border border-red-500/30 text-red-200 rounded-xl flex items-center justify-between backdrop-blur-md">
-          <span>{error}</span>
-          <button onClick={load} className="underline font-bold hover:text-white">Coba lagi</button>
-        </div>
-      )}
-
-      {loading ? (
-        <div className="p-10 text-center text-slate-400 font-medium">Memuat data…</div>
-      ) : items.length === 0 ? (
-        <div className="glass-panel p-10 rounded-2xl text-center text-slate-400 font-medium">
-          Belum ada temuan, silakan tambah temuan baru.
-        </div>
-      ) : (
-        <div className="glass-panel rounded-2xl overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-white/5 border-b border-white/10">
-                <tr>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Nomor</th>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Judul</th>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Prioritas</th>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Status</th>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Dibuat</th>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/5">
-                {items.map((f) => (
-                  <tr key={f.id} className="hover:bg-white/5 transition-colors">
-                    <td className="p-4 whitespace-nowrap font-mono text-teal-400 font-semibold">{f.nomor}</td>
-                    <td className="p-4 text-slate-200 font-medium">{f.judul}</td>
-                    <td className="p-4">
-                      <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
-                        f.prioritas === 'Tinggi' ? 'bg-red-500/20 text-red-300 border-red-500/30' :
-                        f.prioritas === 'Sedang' ? 'bg-amber-500/20 text-amber-300 border-amber-500/30' :
-                        'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-                      }`}>
-                        {f.prioritas}
-                      </span>
-                    </td>
-                    <td className="p-4">
-                      <span className="bg-white/10 text-slate-300 px-2.5 py-1 rounded-full text-[10px] font-bold border border-white/10">
-                        {f.status}
-                      </span>
-                    </td>
-                    <td className="p-4 whitespace-nowrap text-slate-400">
-                      {new Date(f.created_at).toLocaleDateString("id-ID")}
-                    </td>
-                    <td className="p-4">
-                      <button
-                        onClick={() => setSelectedId(f.id)}
-                        className="bg-teal-600/20 text-teal-300 hover:bg-teal-600/40 border border-teal-500/30 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors"
-                      >
-                        Buka Detail
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          
-          {/* Pagination */}
-          <div className="flex items-center justify-between p-4 border-t border-white/10 bg-black/20">
-            <button
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="px-4 py-2 border border-white/10 rounded-xl text-slate-300 disabled:opacity-30 hover:bg-white/10 transition-all font-semibold text-xs uppercase tracking-wider"
-            >
-              Sebelumnya
-            </button>
-            <div className="text-sm text-slate-400 font-medium">
-              Halaman <strong className="text-white">{page}</strong> dari {totalPages}
-            </div>
-            <button
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => p + 1)}
-              className="px-4 py-2 border border-white/10 rounded-xl text-slate-300 disabled:opacity-30 hover:bg-white/10 transition-all font-semibold text-xs uppercase tracking-wider"
-            >
-              Berikutnya
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Render Drawer Detail */}
-      {selectedId && (
-        <FindingDetail
-          findingId={selectedId}
-          user={user}
-          onClose={() => setSelectedId(null)}
-        />
-      )}
+      {selectedId && <FindingDetail findingId={selectedId} user={user} onClose={() => setSelectedId(null)} />}
     </div>
   );
 }
 
-/* ---- Form Tambah Temuan (Kaca) ---- */
-function CreateFindingForm({ onCreated }: { onCreated: () => void }) {
+function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding | null, onSaved: () => void, onCancel: () => void }) {
   const [pics, setPics] = useState<PIC[]>([]);
-  const [judul, setJudul] = useState("");
-  const [deskripsi, setDeskripsi] = useState("");
-  const [picId, setPicId] = useState("");
-  const [target, setTarget] = useState("");
-  const [prioritas, setPrioritas] = useState("Sedang");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [pts, setPts] = useState<PT[]>([]);
+  const [form, setForm] = useState({
+    no_laporan: initialData?.no_laporan || "",
+    periode: initialData?.periode || "",
+    nama_pt: initialData?.nama_pt || "",
+    judul: initialData?.judul || "",
+    deskripsi: initialData?.deskripsi || "",
+    action_plan: initialData?.action_plan || "",
+    tipe_risiko: initialData?.tipe_risiko || "Risiko Operasional",
+    nilai_temuan: initialData?.nilai_temuan || 0,
+    prioritas: initialData?.prioritas || "Sedang",
+    pic_id: initialData?.action_plans?.[0]?.pic_id || "",
+    target_tanggal: initialData?.action_plans?.[0]?.target_tanggal || "",
+  });
+  const [newPt, setNewPt] = useState("");
+  const [isAddingPt, setIsAddingPt] = useState(false);
 
   useEffect(() => {
-    api<{ data: PIC[] }>("/api/findings/pics")
-      .then((r) => setPics(r.data))
-      .catch(() => setPics([]));
+    api<{ data: PIC[] }>("/api/findings/pics").then((r) => setPics(r.data));
+    api<{ data: PT[] }>("/api/master/pt").then((r) => setPts(r.data));
   }, []);
+
+  async function handleAddPt() {
+    if (!newPt) return;
+    try {
+      await api("/api/master/pt", { method: "POST", body: JSON.stringify({ nama: newPt }) });
+      const r = await api<{ data: PT[] }>("/api/master/pt");
+      setPts(r.data);
+      setForm({ ...form, nama_pt: newPt });
+      setNewPt("");
+      setIsAddingPt(false);
+    } catch (e) { alert("Gagal menambah PT"); }
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    setLoading(true);
-    setError(null);
     try {
-      await api("/api/findings", {
-        method: "POST",
-        body: JSON.stringify({
-          judul,
-          deskripsi,
-          pic_id: picId,
-          target_tanggal: target,
-          prioritas,
-        }),
-      });
-      onCreated();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Gagal menyimpan");
-    } finally {
-      setLoading(false);
-    }
+      if (initialData) {
+        await api(`/api/findings/${initialData.id}`, { method: "PATCH", body: JSON.stringify(form) });
+      } else {
+        await api("/api/findings", { method: "POST", body: JSON.stringify(form) });
+      }
+      onSaved();
+    } catch (e) { alert(e instanceof Error ? e.message : "Gagal menyimpan"); }
   }
 
+  const inputClass = "w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:border-teal-400 focus:outline-none";
+  const labelClass = "block text-xs font-bold text-slate-300 mb-1";
+
   return (
-    <form onSubmit={submit} className="glass-panel p-6 rounded-2xl space-y-4 animate-fadeIn border-teal-500/30">
-      <h3 className="text-white font-bold mb-2">Buat Temuan Baru</h3>
-      {error && (
-        <div className="p-3 bg-red-500/20 text-red-200 rounded-xl text-sm border border-red-500/30">{error}</div>
-      )}
+    <form onSubmit={submit} className="glass-panel p-6 rounded-2xl grid md:grid-cols-2 gap-4 animate-fadeIn border-teal-500/30">
+      <div className="md:col-span-2"><h3 className="text-white font-bold">{initialData ? "Edit Temuan" : "Tambah Temuan Baru"}</h3></div>
       
-      <div className="grid md:grid-cols-2 gap-4">
-        <div className="md:col-span-2">
-          <label className="block text-xs font-bold text-slate-300 mb-1">Judul Temuan</label>
-          <input
-            required
-            placeholder="Contoh: Pengelolaan Kas Kecil Tidak Tertib"
-            value={judul}
-            onChange={(e) => setJudul(e.target.value)}
-            className="w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:border-teal-400 focus:outline-none transition-all"
-          />
-        </div>
-        
-        <div className="md:col-span-2">
-          <label className="block text-xs font-bold text-slate-300 mb-1">Deskripsi / Temuan</label>
-          <textarea
-            required
-            placeholder="Jelaskan detail temuan audit..."
-            value={deskripsi}
-            onChange={(e) => setDeskripsi(e.target.value)}
-            className="w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:border-teal-400 focus:outline-none transition-all"
-            rows={3}
-          />
-        </div>
-
-        <div>
-          <label className="block text-xs font-bold text-slate-300 mb-1">PIC (Penanggung Jawab)</label>
-          <select
-            required
-            value={picId}
-            onChange={(e) => setPicId(e.target.value)}
-            className="w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-white focus:border-teal-400 focus:outline-none transition-all appearance-none"
-          >
-            <option value="">Pilih PIC…</option>
-            {pics.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.nama}
-                {p.departemen ? ` — ${p.departemen}` : ""}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label className="block text-xs font-bold text-slate-300 mb-1">Target Tanggal</label>
-          <input
-            required
-            type="date"
-            value={target}
-            onChange={(e) => setTarget(e.target.value)}
-            className="w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-white focus:border-teal-400 focus:outline-none transition-all"
-            style={{ colorScheme: "dark" }}
-          />
-        </div>
-
-        <div className="md:col-span-2">
-          <label className="block text-xs font-bold text-slate-300 mb-1">Prioritas</label>
-          <select
-            value={prioritas}
-            onChange={(e) => setPrioritas(e.target.value)}
-            className="w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-white focus:border-teal-400 focus:outline-none transition-all appearance-none"
-          >
-            <option value="Tinggi">Tinggi</option>
-            <option value="Sedang">Sedang</option>
-            <option value="Rendah">Rendah</option>
-          </select>
-        </div>
+      <div><label className={labelClass}>No. Laporan Audit</label><input required value={form.no_laporan} onChange={e => setForm({...form, no_laporan: e.target.value})} className={inputClass} placeholder="Contoh: 001/IA/2026" /></div>
+      <div><label className={labelClass}>Audit Periode</label><input required value={form.periode} onChange={e => setForm({...form, periode: e.target.value})} className={inputClass} placeholder="Contoh: Q1 2026" /></div>
+      
+      <div className="md:col-span-2">
+        <label className={labelClass}>Nama PT</label>
+        {!isAddingPt ? (
+          <div className="flex gap-2">
+            <select required value={form.nama_pt} onChange={e => setForm({...form, nama_pt: e.target.value})} className={`${inputClass} appearance-none`}>
+              <option value="">Pilih PT...</option>
+              {pts.map(p => <option key={p.id} value={p.nama}>{p.nama}</option>)}
+            </select>
+            <button type="button" onClick={() => setIsAddingPt(true)} className="bg-white/10 px-4 rounded-xl text-white text-sm">+ PT Baru</button>
+          </div>
+        ) : (
+          <div className="flex gap-2">
+            <input value={newPt} onChange={e => setNewPt(e.target.value)} className={inputClass} placeholder="Ketik Nama PT Baru" />
+            <button type="button" onClick={handleAddPt} className="bg-teal-600 px-4 rounded-xl text-white text-sm font-bold">Simpan</button>
+            <button type="button" onClick={() => setIsAddingPt(false)} className="bg-red-500/20 px-4 rounded-xl text-red-300 text-sm">Batal</button>
+          </div>
+        )}
       </div>
 
-      <button
-        type="submit"
-        disabled={loading}
-        className="w-full bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold rounded-xl py-3 mt-4 transition-all shadow-[0_0_15px_rgba(20,184,166,0.4)] disabled:opacity-50"
-      >
-        {loading ? "Menyimpan…" : "Simpan Temuan"}
-      </button>
+      <div className="md:col-span-2"><label className={labelClass}>Judul Temuan</label><input required value={form.judul} onChange={e => setForm({...form, judul: e.target.value})} className={inputClass} /></div>
+      <div className="md:col-span-2"><label className={labelClass}>Deskripsi / Temuan</label><textarea required rows={3} value={form.deskripsi} onChange={e => setForm({...form, deskripsi: e.target.value})} className={inputClass} /></div>
+      <div className="md:col-span-2"><label className={labelClass}>Action Plan / Rekomendasi</label><textarea required rows={3} value={form.action_plan} onChange={e => setForm({...form, action_plan: e.target.value})} className={inputClass} /></div>
+
+      <div>
+        <label className={labelClass}>Tipe Risiko</label>
+        <select value={form.tipe_risiko} onChange={e => setForm({...form, tipe_risiko: e.target.value})} className={`${inputClass} appearance-none`}>
+          <option>Risiko Kepatuhan</option><option>Risiko Keuangan</option><option>Risiko Legal</option><option>Risiko Operasional</option>
+        </select>
+      </div>
+      <div>
+        <label className={labelClass}>Nilai Temuan (Rp) - Opsional</label>
+        <input type="number" value={form.nilai_temuan} onChange={e => setForm({...form, nilai_temuan: Number(e.target.value)})} className={inputClass} placeholder="0" />
+      </div>
+
+      {!initialData && (
+        <>
+          <div>
+            <label className={labelClass}>PIC (Penanggung Jawab)</label>
+            <select required value={form.pic_id} onChange={e => setForm({...form, pic_id: e.target.value})} className={`${inputClass} appearance-none`}>
+              <option value="">Pilih PIC...</option>
+              {pics.map(p => <option key={p.id} value={p.id}>{p.nama}</option>)}
+            </select>
+          </div>
+          <div><label className={labelClass}>Target Tanggal</label><input type="date" required value={form.target_tanggal} onChange={e => setForm({...form, target_tanggal: e.target.value})} className={inputClass} style={{colorScheme: "dark"}} /></div>
+        </>
+      )}
+
+      <div className="md:col-span-2 flex gap-3 mt-4">
+        <button type="submit" className="flex-1 bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl py-3">Simpan Data</button>
+        {initialData && <button type="button" onClick={onCancel} className="bg-white/10 px-6 rounded-xl text-white">Batal</button>}
+      </div>
     </form>
   );
 }
