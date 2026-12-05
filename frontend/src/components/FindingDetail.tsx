@@ -127,6 +127,30 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
               </div>
 
               {/* Action Plan & Upload */}
+                            {/* DAFTAR BUKTI YANG SUDAH DIUPLOAD */}
+              {finding?.evidence_files && finding.evidence_files.length > 0 && (
+                <div className="mt-4">
+                  <h4 className="text-xs font-bold text-slate-400 mb-2">File Bukti Terlampir:</h4>
+                  <div className="space-y-2">
+                    {finding.evidence_files.map((ev) => (
+                      <div key={ev.id} className="flex items-center justify-between bg-black/20 p-3 rounded-lg border border-white/5">
+                        <div className="flex items-center gap-2">
+                          <span className="text-teal-400">📎</span>
+                          <span className="text-sm text-slate-200">{ev.file_name}</span>
+                        </div>
+                        <a
+                          href={`${import.meta.env.VITE_API_URL || ""}/api/evidence/${ev.id}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-xs bg-white/10 hover:bg-white/20 text-white px-3 py-1.5 rounded-lg transition-colors font-bold"
+                        >
+                          Buka File
+                        </a>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div>
                 <h3 className="text-xs font-bold text-teal-400 uppercase tracking-widest mb-3">PIC & Upload Bukti</h3>
                 <div className="space-y-3">
