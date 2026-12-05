@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
 import { api } from "../lib/api";
 import type { User, Comment, Finding } from "../types";
 
@@ -6,6 +7,8 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   const [finding, setFinding] = useState<Finding | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  
   const [newComment, setNewComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
   
@@ -20,8 +23,12 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
         api<{ data: Comment[] }>(`/api/comments/${findingId}`),
       ]);
       setFinding(fRes.data);
-      setComments(cRes.data);
-    } catch (e) { console.error(e); } finally { setLoading(false); }
+      setComments(cRes.data || []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal memuat detail");
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => { loadData(); }, [findingId]);
@@ -38,7 +45,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
       setNewComment("");
       loadData(); 
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Gagal kirim");
+      alert(e instanceof Error ? e.message : "Gagal kirim komentar");
     } finally { setSubmitting(false); }
   }
 
@@ -76,58 +83,78 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     }
   }
 
-  return (
+  // Menggunakan createPortal agar panel melayang di atas segalanya (tidak terpotong sidebar)
+  return createPortal(
     <>
       <input type="file" ref={fileInputRef} className="hidden" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png" onChange={handleFileUpload} />
-      <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40" onClick={onClose}></div>
       
-      <div className="fixed inset-y-0 right-0 w-full max-w-2xl bg-[#0d1f2d]/95 backdrop-blur-xl border-l border-white/10 shadow-2xl z-50 flex flex-col animate-slideIn">
-        <div className="p-6 border-b border-white/10 bg-white/5 flex justify-between items-center">
+      {/* Backdrop Gelap */}
+      <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[100] transition-opacity" onClick={onClose}></div>
+      
+      {/* Panel Drawer (Full Height, Responsive Width) */}
+      <div className="fixed inset-y-0 right-0 w-full md:w-[600px] lg:w-[700px] bg-[#0d1f2d] border-l border-white/10 shadow-2xl z-[110] flex flex-col animate-slideIn">
+        
+        {/* Header Drawer */}
+        <div className="p-5 border-b border-white/10 bg-white/5 flex justify-between items-start flex-shrink-0">
           <div>
-            <div className="text-teal-400 font-mono font-bold text-sm mb-1">{finding?.no_laporan} | {finding?.nama_pt}</div>
-            <h2 className="text-xl font-black text-white">{finding?.judul}</h2>
+            <div className="text-teal-400 font-mono font-bold text-xs mb-1">
+              {finding?.no_laporan || "MEMUAT..."} | {finding?.nama_pt || ""}
+            </div>
+            <h2 className="text-xl font-black text-white leading-tight">{finding?.judul}</h2>
           </div>
-          <button onClick={onClose} className="w-10 h-10 bg-white/5 rounded-full text-white">✕</button>
+          <button onClick={onClose} className="w-10 h-10 bg-white/5 hover:bg-white/20 rounded-full text-white flex items-center justify-center transition-colors">✕</button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          {loading ? <div className="text-center text-slate-400 py-10">Memuat...</div> : (
+        {/* Body Drawer (Scrollable) */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-6">
+          {loading ? (
+            <div className="text-center text-slate-400 py-10 font-bold animate-pulse">Memuat Detail Temuan...</div>
+          ) : error ? (
+            <div className="bg-red-500/10 text-red-300 p-4 rounded-xl border border-red-500/30">{error}</div>
+          ) : (
             <>
+              {/* Info Temuan */}
               <div>
-                <h3 className="text-xs font-bold text-teal-400 uppercase tracking-widest mb-2">Detail Temuan</h3>
-                <div className="bg-black/20 p-4 rounded-xl border border-white/5 text-sm text-slate-300 space-y-3">
-                  <p><strong>Deskripsi:</strong><br/>{finding?.deskripsi}</p>
-                  <p><strong>Action Plan:</strong><br/>{finding?.action_plan}</p>
-                  <div className="flex gap-4 text-xs mt-2 text-slate-400">
-                    <span>Tipe Risiko: {finding?.tipe_risiko}</span>
-                    <span>Nilai: Rp {finding?.nilai_temuan?.toLocaleString("id-ID")}</span>
+                <h3 className="text-xs font-bold text-teal-400 uppercase tracking-widest mb-2">Deskripsi & Rekomendasi</h3>
+                <div className="bg-black/30 p-4 rounded-xl border border-white/5 text-sm text-slate-300 space-y-3">
+                  <p><strong className="text-white">Temuan:</strong><br/>{finding?.deskripsi}</p>
+                  <p><strong className="text-white">Action Plan:</strong><br/>{finding?.action_plan}</p>
+                  <div className="flex gap-4 text-xs mt-3 pt-3 border-t border-white/10 text-slate-400">
+                    <span>Tipe: <strong className="text-slate-200">{finding?.tipe_risiko}</strong></span>
+                    <span>Nilai: <strong className="text-slate-200">Rp {(finding?.nilai_temuan || 0).toLocaleString("id-ID")}</strong></span>
                   </div>
                 </div>
               </div>
 
+              {/* Action Plan & Upload */}
               <div>
-                <h3 className="text-xs font-bold text-teal-400 uppercase tracking-widest mb-3">Action Plan & Bukti</h3>
+                <h3 className="text-xs font-bold text-teal-400 uppercase tracking-widest mb-3">PIC & Upload Bukti</h3>
                 <div className="space-y-3">
-                  {finding?.action_plans?.map((ap) => (
-                    <div key={ap.id} className="glass-panel p-4 rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
-                      <div>
-                        <div className="text-sm font-bold text-white mb-1">PIC: {ap.pic_nama}</div>
-                        <div className="text-xs text-slate-400">Target: {ap.target_tanggal} | Status: {ap.status}</div>
+                  {(!finding?.action_plans || finding.action_plans.length === 0) ? (
+                    <div className="text-sm text-slate-500 italic">Belum ada data PIC.</div>
+                  ) : (
+                    finding.action_plans.map((ap) => (
+                      <div key={ap.id} className="bg-white/5 p-4 rounded-xl border border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div>
+                          <div className="text-sm font-bold text-white mb-1">PIC: {ap.pic_nama}</div>
+                          <div className="text-xs text-slate-400">Target: {ap.target_tanggal} | Status: <span className="text-teal-300">{ap.status}</span></div>
+                        </div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <button
+                            onClick={() => triggerUpload(ap.id)}
+                            disabled={uploading === ap.id}
+                            className="bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold px-4 py-2 rounded-lg transition-colors shadow-[0_0_10px_rgba(20,184,166,0.3)] disabled:opacity-50"
+                          >
+                            {uploading === ap.id ? "Mengunggah..." : "📎 Upload Bukti (PDF/Img)"}
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <button
-                          onClick={() => triggerUpload(ap.id)}
-                          disabled={uploading === ap.id}
-                          className="bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1"
-                        >
-                          {uploading === ap.id ? "Mengunggah..." : "📎 Upload Bukti"}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
               </div>
 
+              {/* Komentar */}
               <div>
                 <h3 className="text-xs font-bold text-teal-400 uppercase tracking-widest mb-3">Diskusi & Komentar</h3>
                 <div className="space-y-3 mb-4">
@@ -156,21 +183,23 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
           )}
         </div>
 
-        <div className="p-4 border-t border-white/10 bg-[#0a111a]">
+        {/* Input Komentar (Selalu di Bawah) */}
+        <div className="p-4 border-t border-white/10 bg-[#0a111a] flex-shrink-0">
           <form onSubmit={submitComment} className="flex gap-2">
             <input
               type="text"
-              placeholder="Tulis komentar atau instruksi perbaikan..."
+              placeholder="Tulis instruksi atau balasan..."
               value={newComment}
               onChange={(e) => setNewComment(e.target.value)}
               className="flex-1 bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-teal-400"
             />
-            <button type="submit" disabled={submitting || !newComment.trim()} className="bg-teal-600 hover:bg-teal-500 text-white font-bold px-5 py-3 rounded-xl disabled:opacity-50">
+            <button type="submit" disabled={submitting || !newComment.trim()} className="bg-teal-600 hover:bg-teal-500 text-white font-bold px-6 py-3 rounded-xl disabled:opacity-50">
               Kirim
             </button>
           </form>
         </div>
       </div>
-    </>
+    </>,
+    document.body // Dirender langsung di body agar tidak terpengaruh container lain
   );
 }
