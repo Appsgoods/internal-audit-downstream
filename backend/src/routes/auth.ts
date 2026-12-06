@@ -10,7 +10,8 @@ const MAX_FAILED = 5;
 const LOCK_MINUTES = 5;
 
 app.post("/login", async (c) => {
-  const body = await c.req.json<{ email?: string; password?: string }>().catch(() => ({}));
+  const body: { email?: string; password?: string } =
+    await c.req.json<{ email?: string; password?: string }>().catch(() => ({} as { email?: string; password?: string }));
   const email = String(body.email || "").trim().toLowerCase();
   const password = String(body.password || "");
   if (!email || !password) return c.json({ message: "Email dan password wajib diisi" }, 400);
@@ -83,7 +84,7 @@ app.post("/register", async (c) => {
   const hash = await hashPassword(password);
   try {
     await c.env.DB.prepare(
-      "INSERT INTO users (id, nama, email, password_hash, role, is_active, created_at) VALUES (?, ?, ?, 'PIC', 1, ?)"
+      "INSERT INTO users (id, nama, email, password_hash, role, is_active, created_at) VALUES (?, ?, ?, ?, 'PIC', 1, ?)"
     ).bind(id, nama, email, hash, new Date().toISOString()).run();
   } catch (error) {
     if (String((error as Error)?.message || "").includes("UNIQUE")) {
