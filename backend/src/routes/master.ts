@@ -1,8 +1,10 @@
 import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
+import { allow } from "../middleware/auth";
 import { writeLog } from "../lib/audit";
 
 const app = new Hono<Env>();
+app.use("*", allow("Admin", "Auditor"));
 
 app.get("/pt", async (c) => {
   const rows = await c.env.DB.prepare("SELECT * FROM master_pt ORDER BY nama ASC").all();
