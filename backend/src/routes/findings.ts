@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
-import { auditLogStatement } from "../lib/audit";
+import { auditLogStatement, auditLogStatementAfterChange } from "../lib/audit";
 import { syncFindingStatusStatement } from "../lib/finding-status";
+import { notifyUserStatement } from "../lib/notifications";
 import { isValidDate } from "../lib/validation";
 
 const app = new Hono<Env>();
@@ -43,6 +44,7 @@ app.get("/:id", async (c) => {
     `SELECT ap.id, ap.finding_id, ap.tindakan, 'Tindak Lanjut' AS jenis, ap.pic_id,
             ap.target_tanggal, ap.status, ap.verified_by, ap.verified_at,
             ap.verification_note, ap.created_at, ap.updated_at, ap.archived_at,
+            (SELECT COUNT(*) FROM evidence_files ef WHERE ef.action_plan_id = ap.id) AS evidence_count,
             CASE WHEN u.is_deleted = 1 THEN 'PIC dihapus' ELSE u.nama END AS pic_nama,
             CASE WHEN u.is_deleted = 1 THEN NULL ELSE u.email END AS pic_email,
             CASE WHEN ap.status = 'Belum Jalan'
@@ -202,6 +204,7 @@ app.post("/", async (c) => {
   const now = new Date().toISOString();
   const findingId = crypto.randomUUID();
   const planId = crypto.randomUUID();
+  const activityId = crypto.randomUUID();
   const nomor = `IA-DS-${new Date().getUTCFullYear()}-${crypto.randomUUID().toUpperCase()}`;
 
   await c.env.DB.batch([
@@ -214,8 +217,24 @@ app.post("/", async (c) => {
        -- Keep the legacy D1 constraint while presenting one category to users.
        VALUES (?, ?, 'Tindak lanjut', 'Korektif', ?, ?, 'Belum Jalan', ?)`
     ).bind(planId, findingId, picId, target, now),
+    c.env.DB.prepare(
+      `INSERT INTO action_plan_activities
+       (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, created_at)
+       VALUES (?, ?, ?, ?, 'CREATED', ?, ?)`
+    ).bind(activityId, planId, user.id, user.role, JSON.stringify({ status: "Belum Jalan" }), now),
     syncFindingStatusStatement(c.env.DB, findingId, now),
     auditLogStatement(c.env.DB, user, "CREATE_FINDING", `Membuat temuan: ${judul} (${nomor})`),
+    notifyUserStatement(c.env.DB, {
+      recipientId: picId,
+      actor: user,
+      findingId,
+      actionPlanId: planId,
+      type: "ACTION_ASSIGNED",
+      title: "Tindak lanjut baru ditugaskan",
+      message: `Anda mendapat tindak lanjut untuk temuan ${nomor}: ${judul}`,
+      createdAt: now,
+      activityId,
+    }),
   ]);
 
   return c.json({ id: findingId, nomor }, 201);
@@ -272,12 +291,16 @@ app.patch("/:id", async (c) => {
   }
   if (updates.length === 0) return c.json({ message: "Tidak ada data untuk diubah" }, 400);
 
-  await c.env.DB.batch([
+  const results = await c.env.DB.batch([
     c.env.DB.prepare(
-      `UPDATE findings SET ${updates.join(", ")}, updated_at = ? WHERE id = ?`
+      `UPDATE findings SET ${updates.join(", ")}, updated_at = ?
+       WHERE id = ? AND archived_at IS NULL`
     ).bind(...binds, new Date().toISOString(), id),
-    auditLogStatement(c.env.DB, user, "EDIT_FINDING", `Mengedit temuan ID: ${id}`),
+    auditLogStatementAfterChange(c.env.DB, user, "EDIT_FINDING", `Mengedit temuan ID: ${id}`),
   ]);
+  if ((results[0]?.meta.changes ?? 0) === 0) {
+    return c.json({ message: "Temuan berubah bersamaan; muat ulang lalu coba lagi" }, 409);
+  }
   return c.json({ message: "Temuan diupdate" });
 });
 
@@ -294,11 +317,20 @@ app.delete("/:id", async (c) => {
   ).bind(id).first<{ id: string; nomor: string }>();
   if (!finding) return c.json({ message: "Temuan tidak ditemukan" }, 404);
 
-  await c.env.DB.batch([
-    c.env.DB.prepare("UPDATE findings SET archived_at = ? WHERE id = ?").bind(now, id),
-    c.env.DB.prepare("UPDATE action_plans SET archived_at = ? WHERE finding_id = ?").bind(now, id),
-    auditLogStatement(c.env.DB, user, "ARCHIVE_FINDING", `Mengarsipkan temuan ${finding.nomor} (${id})`),
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare(
+      "UPDATE findings SET archived_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL"
+    ).bind(now, now, id),
+    auditLogStatementAfterChange(c.env.DB, user, "ARCHIVE_FINDING", `Mengarsipkan temuan ${finding.nomor} (${id})`),
+    c.env.DB.prepare(
+      `UPDATE action_plans SET archived_at = ?, updated_at = ?
+       WHERE finding_id = ? AND archived_at IS NULL
+         AND EXISTS (SELECT 1 FROM findings WHERE id = ? AND archived_at = ?)`
+    ).bind(now, now, id, id, now),
   ]);
+  if ((results[0]?.meta.changes ?? 0) === 0) {
+    return c.json({ message: "Temuan berubah bersamaan; muat ulang lalu coba lagi" }, 409);
+  }
 
   return c.json({ message: "Temuan dihapus" });
 });

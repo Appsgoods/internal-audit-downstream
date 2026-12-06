@@ -14,6 +14,21 @@ test("public registration is disabled", async () => {
   assert.equal(response.status, 403);
 });
 
+test("health endpoint checks D1 readiness", async () => {
+  const healthEnv = {
+    ...env,
+    DB: {
+      prepare(sql: string) {
+        assert.equal(sql, "SELECT 1 AS ready");
+        return { async first() { return { ready: 1 }; } };
+      },
+    } as unknown as D1Database,
+  };
+  const response = await app.request("/health", undefined, healthEnv);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { status: "ok", app: "IA-DS" });
+});
+
 test("admin API rejects anonymous requests before accessing D1", async () => {
   const response = await app.request("/api/admin/users", {}, env);
   assert.equal(response.status, 401);

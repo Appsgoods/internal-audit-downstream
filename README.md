@@ -42,6 +42,7 @@ The Worker uses the `DB` D1 binding and `EVIDENCE_BUCKET` R2 binding defined in 
 The bootstrap credentials are used only while no undeleted account exists. After the first Admin is created, add accounts through Admin Settings. Public registration is disabled.
 
 Login failures are counted in a rolling 15-minute window per email; five failures lock the account for five minutes. IP attempts are limited per five-minute window. Expired rate-limit rows are pruned on login.
+Password resets and access-role changes revoke the affected user's existing sessions. Notification events for assignments, verification decisions, comments, and submission-to-review are delivered in-app to the assigned PIC or active Admin/Auditor users as applicable. The inbox is scoped to the signed-in user.
 
 ## Database changes
 
@@ -56,9 +57,11 @@ Do not edit an already-applied migration. Add a new numbered migration for subse
 
 ## Action Plan workflow and monthly cut-offs
 
-Admin and Auditor users can create and edit follow-ups and assign active PICs. Corrective and preventive work is presented as one `Tindak Lanjut` category. Admin/Auditor users can correct a plan's description, PIC, or target date. An accidental plan can be archived only before it starts and before it has activity, evidence, or comments; its audit history is retained. A PIC can advance only their own plan from `Belum Jalan` to `Jalan` to `Selesai`; after a repair request, the assigned PIC can return it to `Jalan` or resubmit it as `Selesai`. Admin/Auditor users can verify a completed plan or request repairs with a note. Verified plans cannot be edited or reopened.
+Admin and Auditor users can create and edit follow-ups and assign active PICs. Corrective and preventive work is presented as one `Tindak Lanjut` category. Admin/Auditor users can correct a plan's description, PIC, or target date. An accidental plan can be archived only before it starts and before it has activity, evidence, or comments; its audit history is retained. A PIC can advance only their own plan from `Belum Jalan` to `Jalan` to `Selesai`, and must attach at least one evidence file before submitting it for verification. After a repair request, the assigned PIC can return it to `Jalan` or resubmit it as `Selesai`. Admin/Auditor users can verify a completed plan or request repairs with a note. Verified plans cannot be edited or reopened.
 
 Finding status is derived from its active follow-ups: all verified means `Closed`; any repair request means `Perlu Perbaikan`; work in progress or mixed unfinished stages means `In Progress`; all not started (or no active follow-ups) means `Open`; otherwise it is `Menunggu Verifikasi`. Admins cannot change a finding status manually. Apply migration `0010_sync_finding_status.sql` before deploying this behavior. PICs see only their own assignments, evidence, progress counts, and comments on their own follow-ups (plus finding-level comments); the PIC directory is limited to Admin and Auditor users.
+
+PICs must attach at least one evidence file before submitting a follow-up for verification. The dashboard shows how long items have waited for verification for reporting only; no SLA or automatic escalation is enforced until approved thresholds are defined. Admin and Auditor users retain the existing management dashboard and can reassign up to 50 unfinished follow-ups in one operation; reassignment changes are included in activity history.
 
 The Worker generates the previous calendar month's cut-off at 00:00 UTC on the first day of each month. A PIC follow-up is a comment, evidence upload, or status change by the PIC assigned to that plan at snapshot time during that month. Dashboard labels explain these counts as activity from the PIC or no activity from the PIC during that month. The snapshot records the plan status at generation, active plans/findings at period end, and verifications timestamped during the month. Final snapshots are immutable; the API exposes reports with PIC records scoped to the signed-in PIC.
 
@@ -66,15 +69,19 @@ The scheduler runs only after the Worker is deployed with the D1 migration appli
 
 ## Admin data management
 
-Admins can remove company names from the master list; existing findings keep their saved company name. Deleting a user revokes access and anonymizes their account while preserving linked findings and audit history. The signed-in Admin and the last active Admin cannot be deleted. A user with active, unverified follow-ups must have them reassigned before their role is changed, their account is deactivated, or their account is deleted. Apply migration `0008_admin_deletions.sql` before deploying this functionality.
+Admins can remove company names from the master list; existing findings keep their saved company name. Deleting a user revokes access and anonymizes their account while preserving linked findings and audit history. The signed-in Admin and the last active Admin cannot be deleted. A user with active, unverified follow-ups must have them reassigned before their role is changed, their account is deactivated, or their account is deleted. Apply migrations `0008_admin_deletions.sql` through `0012_in_app_notifications.sql` before deploying the associated current functionality.
+
+The Admin user-management page can be used to see users and their unfinished assigned-plan counts. Keep at least one active Admin; account role/deactivation changes are rejected when they would remove the last active Admin.
 
 ## Admin backup and storage cleanup
 
-The Admin-only **Backup & Storage** page exports selected findings to an Excel workbook with related action plans, comments, activities, monthly snapshots, and evidence metadata. It also creates a ZIP of the selected findings' R2 evidence. Download and verify both files, then store them outside Cloudflare before using the per-finding permanent-delete action. The export is for manual records; the application does not restore from it.
+The Admin-only **Backup & Storage** page exports selected findings to an Excel workbook with related action plans, comments, activities, monthly snapshots, and evidence metadata. It also creates a ZIP of the selected findings' R2 evidence. The page can run a read-only D1/R2 consistency check; it reports metadata with missing objects and orphaned R2 objects, and never deletes them automatically. Download and verify both backup files, then store them outside Cloudflare before using the per-finding permanent-delete action. The export is for manual records; the application does not restore from it.
 
 Permanent deletion removes the finding, its plans, comments, activities, monthly snapshot details, evidence metadata, and R2 objects. Affected monthly snapshot totals are recalculated and recorded in `monthly_cutoff_corrections`; global audit logs are retained. The deletion requires the Admin to confirm the exact finding number after both exports have been downloaded and explicitly confirmed as saved. Migration `0009_admin_finding_purge.sql` restricts snapshot update/delete trigger exceptions to the audited purge batch by using a temporary D1 scope table.
 
 R2 object deletion can free R2 storage, but deleting D1 rows does not guarantee that the physical D1 database shrinks or that Cloudflare quota usage resets immediately. Check actual Cloudflare usage and backup/Time Travel settings; do not treat these exports as an automatic restore mechanism.
+
+Automatic retention-based deletion is disabled until an approved retention duration and start date are defined. Evidence and records must be managed through the documented, confirmed backup and deletion workflow in the meantime.
 
 ## Checks
 

@@ -3,8 +3,129 @@ import type { Env } from "../middleware/auth";
 import { hashPassword } from "../lib/password";
 import { isValidEmail } from "../lib/validation";
 import { auditLogStatement, auditLogStatementAfterChange } from "../lib/audit";
+import { notifyUserStatement } from "../lib/notifications";
 
 const app = new Hono<Env>();
+
+app.get("/action-plans", async (c) => {
+  const rows = await c.env.DB.prepare(
+    `SELECT ap.id, ap.finding_id, ap.tindakan, ap.target_tanggal, ap.status, ap.pic_id,
+            f.nomor, f.judul, u.nama AS pic_nama, u.email AS pic_email
+     FROM action_plans ap
+     JOIN findings f ON f.id = ap.finding_id
+     JOIN users u ON u.id = ap.pic_id
+     WHERE ap.archived_at IS NULL AND ap.status != 'Terverifikasi' AND f.archived_at IS NULL
+     ORDER BY ap.target_tanggal ASC, f.nomor ASC
+     LIMIT 200`
+  ).all();
+  return c.json({ data: rows.results ?? [] });
+});
+
+app.post("/action-plans/reassign", async (c) => {
+  const body = await c.req.json<Record<string, unknown>>().catch((): Record<string, unknown> => ({}));
+  const rawIds = body.action_plan_ids;
+  const picId = typeof body.pic_id === "string" ? body.pic_id : "";
+  if (!Array.isArray(rawIds) || rawIds.length === 0 || rawIds.length > 50 ||
+      rawIds.some((id) => typeof id !== "string" || !id) || !picId) {
+    return c.json({ message: "Pilih 1–50 tindak lanjut dan PIC tujuan yang valid" }, 400);
+  }
+  const actionPlanIds = [...new Set(rawIds as string[])];
+  if (actionPlanIds.length !== rawIds.length) {
+    return c.json({ message: "Daftar tindak lanjut tidak boleh berisi duplikat" }, 400);
+  }
+
+  const targetPic = await c.env.DB.prepare(
+    "SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1 AND is_deleted = 0"
+  ).bind(picId).first();
+  if (!targetPic) return c.json({ message: "PIC tujuan tidak ditemukan atau tidak aktif" }, 400);
+
+  const placeholders = actionPlanIds.map(() => "?").join(", ");
+  const selected = await c.env.DB.prepare(
+    `SELECT ap.id, ap.finding_id, ap.pic_id, f.nomor, f.judul
+     FROM action_plans ap JOIN findings f ON f.id = ap.finding_id
+     WHERE ap.id IN (${placeholders}) AND ap.archived_at IS NULL
+       AND ap.status != 'Terverifikasi' AND f.archived_at IS NULL`
+  ).bind(...actionPlanIds).all<{
+    id: string;
+    finding_id: string;
+    pic_id: string;
+    nomor: string;
+    judul: string;
+  }>();
+  const plans = selected.results ?? [];
+  if (plans.length !== actionPlanIds.length) {
+    return c.json({ message: "Sebagian tindak lanjut sudah berubah atau tidak lagi dapat dialihkan. Muat ulang daftar." }, 409);
+  }
+  if (plans.some((plan) => plan.pic_id === picId)) {
+    return c.json({ message: "PIC tujuan sudah memiliki salah satu tindak lanjut yang dipilih" }, 400);
+  }
+
+  const user = c.get("user");
+  const now = new Date().toISOString();
+  const activityIds = plans.map(() => crypto.randomUUID());
+  const activitySelects: string[] = [];
+  const activityBinds: unknown[] = [];
+  for (const [index, plan] of plans.entries()) {
+    activitySelects.push("SELECT ?, ?, ?, ?, 'ASSIGNMENT_CHANGE', ?, ? WHERE changes() = ?");
+    activityBinds.push(
+      activityIds[index],
+      plan.id,
+      user.id,
+      user.role,
+      JSON.stringify({ from_pic_id: plan.pic_id, to_pic_id: picId }),
+      now,
+      actionPlanIds.length
+    );
+  }
+  const statements: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `UPDATE action_plans SET pic_id = ?, updated_at = ?
+       WHERE id IN (${placeholders}) AND archived_at IS NULL AND status != 'Terverifikasi'
+         AND pic_id != ?
+         AND EXISTS (SELECT 1 FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1 AND is_deleted = 0)
+         AND (SELECT COUNT(*) FROM action_plans ap
+              JOIN findings f ON f.id = ap.finding_id
+              WHERE ap.id IN (${placeholders}) AND ap.archived_at IS NULL
+                AND ap.status != 'Terverifikasi' AND f.archived_at IS NULL
+                AND ap.pic_id != ?) = ?`
+    ).bind(picId, now, ...actionPlanIds, picId, picId, ...actionPlanIds, picId, actionPlanIds.length),
+    c.env.DB.prepare(
+      `INSERT INTO action_plan_activities
+       (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, created_at)
+       ${activitySelects.join(" UNION ALL ")}`
+    ).bind(...activityBinds),
+  ];
+
+  for (const [index, plan] of plans.entries()) {
+    const activityId = activityIds[index];
+    statements.push(c.env.DB.prepare(
+      `INSERT INTO audit_logs (id, user_id, user_nama, user_role, action, details, created_at)
+       SELECT ?, ?, ?, ?, 'REASSIGN_ACTION_PLAN', ?, ?
+       WHERE EXISTS (SELECT 1 FROM action_plan_activities WHERE id = ?)`
+    ).bind(
+      crypto.randomUUID(), user.id, user.nama, user.role,
+      `Mengalihkan tindak lanjut ${plan.id} dari ${plan.pic_id} ke ${picId}`,
+      now, activityId
+    ));
+    statements.push(notifyUserStatement(c.env.DB, {
+      recipientId: picId,
+      actor: user,
+      findingId: plan.finding_id,
+      actionPlanId: plan.id,
+      type: "ACTION_REASSIGNED",
+      title: "Tindak lanjut dialihkan kepada Anda",
+      message: `Tindak lanjut untuk temuan ${plan.nomor} kini menjadi tanggung jawab Anda.`,
+      createdAt: now,
+      activityId,
+    }));
+  }
+
+  const results = await c.env.DB.batch(statements);
+  if ((results[0]?.meta.changes ?? 0) !== actionPlanIds.length) {
+    return c.json({ message: "Pengalihan tidak diterapkan karena ada perubahan bersamaan. Muat ulang daftar." }, 409);
+  }
+  return c.json({ message: `${actionPlanIds.length} tindak lanjut berhasil dialihkan`, count: actionPlanIds.length });
+});
 
 // GET /api/admin/users
 app.get("/users", async (c) => {
@@ -76,7 +197,7 @@ app.patch("/users/:id", async (c) => {
 
   const updates: string[] = [];
   const binds: unknown[] = [];
-  const changed: string[] = [];
+  const auditChanges: Record<string, { before: unknown; after: unknown }> = {};
 
   if (body.is_active !== undefined) {
     if (typeof body.is_active !== "boolean") {
@@ -84,7 +205,9 @@ app.patch("/users/:id", async (c) => {
     }
     updates.push("is_active = ?");
     binds.push(body.is_active ? 1 : 0);
-    if (current.is_active !== (body.is_active ? 1 : 0)) changed.push("is_active");
+    if (current.is_active !== (body.is_active ? 1 : 0)) {
+      auditChanges.is_active = { before: current.is_active === 1, after: body.is_active };
+    }
   }
   if (body.role !== undefined) {
     if (!["Admin", "Auditor", "PIC"].includes(body.role)) {
@@ -92,20 +215,26 @@ app.patch("/users/:id", async (c) => {
     }
     updates.push("role = ?");
     binds.push(body.role);
-    if (current.role !== body.role) changed.push("role");
+    if (current.role !== body.role) {
+      auditChanges.role = { before: current.role, after: body.role };
+    }
   }
   if (body.nama !== undefined) {
     const nama = String(body.nama).trim();
     if (!nama) return c.json({ message: "Nama tidak boleh kosong" }, 400);
     updates.push("nama = ?");
     binds.push(nama);
-    if (current.nama !== nama) changed.push("nama");
+    if (current.nama !== nama) {
+      auditChanges.nama = { before: current.nama, after: nama };
+    }
   }
   if (body.departemen !== undefined) {
     const value = body.departemen ? String(body.departemen).trim() : null;
     updates.push("departemen = ?");
     binds.push(value);
-    if (current.departemen !== value) changed.push("departemen");
+    if (current.departemen !== value) {
+      auditChanges.departemen = { before: current.departemen, after: value };
+    }
   }
   if (body.password !== undefined) {
     const password = String(body.password);
@@ -114,12 +243,14 @@ app.patch("/users/:id", async (c) => {
     }
     updates.push("password_hash = ?");
     binds.push(await hashPassword(password));
-    changed.push("password");
+    auditChanges.password = { before: "[redacted]", after: "[changed]" };
   }
 
   if (updates.length === 0) return c.json({ message: "Tidak ada data untuk diubah" }, 400);
   const accessChange = (body.role !== undefined && body.role !== current.role) ||
     (body.is_active === false && current.is_active === 1);
+  const removesActiveAdmin = current.role === "Admin" && current.is_active === 1 &&
+    ((body.role !== undefined && body.role !== "Admin") || body.is_active === false);
   if (accessChange) {
     const assigned = await c.env.DB.prepare(
       `SELECT COUNT(*) AS n FROM action_plans ap
@@ -132,8 +263,7 @@ app.patch("/users/:id", async (c) => {
     }
   }
 
-  if (current.role === "Admin" &&
-      ((body.role !== undefined && body.role !== "Admin") || body.is_active === false)) {
+  if (removesActiveAdmin) {
     const admins = await c.env.DB.prepare(
       "SELECT COUNT(*) AS n FROM users WHERE role = 'Admin' AND is_active = 1 AND is_deleted = 0"
     ).first<{ n: number }>();
@@ -150,12 +280,28 @@ app.patch("/users/:id", async (c) => {
            AND ap.status != 'Terverifikasi' AND f.archived_at IS NULL
        )`
     : "";
+  const lastAdminGuard = removesActiveAdmin
+    ? ` AND (SELECT COUNT(*) FROM users
+         WHERE role = 'Admin' AND is_active = 1 AND is_deleted = 0) > 1`
+    : "";
+  if (body.password !== undefined || accessChange) {
+    updates.push("session_version = session_version + 1");
+    auditChanges.sessions = { before: "active", after: "revoked" };
+  }
   const results = await c.env.DB.batch([
-    c.env.DB.prepare(`UPDATE users SET ${updates.join(", ")} WHERE id = ? AND is_deleted = 0${accessGuard}`).bind(...binds),
-    auditLogStatementAfterChange(c.env.DB, self, "UPDATE_USER", `Memperbarui user ${current.email}: ${changed.join(", ")}`),
+    c.env.DB.prepare(
+      `UPDATE users SET ${updates.join(", ")}
+       WHERE id = ? AND is_deleted = 0${accessGuard}${lastAdminGuard}`
+    ).bind(...binds),
+    auditLogStatementAfterChange(
+      c.env.DB,
+      self,
+      "UPDATE_USER",
+      JSON.stringify({ email: current.email, changes: auditChanges })
+    ),
   ]);
   if ((results[0]?.meta.changes ?? 0) === 0) {
-    return c.json({ message: "Alihkan semua tindak lanjut yang belum diverifikasi ke PIC aktif sebelum mengubah akun." }, 409);
+    return c.json({ message: "Perubahan akun tidak dapat diterapkan. Periksa tugas PIC dan Admin aktif, lalu muat ulang." }, 409);
   }
 
   return c.json({ message: "User diperbarui" });
@@ -184,7 +330,8 @@ app.delete("/users/:id", async (c) => {
     return c.json({ message: "Alihkan semua tindak lanjut yang belum diverifikasi ke PIC aktif sebelum menghapus akun." }, 409);
   }
 
-  if (current.role === "Admin" && current.is_active === 1) {
+  const removesActiveAdmin = current.role === "Admin" && current.is_active === 1;
+  if (removesActiveAdmin) {
     const admins = await c.env.DB.prepare(
       "SELECT COUNT(*) AS n FROM users WHERE role = 'Admin' AND is_active = 1 AND is_deleted = 0"
     ).first<{ n: number }>();
@@ -196,14 +343,17 @@ app.delete("/users/:id", async (c) => {
   const results = await c.env.DB.batch([
     c.env.DB.prepare(
       `UPDATE users SET nama = 'Akun Dihapus', email = ?, password_hash = ?,
-              departemen = NULL, is_active = 0, is_deleted = 1
+              departemen = NULL, is_active = 0, is_deleted = 1,
+              session_version = session_version + 1
        WHERE id = ? AND is_deleted = 0
+         AND (? = 0 OR (SELECT COUNT(*) FROM users
+           WHERE role = 'Admin' AND is_active = 1 AND is_deleted = 0) > 1)
          AND NOT EXISTS (
            SELECT 1 FROM action_plans ap JOIN findings f ON f.id = ap.finding_id
            WHERE ap.pic_id = users.id AND ap.archived_at IS NULL
              AND ap.status != 'Terverifikasi' AND f.archived_at IS NULL
          )`
-    ).bind(`deleted-${crypto.randomUUID()}@deleted.invalid`, crypto.randomUUID(), id),
+    ).bind(`deleted-${crypto.randomUUID()}@deleted.invalid`, crypto.randomUUID(), id, removesActiveAdmin ? 1 : 0),
     auditLogStatementAfterChange(c.env.DB, self, "DELETE_USER", `Menghapus akses dan menyamarkan akun ${id}`),
     c.env.DB.prepare("DELETE FROM login_attempts WHERE email = ? AND changes() = 1").bind(current.email),
   ]);

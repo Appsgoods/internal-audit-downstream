@@ -134,6 +134,9 @@ export default function Dashboard({ user }: { user: User }) {
           <span className="text-amber-400 text-2xl drop-shadow-[0_0_8px_rgba(251,191,36,0.8)]">⚠</span>
           <div className="flex-1 text-amber-100">
             <strong className="text-amber-300 font-bold">{data.overdue_count} tindak lanjut</strong> melewati tanggal target dan belum disetujui auditor.
+            {data.high_priority_overdue_count > 0 && (
+              <span className="ml-1 font-semibold text-rose-200">{data.high_priority_overdue_count} di antaranya prioritas tinggi.</span>
+            )}
           </div>
           <button
             onClick={() => navigate("/findings?status=overdue")}
@@ -258,6 +261,39 @@ export default function Dashboard({ user }: { user: User }) {
               </tbody>
             </table>
           </div>
+        )}
+      </Panel>
+      <Panel
+        title="Antrian verifikasi"
+        action={
+          <Link to="/findings?status=Menunggu%20Verifikasi" className="text-xs font-semibold text-teal-400 hover:text-teal-300 hover:underline">
+            Lihat daftar →
+          </Link>
+        }
+      >
+        <p className="mb-3 text-xs text-slate-400">
+          Lama menunggu ditampilkan sebagai informasi saja; belum ada SLA verifikasi yang diberlakukan.
+        </p>
+        {data.verification_queue.length === 0 ? (
+          <p className="py-5 text-center text-sm text-slate-400">Tidak ada tindak lanjut yang menunggu verifikasi.</p>
+        ) : (
+          <ul className="divide-y divide-white/5">
+            {data.verification_queue.map((item) => (
+              <li key={item.action_plan_id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <Link
+                  to={`/findings?finding=${encodeURIComponent(item.finding_id)}`}
+                  className="min-w-0 text-sm font-semibold text-slate-100 hover:text-teal-200"
+                >
+                  <span className="block font-mono text-[10px] text-teal-300">{item.nomor}</span>
+                  <span className="block truncate">{item.judul}</span>
+                  <span className="mt-1 block text-xs font-normal text-slate-400">PIC: {item.pic_nama}</span>
+                </Link>
+                <span className="shrink-0 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs text-slate-300">
+                  Menunggu {item.days_waiting} hari
+                </span>
+              </li>
+            ))}
+          </ul>
         )}
       </Panel>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">

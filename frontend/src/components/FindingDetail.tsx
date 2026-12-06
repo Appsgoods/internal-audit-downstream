@@ -40,9 +40,12 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   const [newComment, setNewComment] = useState("");
   const [newCommentPlanId, setNewCommentPlanId] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const creatingPlanRef = useRef(false);
+  const submittingCommentRef = useRef(false);
   const [operationNotice, setOperationNotice] = useState<{ type: "error" | "success"; message: string } | null>(null);
   
   const [uploading, setUploading] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [archivingPlanId, setArchivingPlanId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [activePlanId, setActivePlanId] = useState<string | null>(null);
@@ -79,6 +82,8 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
   async function saveNewPlan(e: FormEvent) {
     e.preventDefault();
+    if (creatingPlanRef.current) return;
+    creatingPlanRef.current = true;
     setSubmitting(true);
     setOperationNotice(null);
     try {
@@ -92,6 +97,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     } catch (e) {
       setOperationNotice({ type: "error", message: e instanceof Error ? e.message : "Gagal menambahkan tindak lanjut" });
     } finally {
+      creatingPlanRef.current = false;
       setSubmitting(false);
     }
   }
@@ -155,7 +161,8 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
   async function submitComment(e: FormEvent) {
     e.preventDefault();
-    if (!newComment.trim()) return;
+    if (!newComment.trim() || submittingCommentRef.current) return;
+    submittingCommentRef.current = true;
     setSubmitting(true);
     setOperationNotice(null);
     try {
@@ -167,7 +174,10 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
       loadData(); 
     } catch (e) {
       setOperationNotice({ type: "error", message: e instanceof Error ? e.message : "Gagal kirim komentar" });
-    } finally { setSubmitting(false); }
+    } finally {
+      submittingCommentRef.current = false;
+      setSubmitting(false);
+    }
   }
 
   function triggerUpload(planId: string) {
@@ -185,6 +195,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     }
 
     setUploading(activePlanId);
+    setUploadProgress(0);
     setOperationNotice(null);
     const formData = new FormData();
     formData.append("file", file);
@@ -194,22 +205,39 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     try {
       const token = localStorage.getItem("ia_ds_token");
       const baseUrl = import.meta.env.VITE_API_URL || "";
-      const res = await fetch(`${baseUrl}/api/evidence/upload`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData,
+      await new Promise<void>((resolve, reject) => {
+        const request = new XMLHttpRequest();
+        request.open("POST", `${baseUrl}/api/evidence/upload`);
+        if (token) request.setRequestHeader("Authorization", `Bearer ${token}`);
+        request.upload.onprogress = (event) => {
+          if (event.lengthComputable) {
+            setUploadProgress(Math.round((event.loaded / event.total) * 100));
+          }
+        };
+        request.onerror = () => reject(new Error("Koneksi terputus saat mengunggah bukti"));
+        request.onabort = () => reject(new Error("Unggahan bukti dibatalkan"));
+        request.onload = () => {
+          let responseBody: { message?: string } = {};
+          try {
+            responseBody = JSON.parse(request.responseText) as { message?: string };
+          } catch {
+            responseBody = {};
+          }
+          if (request.status < 200 || request.status >= 300) {
+            reject(new Error(responseBody.message || "Gagal mengunggah bukti"));
+            return;
+          }
+          resolve();
+        };
+        request.send(formData);
       });
-      const responseBody = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error((responseBody as { message?: string }).message || "Gagal mengunggah bukti");
-      }
       setOperationNotice({ type: "success", message: "Bukti berhasil diunggah." });
       loadData();
     } catch (err) {
       setOperationNotice({ type: "error", message: err instanceof Error ? err.message : "Gagal mengunggah bukti" });
     }
     finally {
-      setUploading(null); setActivePlanId(null);
+      setUploading(null); setUploadProgress(0); setActivePlanId(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   }
@@ -387,6 +415,11 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                               <strong>Catatan auditor:</strong><br />{ap.verification_note}
                             </div>
                           )}
+                          {user.role === "PIC" && ap.status !== "Terverifikasi" && ap.evidence_count === 0 && (
+                            <p className="mt-3 text-xs text-amber-200">
+                              Unggah minimal satu file evidence sebelum mengirim hasil ke auditor.
+                            </p>
+                          )}
                         </div>
                         <div className="flex shrink-0 flex-wrap items-center gap-2 md:max-w-[440px]">
                           {statusChoices(ap.status).length > 0 && (
@@ -405,7 +438,8 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                 <button
                                   key={nextStatus}
                                   onClick={() => changePlanStatus(ap.id, nextStatus)}
-                                  className="rounded-lg bg-violet-700 px-3 py-2 text-xs font-bold text-white transition hover:bg-violet-600"
+                                  disabled={nextStatus === "Selesai" && ap.evidence_count === 0}
+                                  className="rounded-lg bg-violet-700 px-3 py-2 text-xs font-bold text-white transition hover:bg-violet-600 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   {transitionLabel(nextStatus)}
                                 </button>
@@ -432,7 +466,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                             disabled={uploading === ap.id}
                             className="rounded-lg bg-teal-600 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-teal-500 disabled:opacity-50"
                           >
-                            {uploading === ap.id ? "Mengunggah…" : "📎 Tambah bukti"}
+                            {uploading === ap.id ? `Mengunggah ${uploadProgress}%…` : "📎 Tambah bukti"}
                           </button>
                           {user.role !== "PIC" && ap.can_archive === 1 && (
                             <button

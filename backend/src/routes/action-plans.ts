@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
 import { auditLogStatement } from "../lib/audit";
 import { syncFindingStatusStatement } from "../lib/finding-status";
+import { notifyRolesStatement, notifyUserStatement } from "../lib/notifications";
 import { isValidDate } from "../lib/validation";
 
 const app = new Hono<Env>();
@@ -60,6 +61,7 @@ app.post("/", async (c) => {
 
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
+  const activityId = crypto.randomUUID();
   await c.env.DB.batch([
     c.env.DB.prepare(
       `INSERT INTO action_plans
@@ -71,8 +73,19 @@ app.post("/", async (c) => {
       `INSERT INTO action_plan_activities
        (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, created_at)
        VALUES (?, ?, ?, ?, 'CREATED', ?, ?)`
-    ).bind(crypto.randomUUID(), id, user.id, user.role, JSON.stringify({ status: "Belum Jalan" }), now),
+    ).bind(activityId, id, user.id, user.role, JSON.stringify({ status: "Belum Jalan" }), now),
     auditLogStatement(c.env.DB, user, "CREATE_ACTION_PLAN", `Membuat Action Plan ${id} untuk temuan ${findingId}`),
+    notifyUserStatement(c.env.DB, {
+      recipientId: picId,
+      actor: user,
+      findingId,
+      actionPlanId: id,
+      type: "ACTION_ASSIGNED",
+      title: "Tindak lanjut baru ditugaskan",
+      message: `Anda mendapat tindak lanjut baru: ${tindakan}`,
+      createdAt: now,
+      activityId,
+    }),
   ]);
 
   return c.json({ id }, 201);
@@ -104,6 +117,8 @@ app.patch("/:id", async (c) => {
   const updates: string[] = [];
   const binds: unknown[] = [];
   const changedFields: string[] = [];
+  const auditChanges: Record<string, { before: unknown; after: unknown }> = {};
+  let reassignedPicId: string | null = null;
 
   if (user.role !== "PIC") {
     if (body.tindakan !== undefined) {
@@ -114,6 +129,7 @@ app.patch("/:id", async (c) => {
         updates.push("tindakan = ?");
         binds.push(body.tindakan.trim());
         changedFields.push("tindakan");
+        auditChanges.tindakan = { before: existing.tindakan, after: body.tindakan.trim() };
       }
     }
     if (body.jenis !== undefined && !["Korektif", "Preventif", "Tindak Lanjut"].includes(String(body.jenis))) {
@@ -129,6 +145,8 @@ app.patch("/:id", async (c) => {
         updates.push("pic_id = ?");
         binds.push(body.pic_id);
         changedFields.push("pic_id");
+        reassignedPicId = body.pic_id;
+        auditChanges.pic_id = { before: existing.pic_id, after: body.pic_id };
       }
     }
     if (body.target_tanggal !== undefined) {
@@ -139,6 +157,7 @@ app.patch("/:id", async (c) => {
         updates.push("target_tanggal = ?");
         binds.push(body.target_tanggal);
         changedFields.push("target_tanggal");
+        auditChanges.target_tanggal = { before: existing.target_tanggal, after: body.target_tanggal };
       }
     }
   } else if (["tindakan", "jenis", "pic_id", "target_tanggal"].some((field) => body[field] !== undefined)) {
@@ -155,6 +174,14 @@ app.patch("/:id", async (c) => {
     nextStatus = statusValue as ActionPlanStatus;
     if (!canTransitionActionPlan(user.role, existing.status, nextStatus)) {
       return c.json({ message: "Perubahan status Action Plan tidak diizinkan" }, 409);
+    }
+    if (nextStatus === "Selesai") {
+      const evidence = await c.env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM evidence_files WHERE action_plan_id = ?"
+      ).bind(id).first<{ n: number }>();
+      if ((evidence?.n ?? 0) === 0) {
+        return c.json({ message: "Unggah minimal satu file evidence sebelum mengirim tindak lanjut ke auditor" }, 409);
+      }
     }
 
     if (body.verification_note !== undefined) {
@@ -194,12 +221,58 @@ app.patch("/:id", async (c) => {
   const activityType = nextStatus ? "STATUS_CHANGE" : "PLAN_EDIT";
   const detail = nextStatus
     ? JSON.stringify({ from: existing.status, to: nextStatus, note: note || null })
-    : JSON.stringify({ fields: changedFields });
+    : JSON.stringify({ changes: auditChanges });
+  const reassignmentGuard = reassignedPicId
+    ? " AND EXISTS (SELECT 1 FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1 AND is_deleted = 0)"
+    : "";
+  const notifications = [];
+  if (nextStatus === "Selesai" && user.role === "PIC") {
+    notifications.push(notifyRolesStatement(c.env.DB, {
+      actor: user,
+      findingId: existing.finding_id,
+      actionPlanId: id,
+      type: "VERIFICATION_REQUESTED",
+      title: "Tindak lanjut menunggu verifikasi",
+      message: `PIC mengirim tindak lanjut ${id.slice(0, 8)} untuk diperiksa.`,
+      createdAt: now,
+      activityId,
+    }, ["Admin", "Auditor"]));
+  } else if (nextStatus === "Terverifikasi" || nextStatus === "Perlu Perbaikan") {
+    notifications.push(notifyUserStatement(c.env.DB, {
+      recipientId: existing.pic_id,
+      actor: user,
+      findingId: existing.finding_id,
+      actionPlanId: id,
+      type: nextStatus === "Terverifikasi" ? "FOLLOWUP_VERIFIED" : "REPAIR_REQUESTED",
+      title: nextStatus === "Terverifikasi" ? "Tindak lanjut diverifikasi" : "Perlu perbaikan",
+      message: nextStatus === "Terverifikasi"
+        ? `Tindak lanjut ${id.slice(0, 8)} telah disetujui auditor.`
+        : `Auditor meminta perbaikan pada tindak lanjut ${id.slice(0, 8)}.`,
+      createdAt: now,
+      activityId,
+    }));
+  } else if (changedFields.includes("pic_id")) {
+    if (reassignedPicId) {
+      notifications.push(notifyUserStatement(c.env.DB, {
+        recipientId: reassignedPicId,
+        actor: user,
+        findingId: existing.finding_id,
+        actionPlanId: id,
+        type: "ACTION_REASSIGNED",
+        title: "Tindak lanjut dialihkan kepada Anda",
+        message: `Tindak lanjut ${id.slice(0, 8)} kini menjadi tanggung jawab Anda.`,
+        createdAt: now,
+        activityId,
+      }));
+    }
+  }
   const results = await c.env.DB.batch([
     c.env.DB.prepare(
       `UPDATE action_plans SET ${updates.join(", ")}
-       WHERE id = ? AND status = ? AND COALESCE(updated_at, '') = ?`
-    ).bind(...binds),
+       WHERE id = ? AND archived_at IS NULL
+         AND EXISTS (SELECT 1 FROM findings WHERE id = action_plans.finding_id AND archived_at IS NULL)
+         AND status = ? AND COALESCE(updated_at, '') = ?${reassignmentGuard}`
+    ).bind(...binds, ...(reassignedPicId ? [reassignedPicId] : [])),
     c.env.DB.prepare(
       `INSERT INTO action_plan_activities
        (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, created_at)
@@ -211,6 +284,7 @@ app.patch("/:id", async (c) => {
        WHERE EXISTS (SELECT 1 FROM action_plan_activities WHERE id = ?)`
     ).bind(auditId, user.id, user.nama, user.role, `Memperbarui Action Plan ${id}: ${activityType}`, now, activityId),
     syncFindingStatusStatement(c.env.DB, existing.finding_id, now),
+    ...notifications,
   ]);
   if ((results[0]?.meta.changes ?? 0) === 0) {
     return c.json({ message: "Action Plan berubah bersamaan; muat ulang lalu coba lagi" }, 409);

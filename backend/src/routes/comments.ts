@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
 import { auditLogStatement } from "../lib/audit";
+import { notifyRolesStatement, notifyUserStatement } from "../lib/notifications";
 
 const app = new Hono<Env>();
 
@@ -39,6 +40,7 @@ app.post("/:findingId", async (c) => {
   const body = await c.req.json<any>().catch(() => ({}));
   const content = String(body.content || "").trim();
   const actionPlanId = body.action_plan_id ? String(body.action_plan_id) : null;
+  let actionPlanPicId: string | null = null;
   
   if (!content) return c.json({ message: "Komentar tidak boleh kosong" }, 400);
   if (content.length > 2000) return c.json({ message: "Komentar maksimal 2.000 karakter" }, 400);
@@ -57,6 +59,7 @@ app.post("/:findingId", async (c) => {
        WHERE id = ? AND finding_id = ? AND archived_at IS NULL`
     ).bind(actionPlanId, findingId).first<{ id: string; pic_id: string }>();
     if (!access) return c.json({ message: "Action Plan tidak ditemukan" }, 404);
+    actionPlanPicId = access.pic_id;
     if (user.role === "PIC" && access.pic_id !== user.id) {
       return c.json({ message: "Akses ditolak" }, 403);
     }
@@ -65,6 +68,7 @@ app.post("/:findingId", async (c) => {
   }
 
   const id = crypto.randomUUID();
+  const activityId = crypto.randomUUID();
   const now = new Date().toISOString();
   const statements = [
     c.env.DB.prepare(
@@ -76,7 +80,7 @@ app.post("/:findingId", async (c) => {
       `INSERT INTO action_plan_activities
        (id, action_plan_id, actor_user_id, actor_role, activity_type, created_at)
        VALUES (?, ?, ?, ?, 'COMMENT', ?)`
-    ).bind(crypto.randomUUID(), actionPlanId, user.id, user.role, now));
+    ).bind(activityId, actionPlanId, user.id, user.role, now));
   }
   statements.push(auditLogStatement(
     c.env.DB,
@@ -84,6 +88,30 @@ app.post("/:findingId", async (c) => {
     "CREATE_COMMENT",
     `Menambahkan komentar pada ${actionPlanId ? `Action Plan ${actionPlanId}` : `temuan ${findingId}`}`
   ));
+  if (actionPlanId && actionPlanPicId && user.role === "PIC") {
+    statements.push(notifyRolesStatement(c.env.DB, {
+      actor: user,
+      findingId,
+      actionPlanId,
+      type: "PIC_COMMENT",
+      title: "PIC menambahkan catatan",
+      message: `PIC menambahkan catatan pada tindak lanjut ${actionPlanId.slice(0, 8)}.`,
+      createdAt: now,
+      activityId,
+    }, ["Admin", "Auditor"]));
+  } else if (actionPlanId && actionPlanPicId) {
+    statements.push(notifyUserStatement(c.env.DB, {
+      recipientId: actionPlanPicId,
+      actor: user,
+      findingId,
+      actionPlanId,
+      type: "FOLLOWUP_COMMENT",
+      title: "Komentar baru pada tindak lanjut",
+      message: `Ada komentar baru pada tindak lanjut ${actionPlanId.slice(0, 8)}.`,
+      createdAt: now,
+      activityId,
+    }));
+  }
   await c.env.DB.batch(statements);
 
   return c.json({ id }, 201);

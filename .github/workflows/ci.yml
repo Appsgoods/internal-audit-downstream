@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, audit-fix]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - name: Install backend dependencies
+        run: npm ci
+        working-directory: backend
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: frontend
+      - name: Backend typecheck and tests
+        run: npm run typecheck && npm test
+        working-directory: backend
+      - name: Apply migrations to isolated local D1
+        run: npx wrangler d1 migrations apply internal-audit-downstream --local --persist-to /tmp/ia-ds-ci
+        working-directory: backend
+      - name: Validate Worker bundle
+        run: npx wrangler deploy --dry-run
+        working-directory: backend
+      - name: Build frontend
+        run: npm run build
+        working-directory: frontend

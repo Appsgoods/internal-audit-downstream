@@ -47,6 +47,42 @@ app.get("/summary", async (c) => {
   });
 });
 
+app.get("/evidence-integrity", async (c) => {
+  const rows = await c.env.DB.prepare("SELECT r2_key FROM evidence_files").all<{ r2_key: string }>();
+  const metadataRows = rows.results ?? [];
+  const metadataKeys = new Set(metadataRows.map((row) => row.r2_key));
+  const objectKeys = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await c.env.EVIDENCE_BUCKET.list({
+      prefix: "evidence/",
+      limit: 1000,
+      ...(cursor ? { cursor } : {}),
+    });
+    for (const object of page.objects) objectKeys.add(object.key);
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+
+  const missingObjectCount = metadataRows.filter((row) => !objectKeys.has(row.r2_key)).length;
+  const missingObjects = [...new Set(metadataRows
+    .filter((row) => !objectKeys.has(row.r2_key))
+    .map((row) => row.r2_key))];
+  const orphanedObjects = [...objectKeys].filter((key) => !metadataKeys.has(key));
+  return c.json({
+    data: {
+      metadata_count: metadataRows.length,
+      unique_metadata_key_count: metadataKeys.size,
+      duplicate_metadata_key_count: metadataRows.length - metadataKeys.size,
+      object_count: objectKeys.size,
+      missing_object_count: missingObjectCount,
+      orphaned_object_count: orphanedObjects.length,
+      missing_object_samples: missingObjects.slice(0, 20),
+      orphaned_object_samples: orphanedObjects.slice(0, 20),
+      automatic_cleanup: false,
+    },
+  });
+});
+
 app.get("/findings", async (c) => {
   const requestedPage = Number(c.req.query("page") || 1);
   const pageSize = 50;
@@ -449,6 +485,7 @@ app.delete("/findings/:id", async (c) => {
   }
 
   statements.push(
+    c.env.DB.prepare("DELETE FROM notifications WHERE finding_id = ?").bind(id),
     c.env.DB.prepare("DELETE FROM comments WHERE finding_id = ?").bind(id),
     c.env.DB.prepare(
       `DELETE FROM action_plan_activities

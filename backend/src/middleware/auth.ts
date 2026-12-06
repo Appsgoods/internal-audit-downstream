@@ -1,5 +1,5 @@
 import type { Context, Next } from "hono";
-import { verify } from "hono/jwt";
+import { verifyToken } from "../lib/jwt";
 
 export type Env = {
   Bindings: {
@@ -27,22 +27,18 @@ export async function auth(c: Context<Env>, next: Next) {
     return c.json({ message: "Silakan login" }, 401);
   }
 
-  let payload: { id?: unknown };
+  let payload: { id: string; sessionVersion: number };
   try {
-    payload = (await verify(header.slice(7), c.env.JWT_SECRET, "HS256")) as { id?: unknown };
+    payload = await verifyToken(header.slice(7), c.env.JWT_SECRET);
   } catch {
     return c.json({ message: "Sesi tidak valid atau sudah berakhir" }, 401);
   }
 
-  if (typeof payload.id !== "string" || !payload.id) {
-    return c.json({ message: "Token tidak valid" }, 401);
-  }
-
   const user = await c.env.DB.prepare(
-    "SELECT id, nama, email, role, departemen FROM users WHERE id = ? AND is_active = 1 AND is_deleted = 0"
-  ).bind(payload.id).first<Env["Variables"]["user"]>();
+    "SELECT id, nama, email, role, departemen, session_version FROM users WHERE id = ? AND is_active = 1 AND is_deleted = 0"
+  ).bind(payload.id).first<Env["Variables"]["user"] & { session_version: number }>();
 
-  if (!user) {
+  if (!user || user.session_version !== payload.sessionVersion) {
     return c.json({ message: "Akun tidak aktif atau tidak ditemukan" }, 401);
   }
 

@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import type { Finding, User } from "../types";
@@ -38,7 +38,7 @@ const FINDING_STATUS: Record<string, { label: string; hint: string; color: strin
 
 export default function FindingsList({ user }: { user: User }) {
   const canCreate = user.role === "Admin" || user.role === "Auditor";
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const initialStatus = searchParams.get("status") || "";
 
   const [items, setItems] = useState<Finding[]>([]);
@@ -55,6 +55,20 @@ export default function FindingsList({ user }: { user: User }) {
   const [showForm, setShowForm] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editData, setEditData] = useState<Finding | null>(null);
+  const notificationFindingId = searchParams.get("finding");
+
+  useEffect(() => {
+    setSelectedId(notificationFindingId);
+  }, [notificationFindingId]);
+
+  function closeFindingDetail() {
+    setSelectedId(null);
+    if (searchParams.has("finding")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("finding");
+      setSearchParams(next, { replace: true });
+    }
+  }
 
   async function load(pageNumber = page) {
     setLoading(true);
@@ -270,7 +284,7 @@ export default function FindingsList({ user }: { user: User }) {
       </div>
 
       {/* Drawer Detail */}
-      {selectedId && <FindingDetail findingId={selectedId} user={user} onClose={() => setSelectedId(null)} />}
+      {selectedId && <FindingDetail findingId={selectedId} user={user} onClose={closeFindingDetail} />}
     </div>
   );
 }
@@ -298,6 +312,7 @@ function FindingForm({ initialData, canManagePt, onSaved, onCancel }: { initialD
   const [isAddingPt, setIsAddingPt] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   useEffect(() => {
     Promise.all([
@@ -328,6 +343,8 @@ function FindingForm({ initialData, canManagePt, onSaved, onCancel }: { initialD
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     setFormError(null);
     try {
@@ -340,6 +357,7 @@ function FindingForm({ initialData, canManagePt, onSaved, onCancel }: { initialD
     } catch (e) {
       setFormError(e instanceof Error ? e.message : "Gagal menyimpan temuan");
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }

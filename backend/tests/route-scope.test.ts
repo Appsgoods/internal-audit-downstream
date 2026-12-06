@@ -16,6 +16,8 @@ function testEnv(behavior: {
   first?: (sql: string, values: unknown[]) => unknown;
   all?: (sql: string, values: unknown[]) => unknown;
   run?: (sql: string, values: unknown[]) => unknown;
+  batch?: (statements: Array<{ sql?: string; values?: unknown[] }>) => unknown[];
+  evidenceBucket?: R2Bucket;
 }) {
   const calls: Array<{ method: string; sql: string; values: unknown[] }> = [];
   const db = {
@@ -29,7 +31,15 @@ function testEnv(behavior: {
         },
         async first() {
           calls.push({ method: "first", sql, values });
-          return behavior.first?.(sql, values) ?? null;
+          const result = behavior.first?.(sql, values) ?? null;
+          if (
+            result &&
+            sql.includes("SELECT id, nama, email, role, departemen, session_version")
+          ) {
+            const user = result as Record<string, unknown>;
+            return { ...user, session_version: user.session_version ?? 0 };
+          }
+          return result;
         },
         async all() {
           calls.push({ method: "all", sql, values });
@@ -48,21 +58,21 @@ function testEnv(behavior: {
         sql: statements.map((statement) => statement.sql || "").join("\n"),
         values: [],
       });
-      return [{ meta: { changes: 1 } }];
+      return behavior.batch?.(statements) ?? [{ meta: { changes: 1 } }];
     },
   };
   return {
     env: {
       DB: db as unknown as D1Database,
-      EVIDENCE_BUCKET: {} as R2Bucket,
+      EVIDENCE_BUCKET: behavior.evidenceBucket ?? {} as R2Bucket,
       JWT_SECRET: jwtSecret,
     },
     calls,
   };
 }
 
-async function authHeader(id = picUser.id) {
-  const token = await sign({ id, exp: Math.floor(Date.now() / 1000) + 60 }, jwtSecret);
+async function authHeader(id = picUser.id, sessionVersion = 0) {
+  const token = await sign({ id, sv: sessionVersion, exp: Math.floor(Date.now() / 1000) + 60 }, jwtSecret);
   return { Authorization: `Bearer ${token}` };
 }
 
@@ -135,6 +145,72 @@ test("PIC can transition an owned Action Plan to its next allowed status", async
   assert.equal(response.status, 200);
   assert.equal(calls.some((call) => call.method === "batch"), true);
   assert.match(calls.find((call) => call.method === "batch")?.sql ?? "", /WITH plan_counts AS/);
+});
+
+test("Action Plan edits racing with finding archival do not report success", async () => {
+  const auditor = { ...picUser, id: "auditor-1", role: "Auditor" as const };
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("FROM users WHERE id = ?")) return auditor;
+      if (sql.includes("FROM action_plans ap JOIN findings f")) {
+        return {
+          id: "plan-1",
+          finding_id: "finding-1",
+          tindakan: "Existing action",
+          pic_id: picUser.id,
+          target_tanggal: "2026-12-01",
+          status: "Belum Jalan",
+          updated_at: "2026-11-30T00:00:00.000Z",
+        };
+      }
+      return null;
+    },
+    batch: () => [{ meta: { changes: 0 } }],
+  });
+  const response = await app.request(
+    "/api/action-plans/plan-1",
+    {
+      method: "PATCH",
+      headers: { ...(await authHeader(auditor.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({ tindakan: "Updated action" }),
+    },
+    env
+  );
+  assert.equal(response.status, 409);
+  const batchSql = calls.find((call) => call.method === "batch")?.sql || "";
+  assert.match(batchSql, /action_plans\.finding_id AND archived_at IS NULL/);
+});
+
+test("PIC cannot submit a follow-up for verification without evidence", async () => {
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("session_version FROM users WHERE id = ?")) return picUser;
+      if (sql.includes("FROM action_plans ap JOIN findings f")) {
+        return {
+          id: "plan-1",
+          finding_id: "finding-1",
+          tindakan: "Existing action",
+          pic_id: picUser.id,
+          target_tanggal: "2026-12-01",
+          status: "Jalan",
+          updated_at: "2026-11-30T00:00:00.000Z",
+        };
+      }
+      if (sql.includes("SELECT COUNT(*) AS n FROM evidence_files")) return { n: 0 };
+      return null;
+    },
+  });
+  const response = await app.request(
+    "/api/action-plans/plan-1",
+    {
+      method: "PATCH",
+      headers: { ...(await authHeader()), "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "Selesai" }),
+    },
+    env
+  );
+  assert.equal(response.status, 409);
+  assert.equal(calls.some((call) => call.method === "batch"), false);
 });
 
 test("repair requests require a verification note before writing", async () => {
@@ -292,6 +368,92 @@ test("admin cannot change their own role", async () => {
   assert.equal(calls.some((call) => call.method === "batch"), false);
 });
 
+test("admin role changes recheck last-admin protection atomically and revoke sessions", async () => {
+  const adminUser = { ...picUser, id: "admin-1", role: "Admin" as const, departemen: null, is_active: 1 };
+  const targetAdmin = { ...adminUser, id: "admin-2", email: "admin2@example.test" };
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("session_version FROM users WHERE id = ?")) return adminUser;
+      if (sql.includes("SELECT id, nama, email, role, departemen, is_active FROM users")) return targetAdmin;
+      if (sql.includes("SELECT COUNT(*) AS n FROM action_plans ap")) return { n: 0 };
+      if (sql.includes("COUNT(*) AS n FROM users WHERE role = 'Admin'")) return { n: 2 };
+      return null;
+    },
+  });
+  const response = await app.request(
+    `/api/admin/users/${targetAdmin.id}`,
+    {
+      method: "PATCH",
+      headers: { ...(await authHeader(adminUser.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({ role: "Auditor" }),
+    },
+    env
+  );
+  assert.equal(response.status, 200);
+  const batch = calls.find((call) => call.method === "batch");
+  assert.match(batch?.sql ?? "", /session_version = session_version \+ 1/);
+  assert.match(batch?.sql ?? "", /SELECT COUNT\(\*\) FROM users\s+WHERE role = 'Admin' AND is_active = 1 AND is_deleted = 0\) > 1/);
+});
+
+test("admin password resets increment the session version", async () => {
+  const adminUser = { ...picUser, id: "admin-1", role: "Admin" as const };
+  const targetUser = { ...picUser, id: "pic-2", departemen: null, is_active: 1 };
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("session_version FROM users WHERE id = ?")) return adminUser;
+      if (sql.includes("SELECT id, nama, email, role, departemen, is_active FROM users")) return targetUser;
+      return null;
+    },
+  });
+  const response = await app.request(
+    `/api/admin/users/${targetUser.id}`,
+    {
+      method: "PATCH",
+      headers: { ...(await authHeader(adminUser.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "A-new-secure-password-2026" }),
+    },
+    env
+  );
+  assert.equal(response.status, 200);
+  assert.match(calls.find((call) => call.method === "batch")?.sql ?? "", /session_version = session_version \+ 1/);
+});
+
+test("admin can atomically reassign selected unfinished plans to an active PIC", async () => {
+  const adminUser = { ...picUser, id: "admin-1", role: "Admin" as const };
+  const plans = [
+    { id: "plan-1", finding_id: "finding-1", pic_id: "pic-old-1", nomor: "IA-1", judul: "Finding 1" },
+    { id: "plan-2", finding_id: "finding-2", pic_id: "pic-old-2", nomor: "IA-2", judul: "Finding 2" },
+  ];
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("session_version FROM users WHERE id = ?")) return adminUser;
+      if (sql.includes("role = 'PIC' AND is_active = 1 AND is_deleted = 0")) return { id: "pic-new" };
+      return null;
+    },
+    all: (sql) => {
+      assert.match(sql, /ap\.status != 'Terverifikasi'/);
+      return { results: plans };
+    },
+    batch: (statements) => [
+      { meta: { changes: 2 } },
+      ...statements.slice(1).map(() => ({ meta: { changes: 1 } })),
+    ],
+  });
+  const response = await app.request(
+    "/api/admin/action-plans/reassign",
+    {
+      method: "POST",
+      headers: { ...(await authHeader(adminUser.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({ action_plan_ids: ["plan-1", "plan-2"], pic_id: "pic-new" }),
+    },
+    env
+  );
+  assert.equal(response.status, 200);
+  const batch = calls.find((call) => call.method === "batch");
+  assert.match(batch?.sql ?? "", /AND \(SELECT COUNT\(\*\) FROM action_plans ap/);
+  assert.match(batch?.sql ?? "", /ASSIGNMENT_CHANGE/);
+});
+
 test("admin cannot change the role of a user with unfinished action plans", async () => {
   const adminUser = { ...picUser, id: "admin-1", role: "Admin" as const };
   const targetUser = {
@@ -303,7 +465,7 @@ test("admin cannot change the role of a user with unfinished action plans", asyn
   };
   const { env, calls } = testEnv({
     first: (sql) => {
-      if (sql.includes("SELECT id, nama, email, role, departemen FROM users")) return adminUser;
+      if (sql.includes("SELECT id, nama, email, role, departemen, session_version FROM users")) return adminUser;
       if (sql.includes("SELECT id, nama, email, role, departemen, is_active FROM users")) return targetUser;
       if (sql.includes("SELECT COUNT(*) AS n FROM action_plans ap")) return { n: 1 };
       return null;
@@ -327,7 +489,7 @@ test("admin cannot delete a user with unfinished action plans", async () => {
   const targetUser = { id: "pic-2", email: "pic2@example.test", role: "PIC", is_active: 1 };
   const { env, calls } = testEnv({
     first: (sql) => {
-      if (sql.includes("SELECT id, nama, email, role, departemen FROM users")) return adminUser;
+      if (sql.includes("SELECT id, nama, email, role, departemen, session_version FROM users")) return adminUser;
       if (sql.includes("SELECT id, email, role, is_active FROM users")) return targetUser;
       if (sql.includes("SELECT COUNT(*) AS n FROM action_plans ap")) return { n: 1 };
       return null;
@@ -346,7 +508,7 @@ test("admin cannot delete the last active admin", async () => {
   const adminUser = { ...picUser, id: "admin-1", role: "Admin" as const, is_active: 1 };
   const { env, calls } = testEnv({
     first: (sql) => {
-      if (sql.includes("SELECT id, nama, email, role, departemen FROM users")) return adminUser;
+      if (sql.includes("SELECT id, nama, email, role, departemen, session_version FROM users")) return adminUser;
       if (sql.includes("SELECT id, email, role, is_active FROM users")) return adminUser;
       if (sql.includes("COUNT(*) AS n FROM users WHERE role = 'Admin'")) return { n: 1 };
       return null;
@@ -361,12 +523,33 @@ test("admin cannot delete the last active admin", async () => {
   assert.equal(calls.some((call) => call.method === "batch"), false);
 });
 
+test("admin deletion rechecks last-admin protection atomically", async () => {
+  const adminUser = { ...picUser, id: "admin-1", role: "Admin" as const };
+  const targetAdmin = { id: "admin-2", email: "admin2@example.test", role: "Admin", is_active: 1 };
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("session_version FROM users WHERE id = ?")) return adminUser;
+      if (sql.includes("SELECT id, email, role, is_active FROM users")) return targetAdmin;
+      if (sql.includes("SELECT COUNT(*) AS n FROM action_plans ap")) return { n: 0 };
+      if (sql.includes("COUNT(*) AS n FROM users WHERE role = 'Admin'")) return { n: 2 };
+      return null;
+    },
+  });
+  const response = await app.request(
+    `/api/admin/users/${targetAdmin.id}`,
+    { method: "DELETE", headers: await authHeader(adminUser.id) },
+    env
+  );
+  assert.equal(response.status, 200);
+  assert.match(calls.find((call) => call.method === "batch")?.sql ?? "", /SELECT COUNT\(\*\) FROM users\s+WHERE role = 'Admin' AND is_active = 1 AND is_deleted = 0\) > 1/);
+});
+
 test("admin can delete another account while preserving its historical records", async () => {
   const adminUser = { ...picUser, id: "admin-1", role: "Admin" as const };
   const targetUser = { id: "pic-2", email: "pic2@example.test", role: "PIC", is_active: 1 };
   const { env, calls } = testEnv({
     first: (sql) => {
-      if (sql.includes("SELECT id, nama, email, role, departemen FROM users")) return adminUser;
+      if (sql.includes("SELECT id, nama, email, role, departemen, session_version FROM users")) return adminUser;
       if (sql.includes("SELECT id, email, role, is_active FROM users")) return targetUser;
       return null;
     },
@@ -409,11 +592,25 @@ test("non-admin users cannot delete a master company name", async () => {
   assert.equal(calls.some((call) => call.method === "batch"), false);
 });
 
+test("sessions issued before a password or role change are rejected", async () => {
+  const updatedUser = { ...picUser, id: "pic-2", session_version: 1 };
+  const { env, calls } = testEnv({
+    first: (sql) => sql.includes("session_version FROM users WHERE id = ?") ? updatedUser : null,
+  });
+  const response = await app.request(
+    "/api/findings",
+    { headers: await authHeader(updatedUser.id, 0) },
+    env
+  );
+  assert.equal(response.status, 401);
+  assert.equal(calls.length, 1);
+});
+
 test("auditors cannot cancel a follow-up that has started or has activity", async () => {
   const auditor = { ...picUser, id: "auditor-1", role: "Auditor" as const };
   const { env, calls } = testEnv({
     first: (sql) => {
-      if (sql.includes("SELECT id, nama, email, role, departemen FROM users")) return auditor;
+      if (sql.includes("SELECT id, nama, email, role, departemen, session_version FROM users")) return auditor;
       if (sql.includes("AS can_archive")) return { id: "plan-1", can_archive: 0 };
       return null;
     },
@@ -431,7 +628,7 @@ test("auditors can archive an accidental follow-up that has not started", async 
   const auditor = { ...picUser, id: "auditor-1", role: "Auditor" as const };
   const { env, calls } = testEnv({
     first: (sql) => {
-      if (sql.includes("SELECT id, nama, email, role, departemen FROM users")) return auditor;
+      if (sql.includes("SELECT id, nama, email, role, departemen, session_version FROM users")) return auditor;
       if (sql.includes("AS can_archive")) return { id: "plan-1", can_archive: 1 };
       return null;
     },
@@ -486,6 +683,66 @@ test("PICs cannot access the organization-wide PIC directory", async () => {
   assert.equal(calls.some((call) => call.method === "all"), false);
 });
 
+test("notification inbox is scoped to the signed-in user", async () => {
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("session_version FROM users WHERE id = ?")) return picUser;
+      if (sql.includes("COUNT(*) AS n FROM notifications")) return { n: 1 };
+      return null;
+    },
+    all: (sql, values) => {
+      assert.match(sql, /WHERE recipient_user_id = \?/);
+      assert.deepEqual(values, [picUser.id]);
+      return { results: [{ id: "notification-1", title: "Assigned" }] };
+    },
+  });
+  const response = await app.request("/api/notifications", { headers: await authHeader() }, env);
+  assert.equal(response.status, 200);
+  const body = await response.json() as { data: Array<{ id: string }>; unread_count: number };
+  assert.equal(body.data[0]?.id, "notification-1");
+  assert.equal(body.unread_count, 1);
+  assert.equal(calls.filter((call) => call.method === "all").length, 1);
+});
+
+test("users cannot mark another user's notification as read", async () => {
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("session_version FROM users WHERE id = ?")) return picUser;
+      if (sql.includes("SELECT id FROM notifications WHERE id = ? AND recipient_user_id = ?")) return null;
+      return null;
+    },
+    run: (sql) => sql.includes("UPDATE notifications SET read_at")
+      ? { meta: { changes: 0 } }
+      : { meta: { changes: 1 } },
+  });
+  const response = await app.request(
+    "/api/notifications/other-user-notification/read",
+    { method: "PATCH", headers: await authHeader() },
+    env
+  );
+  assert.equal(response.status, 404);
+  assert.ok(calls.some((call) => call.sql.includes("recipient_user_id = ?")));
+});
+
+test("dashboard verification queue is scoped to the signed-in PIC", async () => {
+  const { env, calls } = testEnv({
+    first: (sql) => sql.includes("session_version FROM users WHERE id = ?") ? picUser : { n: 0 },
+    all: (sql, values) => {
+      if (sql.includes("AS action_plan_id")) {
+        assert.match(sql, /ap\.status = 'Selesai' AND ap\.pic_id = \?/);
+        assert.deepEqual(values, [picUser.id]);
+        return { results: [{ action_plan_id: "plan-1", finding_id: "finding-1", days_waiting: 2 }] };
+      }
+      return { results: [] };
+    },
+  });
+  const response = await app.request("/api/dashboard", { headers: await authHeader() }, env);
+  assert.equal(response.status, 200);
+  const body = await response.json() as { verification_queue: Array<{ action_plan_id: string }> };
+  assert.equal(body.verification_queue[0]?.action_plan_id, "plan-1");
+  assert.equal(calls.some((call) => call.sql.includes("AS action_plan_id")), true);
+});
+
 test("PIC finding lists scope plan counts, names, and PIC search to the signed-in PIC", async () => {
   const { env, calls } = testEnv({
     first: (sql) => {
@@ -532,11 +789,36 @@ test("finding status cannot be set manually", async () => {
   assert.equal(calls.some((call) => call.method === "batch"), false);
 });
 
+test("finding edits that race with archiving do not report success or create an audit log", async () => {
+  const auditor = { ...picUser, id: "auditor-1", role: "Auditor" as const };
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("SELECT id, nama, email, role, departemen, session_version FROM users")) return auditor;
+      if (sql.includes("SELECT id FROM findings WHERE id = ? AND archived_at IS NULL")) return { id: "finding-1" };
+      return null;
+    },
+    batch: () => [{ meta: { changes: 0 } }],
+  });
+  const response = await app.request(
+    "/api/findings/finding-1",
+    {
+      method: "PATCH",
+      headers: { ...(await authHeader(auditor.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({ judul: "Updated title" }),
+    },
+    env
+  );
+  assert.equal(response.status, 409);
+  const batchSql = calls.find((call) => call.method === "batch")?.sql || "";
+  assert.match(batchSql, /WHERE id = \? AND archived_at IS NULL/);
+  assert.match(batchSql, /WHERE changes\(\) = 1/);
+});
+
 test("auditors can create a follow-up without selecting a corrective/preventive type", async () => {
   const auditor = { ...picUser, id: "auditor-1", role: "Auditor" as const };
   const { env, calls } = testEnv({
     first: (sql) => {
-      if (sql.includes("SELECT id, nama, email, role, departemen FROM users")) return auditor;
+      if (sql.includes("SELECT id, nama, email, role, departemen, session_version FROM users")) return auditor;
       if (sql.includes("SELECT id, status FROM findings")) return { id: "finding-1", status: "Open" };
       if (sql.includes("SELECT id FROM users WHERE id = ? AND role = 'PIC'")) return { id: picUser.id };
       return null;
@@ -598,6 +880,46 @@ test("Admin backup summary reports record totals without scanning every table's 
     evidence: { file_count: 2, tracked_bytes: 4096 },
   });
   assert.equal(calls.filter((call) => call.method === "first").length, 4);
+});
+
+test("evidence integrity report compares D1 metadata with R2 without deleting data", async () => {
+  const admin = { ...picUser, id: "admin-1", role: "Admin" as const };
+  const evidenceBucket = {
+    async list() {
+      return {
+        objects: [{ key: "evidence/finding-1/file.pdf" }],
+        truncated: false,
+      };
+    },
+  } as unknown as R2Bucket;
+  const { env } = testEnv({
+    first: (sql) => sql.includes("FROM users WHERE id = ?") ? admin : null,
+    all: (sql) => sql.includes("SELECT r2_key FROM evidence_files")
+      ? { results: [
+        { r2_key: "evidence/finding-1/file.pdf" },
+        { r2_key: "evidence/finding-2/missing.pdf" },
+      ] }
+      : { results: [] },
+    evidenceBucket,
+  });
+  const response = await app.request(
+    "/api/admin/backup/evidence-integrity",
+    { headers: await authHeader(admin.id) },
+    env
+  );
+  assert.equal(response.status, 200);
+  const body = await response.json() as { data: {
+    metadata_count: number;
+    object_count: number;
+    missing_object_count: number;
+    orphaned_object_count: number;
+    automatic_cleanup: boolean;
+  } };
+  assert.equal(body.data.metadata_count, 2);
+  assert.equal(body.data.object_count, 1);
+  assert.equal(body.data.missing_object_count, 1);
+  assert.equal(body.data.orphaned_object_count, 0);
+  assert.equal(body.data.automatic_cleanup, false);
 });
 
 test("finding export returns related records and rejects unknown finding ids", async () => {

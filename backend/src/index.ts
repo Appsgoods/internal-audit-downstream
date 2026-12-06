@@ -14,6 +14,7 @@ import evidenceRoutes from "./routes/evidence";
 import actionPlanRoutes from "./routes/action-plans";
 import monthlyCutoffRoutes from "./routes/monthly-cutoffs";
 import adminBackupRoutes from "./routes/admin-backup";
+import notificationRoutes from "./routes/notifications";
 import { generatePreviousMonthCutoff } from "./lib/monthly-cutoffs";
 
 export const app = new Hono<Env>();
@@ -33,7 +34,16 @@ app.use(
   })
 );
 
-app.get("/health", (c) => c.json({ status: "ok", app: "IA-DS" }));
+app.get("/health", async (c) => {
+  try {
+    const readiness = await c.env.DB.prepare("SELECT 1 AS ready").first<{ ready: number }>();
+    if (readiness?.ready !== 1) throw new Error("D1 readiness query returned no result");
+    return c.json({ status: "ok", app: "IA-DS" });
+  } catch (error) {
+    console.error("Health check could not reach D1:", error);
+    return c.json({ status: "unavailable", app: "IA-DS" }, 503);
+  }
+});
 
 // 1. Rute Publik (Login/Register)
 app.route("/api/auth", authRoutes);
@@ -48,6 +58,7 @@ app.use("/api/comments/*", auth);  // <--- TAMBAHAN UNTUK KOMENTAR
 app.use("/api/evidence/*", auth);  // <--- TAMBAHAN UNTUK UPLOAD BUKTI
 app.use("/api/action-plans/*", auth);
 app.use("/api/monthly-cutoffs/*", auth);
+app.use("/api/notifications/*", auth);
 
 // 3. Daftarkan Rute
 app.route("/api/findings", findingsRoutes);
@@ -60,6 +71,7 @@ app.route("/api/comments", commentsRoutes); // <--- Daftar Rute Komentar
 app.route("/api/evidence", evidenceRoutes); // <--- Daftar Rute Bukti
 app.route("/api/action-plans", actionPlanRoutes);
 app.route("/api/monthly-cutoffs", monthlyCutoffRoutes);
+app.route("/api/notifications", notificationRoutes);
 
 app.notFound((c) => c.json({ message: "Endpoint tidak ditemukan" }, 404));
 

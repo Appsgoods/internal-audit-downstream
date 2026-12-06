@@ -8,6 +8,18 @@ type Summary = {
   evidence: { file_count: number; tracked_bytes: number };
 };
 
+type EvidenceIntegrity = {
+  metadata_count: number;
+  unique_metadata_key_count: number;
+  duplicate_metadata_key_count: number;
+  object_count: number;
+  missing_object_count: number;
+  orphaned_object_count: number;
+  missing_object_samples: string[];
+  orphaned_object_samples: string[];
+  automatic_cleanup: false;
+};
+
 type Finding = {
   id: string;
   nomor: string;
@@ -80,6 +92,7 @@ function sheetsForFindings(data: FindingExport): WorkbookSheet[] {
 
 export default function BackupStorage() {
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [evidenceIntegrity, setEvidenceIntegrity] = useState<EvidenceIntegrity | null>(null);
   const [findings, setFindings] = useState<Finding[]>([]);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -93,6 +106,7 @@ export default function BackupStorage() {
   const [loadingFindings, setLoadingFindings] = useState(true);
   const [downloadingExcel, setDownloadingExcel] = useState(false);
   const [downloadingZip, setDownloadingZip] = useState(false);
+  const [checkingEvidence, setCheckingEvidence] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -203,6 +217,19 @@ export default function BackupStorage() {
     }
   }
 
+  async function checkEvidenceIntegrity() {
+    setCheckingEvidence(true);
+    setError(null);
+    try {
+      const response = await api<{ data: EvidenceIntegrity }>("/api/admin/backup/evidence-integrity");
+      setEvidenceIntegrity(response.data);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal memeriksa konsistensi evidence");
+    } finally {
+      setCheckingEvidence(false);
+    }
+  }
+
   async function purgeFinding(finding: Finding) {
     if (!hasBothBackups || !backupStored || !excelBackupIds.includes(finding.id)) {
       setError("Unduh Excel dan ZIP, lalu konfirmasi bahwa kedua backup sudah disimpan terlebih dahulu.");
@@ -276,6 +303,43 @@ export default function BackupStorage() {
           </p>
         </section>
       </div>
+
+      <section className="glass-panel rounded-2xl p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h3 className="font-bold text-white">Konsistensi D1 dan R2</h3>
+            <p className="mt-1 text-xs text-slate-400">Pemeriksaan baca-saja untuk metadata evidence yang kehilangan file dan object tanpa metadata. Tidak ada file yang dihapus.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void checkEvidenceIntegrity()}
+            disabled={checkingEvidence}
+            className="rounded-xl border border-teal-400/40 px-4 py-2.5 text-sm font-bold text-teal-200 hover:bg-teal-400/10 disabled:opacity-50"
+          >
+            {checkingEvidence ? "Memeriksa…" : "Periksa konsistensi"}
+          </button>
+        </div>
+        {evidenceIntegrity && (
+          <div className={`mt-4 rounded-xl border p-4 text-sm ${
+            evidenceIntegrity.missing_object_count || evidenceIntegrity.orphaned_object_count || evidenceIntegrity.duplicate_metadata_key_count
+              ? "border-amber-400/20 bg-amber-400/5 text-amber-100"
+              : "border-emerald-400/20 bg-emerald-400/5 text-emerald-100"
+          }`}>
+            <p>
+              D1: {evidenceIntegrity.metadata_count} metadata · R2: {evidenceIntegrity.object_count} file ·
+              {" "}{evidenceIntegrity.missing_object_count} metadata tanpa file ·
+              {" "}{evidenceIntegrity.orphaned_object_count} file tanpa metadata ·
+              {" "}{evidenceIntegrity.duplicate_metadata_key_count} metadata duplikat.
+            </p>
+            {(evidenceIntegrity.missing_object_samples.length > 0 || evidenceIntegrity.orphaned_object_samples.length > 0) && (
+              <ul className="mt-3 space-y-1 break-all text-xs">
+                {evidenceIntegrity.missing_object_samples.map((key) => <li key={`missing-${key}`}>Tidak ditemukan di R2: {key}</li>)}
+                {evidenceIntegrity.orphaned_object_samples.map((key) => <li key={`orphan-${key}`}>Tanpa metadata D1: {key}</li>)}
+              </ul>
+            )}
+          </div>
+        )}
+      </section>
 
       <section className="glass-panel rounded-2xl p-5">
         <div className="flex flex-col gap-4">

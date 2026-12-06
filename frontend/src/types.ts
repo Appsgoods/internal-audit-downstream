@@ -18,6 +18,7 @@ export type ActionPlan = {
   pic_email?: string | null;
   target_tanggal: string;
   status: string;
+  evidence_count: number;
   verification_note?: string | null;
   can_archive: number;
 };
@@ -66,6 +67,19 @@ export type DashboardData = {
   closed_count: number;
   progress_percent: number;
   overdue_count: number;
+  high_priority_overdue_count: number;
+  verification_queue: Array<{
+    action_plan_id: string;
+    finding_id: string;
+    nomor: string;
+    judul: string;
+    prioritas: "Tinggi" | "Sedang" | "Rendah";
+    tindakan: string;
+    target_tanggal: string;
+    submitted_at: string;
+    days_waiting: number;
+    pic_nama: string;
+  }>;
   findings: Record<string, number>;
   prioritas: Record<string, number>;
   action_plans: Record<string, number>;

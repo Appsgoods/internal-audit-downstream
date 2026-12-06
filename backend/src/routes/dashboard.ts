@@ -71,6 +71,32 @@ const planRows = await runQuery(
     [today, ...bindPlan]
   ).first<{ n: number }>();
 
+  const highPriorityOverdueRow = await runQuery(
+    c.env.DB,
+    `SELECT COUNT(*) AS n
+     FROM action_plans ap
+     JOIN findings f ON f.id = ap.finding_id
+     WHERE ap.archived_at IS NULL AND f.archived_at IS NULL
+       AND ap.status != 'Terverifikasi' AND f.prioritas = 'Tinggi'
+       AND ap.target_tanggal < ? ${scopePlan}`,
+    [today, ...bindPlan]
+  ).first<{ n: number }>();
+
+  const verificationQueue = await runQuery(
+    c.env.DB,
+    `SELECT ap.id AS action_plan_id, f.id AS finding_id, f.nomor, f.judul,
+            f.prioritas, ap.tindakan, ap.target_tanggal,
+            COALESCE(ap.updated_at, ap.created_at) AS submitted_at,
+            CAST(julianday('now') - julianday(COALESCE(ap.updated_at, ap.created_at)) AS INTEGER) AS days_waiting,
+            u.nama AS pic_nama
+     FROM action_plans ap
+     JOIN findings f ON f.id = ap.finding_id
+     JOIN users u ON u.id = ap.pic_id
+     WHERE ap.archived_at IS NULL AND f.archived_at IS NULL AND ap.status = 'Selesai' ${scopePlan}
+     ORDER BY COALESCE(ap.updated_at, ap.created_at) ASC LIMIT 10`,
+    bindPlan
+  ).all();
+
   // 5. Recent
   const recentRows = await runQuery(
     c.env.DB,
@@ -120,6 +146,8 @@ const planRows = await runQuery(
     closed_count: closed,
     progress_percent: progressPercent,
     overdue_count: overdueRow?.n ?? 0,
+    high_priority_overdue_count: highPriorityOverdueRow?.n ?? 0,
+    verification_queue: verificationQueue.results ?? [],
     findings,
     prioritas,
     action_plans,

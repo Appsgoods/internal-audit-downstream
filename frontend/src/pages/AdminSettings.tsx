@@ -4,10 +4,27 @@ import type { Role, User } from "../types";
 
 type AdminUser = User & { is_active: number; created_at: string; assigned_plan_count: number };
 type MasterPt = { id: string; nama: string };
+type ReassignablePlan = {
+  id: string;
+  finding_id: string;
+  tindakan: string;
+  target_tanggal: string;
+  status: string;
+  pic_id: string;
+  nomor: string;
+  judul: string;
+  pic_nama: string;
+  pic_email: string;
+};
 
 export default function AdminSettings({ user }: { user: User }) {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [pts, setPts] = useState<MasterPt[]>([]);
+  const [reassignablePlans, setReassignablePlans] = useState<ReassignablePlan[]>([]);
+  const [activePics, setActivePics] = useState<User[]>([]);
+  const [selectedPlanIds, setSelectedPlanIds] = useState<string[]>([]);
+  const [reassignPicId, setReassignPicId] = useState("");
+  const [reassigning, setReassigning] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -32,12 +49,18 @@ export default function AdminSettings({ user }: { user: User }) {
     setLoading(true);
     setError(null);
     try {
-      const [res, ptResponse] = await Promise.all([
+      const [res, ptResponse, planResponse, picResponse] = await Promise.all([
         api<{ data: AdminUser[] }>("/api/admin/users"),
         api<{ data: MasterPt[] }>("/api/master/pt"),
+        api<{ data: ReassignablePlan[] }>("/api/admin/action-plans"),
+        api<{ data: User[] }>("/api/findings/pics"),
       ]);
       setUsers(res.data);
       setPts(ptResponse.data);
+      setReassignablePlans(planResponse.data);
+      setActivePics(picResponse.data);
+      setSelectedPlanIds((current) => current.filter((id) => planResponse.data.some((plan) => plan.id === id)));
+      setReassignPicId((current) => current || picResponse.data[0]?.id || "");
       return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal memuat");
@@ -186,6 +209,29 @@ export default function AdminSettings({ user }: { user: User }) {
         : "Nama PT berhasil dihapus, tetapi daftar gagal diperbarui. Coba muat ulang.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal menghapus Nama PT");
+    }
+  }
+
+  async function reassignPlans(e: FormEvent) {
+    e.preventDefault();
+    if (selectedPlanIds.length === 0 || !reassignPicId) return;
+    setReassigning(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await api<{ message: string }>("/api/admin/action-plans/reassign", {
+        method: "POST",
+        body: JSON.stringify({ action_plan_ids: selectedPlanIds, pic_id: reassignPicId }),
+      });
+      setSelectedPlanIds([]);
+      const refreshed = await load();
+      setNotice(refreshed
+        ? response.message
+        : `${response.message}, tetapi daftar gagal diperbarui. Coba muat ulang.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal mengalihkan tindak lanjut");
+    } finally {
+      setReassigning(false);
     }
   }
 
@@ -383,6 +429,71 @@ export default function AdminSettings({ user }: { user: User }) {
           </div>
         )}
       </div>
+
+      <section className="glass-panel overflow-hidden rounded-2xl">
+        <div className="border-b border-white/10 bg-white/5 p-5">
+          <h3 className="font-bold text-white">Alihkan Tindak Lanjut PIC</h3>
+          <p className="mt-1 text-xs text-slate-400">Pilih tugas yang belum diverifikasi, lalu alihkan sekaligus ke PIC aktif. Maksimal 50 tugas per proses.</p>
+        </div>
+        {reassignablePlans.length === 0 ? (
+          <p className="p-6 text-center text-sm text-slate-400">Tidak ada tindak lanjut yang perlu dialihkan.</p>
+        ) : (
+          <form onSubmit={reassignPlans} className="space-y-4 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-slate-300">{selectedPlanIds.length} dipilih · menampilkan hingga 200 tugas</span>
+              <button
+                type="button"
+                onClick={() => setSelectedPlanIds(reassignablePlans.slice(0, 50).map((plan) => plan.id))}
+                className="text-xs font-semibold text-teal-300 hover:text-teal-100"
+              >
+                Pilih 50 teratas
+              </button>
+            </div>
+            <div className="max-h-80 divide-y divide-white/5 overflow-y-auto rounded-xl border border-white/10">
+              {reassignablePlans.map((plan) => (
+                <label key={plan.id} className="flex cursor-pointer items-start gap-3 p-3 hover:bg-white/[0.04]">
+                  <input
+                    type="checkbox"
+                    checked={selectedPlanIds.includes(plan.id)}
+                    disabled={!selectedPlanIds.includes(plan.id) && selectedPlanIds.length >= 50}
+                    onChange={(event) => setSelectedPlanIds((current) =>
+                      event.target.checked
+                        ? [...current, plan.id]
+                        : current.filter((id) => id !== plan.id)
+                    )}
+                    className="mt-1 accent-teal-400"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-bold text-white">{plan.nomor} · {plan.judul}</span>
+                    <span className="mt-1 block truncate text-xs text-slate-300">{plan.tindakan}</span>
+                    <span className="mt-1 block text-[11px] text-slate-400">
+                      PIC saat ini: {plan.pic_nama} · {plan.status} · target {plan.target_tanggal}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <select
+                value={reassignPicId}
+                onChange={(event) => setReassignPicId(event.target.value)}
+                required
+                className={`${inputClass} sm:max-w-sm`}
+              >
+                <option value="">Pilih PIC tujuan</option>
+                {activePics.map((pic) => <option key={pic.id} value={pic.id}>{pic.nama} · {pic.email}</option>)}
+              </select>
+              <button
+                type="submit"
+                disabled={reassigning || selectedPlanIds.length === 0 || !reassignPicId}
+                className="rounded-xl bg-teal-600 px-5 py-3 text-sm font-bold text-white hover:bg-teal-500 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {reassigning ? "Mengalihkan…" : `Alihkan ${selectedPlanIds.length || ""} tugas`}
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
 
       {editingUser && (
         <form onSubmit={saveUserChanges} className="glass-panel rounded-2xl p-6 space-y-5">

@@ -88,7 +88,7 @@ app.post("/login", async (c) => {
 
   // Cari user
   const user = await c.env.DB.prepare(
-    "SELECT id, nama, email, password_hash, role, departemen, is_active FROM users WHERE email = ? AND is_deleted = 0"
+    "SELECT id, nama, email, password_hash, role, departemen, is_active, session_version FROM users WHERE email = ? AND is_deleted = 0"
   ).bind(email).first<any>();
 
   let passwordOk = false;
@@ -140,7 +140,7 @@ app.post("/login", async (c) => {
   // Sukses - reset counter
   await c.env.DB.prepare("DELETE FROM login_attempts WHERE email = ?").bind(email).run();
 
-  const token = await createToken(user.id, c.env.JWT_SECRET);
+  const token = await createToken(user.id, c.env.JWT_SECRET, user.session_version);
   return c.json({
     token,
     user: {
