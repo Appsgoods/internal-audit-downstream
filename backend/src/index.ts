@@ -16,7 +16,7 @@ const app = new Hono<Env>();
 app.use("*", cors({
   origin: (origin, c) => {
     if (!origin) return "";
-    const configured = (c.env.ALLOWED_ORIGINS || "").split(",").map((item) => item.trim()).filter(Boolean);
+    const configured = (c.env.ALLOWED_ORIGINS || "").split(",").map((item: string) => item.trim()).filter(Boolean);
     const builtIn = [
       "http://localhost:5173",
       "http://localhost:4173",
