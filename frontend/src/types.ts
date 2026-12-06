@@ -17,6 +17,8 @@ export type ActionPlan = {
   pic_nama: string;
   target_tanggal: string;
   status: string;
+  verification_note?: string | null;
+  verified_at?: string | null;
 };
 
 export type Comment = {
