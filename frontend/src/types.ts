@@ -66,7 +66,7 @@ export type DashboardData = {
   prioritas: Record<string, number>;
   action_plans: Record<string, number>;
   recent: Finding[];
-  monthly_cutoff: { bulan: string; total: number; closed: number }[];
+  monthly_cutoff: { bulan: string; total: number; followed_up: number; not_followed_up: number; on_progress: number; verified: number }[];
 };
 
 export type AuditLog = {
