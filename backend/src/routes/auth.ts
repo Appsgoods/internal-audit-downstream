@@ -12,7 +12,7 @@ const LOCK_MINUTES = 5;
 
 // POST /api/auth/login
 app.post("/login", async (c) => {
-  const body = await c.req.json<{ email?: string; password?: string }>().catch((): { email?: string; password?: string } => ({}));
+  const body = await c.req.json<{ email?: string; password?: string }>().catch(() => ({}));
   const email = String(body.email || "").trim().toLowerCase();
   const password = String(body.password || "");
 
@@ -115,12 +115,12 @@ app.post("/register", async (c) => {
   const nama = String(body.nama || "").trim();
   const email = String(body.email || "").trim().toLowerCase();
   const password = String(body.password || "");
-  const role = "PIC"; // Self-service registration must never grant Auditor or Admin permissions.
+  const role = String(body.role || "PIC"); // Default PIC
 
   if (!nama || !email || !password) return c.json({ message: "Data tidak lengkap" }, 400);
   if (!isValidEmail(email)) return c.json({ message: "Email tidak valid" }, 400);
   if (password.length < 6) return c.json({ message: "Password minimal 6 karakter" }, 400);
-  
+  if (!["PIC", "Auditor"].includes(role)) return c.json({ message: "Role tidak valid" }, 400);
 
   const exists = await c.env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
   if (exists) return c.json({ message: "Email sudah terdaftar" }, 409);

@@ -31,30 +31,32 @@ app.use(
 
 app.get("/health", (c) => c.json({ status: "ok", app: "IA-DS" }));
 
+// 1. Rute Publik (Login/Register)
 app.route("/api/auth", authRoutes);
 
+// 2. Pasang "Satpam" (Middleware Auth) untuk semua rute di bawah ini
 app.use("/api/findings/*", auth);
 app.use("/api/dashboard/*", auth);
 app.use("/api/admin/*", auth, allow("Admin"));
 app.use("/api/master/*", auth);
 app.use("/api/audit-logs/*", auth);
-app.use("/api/comments/*", auth);
-app.use("/api/evidence/*", auth);
+app.use("/api/comments/*", auth);  // <--- TAMBAHAN UNTUK KOMENTAR
+app.use("/api/evidence/*", auth);  // <--- TAMBAHAN UNTUK UPLOAD BUKTI
 
+// 3. Daftarkan Rute
 app.route("/api/findings", findingsRoutes);
 app.route("/api/dashboard", dashboardRoutes);
 app.route("/api/admin", adminRoutes);
 app.route("/api/master", masterRoutes);
 app.route("/api/audit-logs", auditLogRoutes);
-app.route("/api/comments", commentsRoutes);
-app.route("/api/evidence", evidenceRoutes);
+app.route("/api/comments", commentsRoutes); // <--- Daftar Rute Komentar
+app.route("/api/evidence", evidenceRoutes); // <--- Daftar Rute Bukti
 
 app.notFound((c) => c.json({ message: "Endpoint tidak ditemukan" }, 404));
 
 app.onError((err, c) => {
   console.error("Unhandled error:", err);
-  // Detail internal hanya dicatat di log Worker, tidak dikirim ke client.
-  return c.json({ message: "Terjadi kesalahan pada server" }, 500);
+  return c.json({ message: "Terjadi kesalahan pada server: " + err.message }, 500);
 });
 
 export default app;
