@@ -14,11 +14,16 @@ import evidenceRoutes from "./routes/evidence";
 const app = new Hono<Env>();
 
 app.use("*", cors({
-  origin: (origin) => {
+  origin: (origin, c) => {
     if (!origin) return "";
-    if (origin === "http://localhost:5173" || origin === "http://localhost:4173" ||
-        origin === "https://friendly-engine-xr5g9jj75757fjvp-5173.app.github.dev" ||
-        origin === "https://internal-audit-downstream.pages.dev" ||
+    const configured = (c.env.ALLOWED_ORIGINS || "").split(",").map((item) => item.trim()).filter(Boolean);
+    const builtIn = [
+      "http://localhost:5173",
+      "http://localhost:4173",
+      "https://friendly-engine-xr5g9jj75757fjvp-5173.app.github.dev",
+      "https://internal-audit-downstream.pages.dev",
+    ];
+    if (builtIn.includes(origin) || configured.includes(origin) ||
         /^https:\/\/[a-z0-9-]+\.pages\.dev$/.test(origin)) return origin;
     return "";
   },
@@ -27,7 +32,14 @@ app.use("*", cors({
   credentials: true,
 }));
 
-app.get("/health", (c) => c.json({ status: "ok", app: "IA-DS" }));
+app.get("/health", async (c) => {
+  try {
+    await c.env.DB.prepare("SELECT 1 AS ok").first();
+    return c.json({ status: "ok", app: "IA-DS", database: "connected" });
+  } catch {
+    return c.json({ status: "degraded", app: "IA-DS", database: "unavailable" }, 503);
+  }
+});
 app.route("/api/auth", authRoutes);
 
 // Lindungi endpoint root dan seluruh subpath; beberapa router memakai GET "/" tanpa segmen tambahan.
