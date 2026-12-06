@@ -19,6 +19,7 @@ export default function FindingsList({ user }: { user: User }) {
   
   // State untuk Pencarian & Filter
   const [q, setQ] = useState("");
+  const [appliedQ, setAppliedQ] = useState("");
   const [status, setStatus] = useState(initialStatus);
   
   const [loading, setLoading] = useState(false);
@@ -31,7 +32,7 @@ export default function FindingsList({ user }: { user: User }) {
     try {
       const params = new URLSearchParams();
       params.set("page", String(page));
-      if (q) params.set("q", q);
+      if (appliedQ) params.set("q", appliedQ);
       if (status) params.set("status", status);
       
       const res = await api<ListResponse>(`/api/findings?${params.toString()}`);
@@ -44,12 +45,12 @@ export default function FindingsList({ user }: { user: User }) {
     }
   }
 
-  useEffect(() => { load(); }, [page, status]);
+  useEffect(() => { load(); }, [page, status, appliedQ]);
 
   function handleSearch(e: FormEvent) {
     e.preventDefault();
     setPage(1); // Reset ke halaman 1 setiap kali mencari
-    load();
+    setAppliedQ(q.trim());
   }
 
   async function handleDelete(id: string) {
