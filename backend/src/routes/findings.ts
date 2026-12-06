@@ -231,7 +231,7 @@ app.post("/", async (c) => {
       actionPlanId: planId,
       type: "ACTION_ASSIGNED",
       title: "Tindak lanjut baru ditugaskan",
-      message: `Anda mendapat tindak lanjut untuk temuan ${nomor}: ${judul}`,
+      message: `Anda mendapat tindak lanjut untuk temuan: ${judul}`,
       createdAt: now,
       activityId,
     }),

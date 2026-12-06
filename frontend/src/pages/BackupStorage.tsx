@@ -22,7 +22,6 @@ type EvidenceIntegrity = {
 
 type Finding = {
   id: string;
-  nomor: string;
   judul: string;
   nama_pt: string | null;
   status: string;
@@ -236,11 +235,11 @@ export default function BackupStorage() {
       return;
     }
     if (!window.confirm(
-      `Hapus permanen temuan ${finding.nomor}, semua tindak lanjut, komentar, snapshot terkait, dan object evidence R2 terkait? Data ini tidak bisa dipulihkan dari aplikasi.`
+      `Hapus permanen temuan "${finding.judul}", semua tindak lanjut, komentar, snapshot terkait, dan object evidence R2 terkait? Data ini tidak bisa dipulihkan dari aplikasi.`
     )) return;
 
-    const confirmNumber = window.prompt(`Ketik nomor temuan ${finding.nomor} untuk melanjutkan penghapusan permanen.`);
-    if (confirmNumber === null) return;
+    const confirmTitle = window.prompt(`Ketik judul temuan berikut untuk melanjutkan penghapusan permanen:\n${finding.judul}`);
+    if (confirmTitle === null) return;
     setError(null);
     setNotice(null);
     setDeletingId(finding.id);
@@ -249,7 +248,7 @@ export default function BackupStorage() {
         `/api/admin/backup/findings/${encodeURIComponent(finding.id)}`,
         {
           method: "DELETE",
-          body: JSON.stringify({ backup_confirmed: true, confirm_number: confirmNumber }),
+          body: JSON.stringify({ backup_confirmed: true, confirm_title: confirmTitle }),
         }
       );
       setSelectedIds((current) => current.filter((id) => id !== finding.id));
@@ -424,13 +423,12 @@ export default function BackupStorage() {
                           type="checkbox"
                           checked={selectedIds.includes(finding.id)}
                           onChange={() => toggleFinding(finding.id)}
-                          aria-label={`Pilih temuan ${finding.nomor}`}
+                          aria-label={`Pilih temuan ${finding.judul}`}
                           className="h-4 w-4 accent-teal-500"
                         />
                       </td>
                       <td className="min-w-64 p-4">
-                        <div className="font-bold text-slate-200">{finding.nomor}</div>
-                        <div className="mt-1 text-slate-300">{finding.judul}</div>
+                        <div className="font-bold text-slate-100">{finding.judul}</div>
                         <div className="mt-1 text-xs text-slate-500">{finding.nama_pt || "—"}</div>
                         {finding.archived_at && (
                           <span className="mt-2 inline-block rounded-full border border-amber-400/20 bg-amber-400/10 px-2 py-1 text-[10px] font-bold text-amber-200">

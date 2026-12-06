@@ -10,7 +10,7 @@ const app = new Hono<Env>();
 app.get("/action-plans", async (c) => {
   const rows = await c.env.DB.prepare(
     `SELECT ap.id, ap.finding_id, ap.tindakan, ap.target_tanggal, ap.status, ap.pic_id,
-            f.nomor, f.judul, u.nama AS pic_nama, u.email AS pic_email
+            f.judul, u.nama AS pic_nama, u.email AS pic_email
      FROM action_plans ap
      JOIN findings f ON f.id = ap.finding_id
      JOIN users u ON u.id = ap.pic_id
@@ -114,7 +114,7 @@ app.post("/action-plans/reassign", async (c) => {
       actionPlanId: plan.id,
       type: "ACTION_REASSIGNED",
       title: "Tindak lanjut dialihkan kepada Anda",
-      message: `Tindak lanjut untuk temuan ${plan.nomor} kini menjadi tanggung jawab Anda.`,
+      message: `Tindak lanjut untuk temuan "${plan.judul}" kini menjadi tanggung jawab Anda.`,
       createdAt: now,
       activityId,
     }));

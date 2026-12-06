@@ -11,7 +11,6 @@ type ReassignablePlan = {
   target_tanggal: string;
   status: string;
   pic_id: string;
-  nomor: string;
   judul: string;
   pic_nama: string;
   pic_email: string;
@@ -464,7 +463,7 @@ export default function AdminSettings({ user }: { user: User }) {
                     className="mt-1 accent-teal-400"
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs font-bold text-white">{plan.nomor} · {plan.judul}</span>
+                    <span className="block truncate text-xs font-bold text-white">{plan.judul}</span>
                     <span className="mt-1 block truncate text-xs text-slate-300">{plan.tindakan}</span>
                     <span className="mt-1 block text-[11px] text-slate-400">
                       PIC saat ini: {plan.pic_nama} · {plan.status} · target {plan.target_tanggal}

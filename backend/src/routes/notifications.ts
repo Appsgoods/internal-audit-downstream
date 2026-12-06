@@ -6,10 +6,12 @@ const app = new Hono<Env>();
 app.get("/", async (c) => {
   const user = c.get("user");
   const rows = await c.env.DB.prepare(
-    `SELECT id, finding_id, action_plan_id, type, title, message, created_at, read_at
-     FROM notifications
-     WHERE recipient_user_id = ?
-     ORDER BY created_at DESC
+    `SELECT n.id, n.finding_id, n.action_plan_id, n.type, n.title,
+            n.message, f.judul AS finding_title, n.created_at, n.read_at
+     FROM notifications n
+     LEFT JOIN findings f ON f.id = n.finding_id
+     WHERE n.recipient_user_id = ?
+     ORDER BY n.created_at DESC
      LIMIT 30`
   ).bind(user.id).all();
   const unread = await c.env.DB.prepare(

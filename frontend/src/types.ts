@@ -71,7 +71,6 @@ export type DashboardData = {
   verification_queue: Array<{
     action_plan_id: string;
     finding_id: string;
-    nomor: string;
     judul: string;
     prioritas: "Tinggi" | "Sedang" | "Rendah";
     tindakan: string;

@@ -95,7 +95,7 @@ app.post("/:findingId", async (c) => {
       actionPlanId,
       type: "PIC_COMMENT",
       title: "PIC menambahkan catatan",
-      message: `PIC menambahkan catatan pada tindak lanjut ${actionPlanId.slice(0, 8)}.`,
+      message: "PIC menambahkan catatan pada tindak lanjut.",
       createdAt: now,
       activityId,
     }, ["Admin", "Auditor"]));
@@ -107,7 +107,7 @@ app.post("/:findingId", async (c) => {
       actionPlanId,
       type: "FOLLOWUP_COMMENT",
       title: "Komentar baru pada tindak lanjut",
-      message: `Ada komentar baru pada tindak lanjut ${actionPlanId.slice(0, 8)}.`,
+      message: "Ada komentar baru pada tindak lanjut.",
       createdAt: now,
       activityId,
     }));

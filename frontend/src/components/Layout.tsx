@@ -23,6 +23,7 @@ const PAGE_META: Record<string, { title: string; subtitle: string }> = {
 type UserNotification = {
   id: string;
   finding_id: string | null;
+  finding_title: string | null;
   type: string;
   title: string;
   message: string;
@@ -214,8 +215,10 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
                       <span className="flex items-start gap-2">
                         {!notification.read_at && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-teal-300" />}
                         <span className="min-w-0">
-                          <span className="block text-sm font-bold text-slate-100">{notification.title}</span>
-                          <span className="mt-1 block text-xs leading-5 text-slate-300">{notification.message}</span>
+                          <span className="block text-[10px] font-semibold uppercase tracking-[0.12em] text-teal-200/75">{notification.title}</span>
+                          <span className="mt-1 block text-sm font-semibold leading-5 text-slate-100">
+                            {notification.finding_title || "Temuan tidak tersedia"}
+                          </span>
                           <time className="mt-1 block text-[10px] text-slate-500">{new Date(notification.created_at).toLocaleString("id-ID")}</time>
                         </span>
                       </span>

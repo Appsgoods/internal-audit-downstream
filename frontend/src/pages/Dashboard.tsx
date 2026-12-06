@@ -285,8 +285,7 @@ export default function Dashboard({ user }: { user: User }) {
                   to={`/findings?finding=${encodeURIComponent(item.finding_id)}`}
                   className="min-w-0 text-sm font-semibold text-slate-100 hover:text-teal-200"
                 >
-                  <span className="block font-mono text-[10px] text-teal-300">{item.nomor}</span>
-                  <span className="block truncate">{item.judul}</span>
+                  <span className="block truncate font-semibold">{item.judul}</span>
                   <span className="mt-1 block text-xs font-normal text-slate-400">PIC: {item.pic_nama}</span>
                 </Link>
                 <span className="shrink-0 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs text-slate-300">
@@ -335,7 +334,6 @@ export default function Dashboard({ user }: { user: User }) {
               {data.recent.map((f: Finding) => (
                 <div key={f.id} className="flex items-center justify-between gap-3 py-3">
                   <div className="min-w-0 flex-1">
-                    <div className="font-mono text-[10px] text-teal-500/80 font-semibold">{f.nomor}</div>
                     <div className="text-sm font-semibold text-slate-200 truncate">{f.judul}</div>
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">

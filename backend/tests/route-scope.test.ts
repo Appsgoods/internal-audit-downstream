@@ -691,15 +691,17 @@ test("notification inbox is scoped to the signed-in user", async () => {
       return null;
     },
     all: (sql, values) => {
-      assert.match(sql, /WHERE recipient_user_id = \?/);
+      assert.match(sql, /LEFT JOIN findings f ON f\.id = n\.finding_id/);
+      assert.match(sql, /WHERE n\.recipient_user_id = \?/);
       assert.deepEqual(values, [picUser.id]);
-      return { results: [{ id: "notification-1", title: "Assigned" }] };
+      return { results: [{ id: "notification-1", title: "Assigned", finding_title: "Judul Temuan" }] };
     },
   });
   const response = await app.request("/api/notifications", { headers: await authHeader() }, env);
   assert.equal(response.status, 200);
-  const body = await response.json() as { data: Array<{ id: string }>; unread_count: number };
+  const body = await response.json() as { data: Array<{ id: string; finding_title: string }>; unread_count: number };
   assert.equal(body.data[0]?.id, "notification-1");
+  assert.equal(body.data[0]?.finding_title, "Judul Temuan");
   assert.equal(body.unread_count, 1);
   assert.equal(calls.filter((call) => call.method === "all").length, 1);
 });
@@ -1036,7 +1038,7 @@ test("finding purge requires matching backup confirmation before deleting R2 or 
     first: (sql) => {
       if (sql.includes("FROM users WHERE id = ?")) return admin;
       if (sql.includes("FROM findings WHERE id = ?")) {
-        return { id: "finding-1", nomor: "IA-DS-2026-1" };
+        return { id: "finding-1", nomor: "IA-DS-2026-1", judul: "Temuan Audit" };
       }
       return null;
     },
@@ -1049,7 +1051,7 @@ test("finding purge requires matching backup confirmation before deleting R2 or 
     {
       method: "DELETE",
       headers: { ...(await authHeader(admin.id)), "Content-Type": "application/json" },
-      body: JSON.stringify({ backup_confirmed: true, confirm_number: "wrong" }),
+      body: JSON.stringify({ backup_confirmed: true, confirm_title: "Judul keliru" }),
     },
     env
   );
@@ -1064,7 +1066,7 @@ test("finding purge removes dependent data and recalculates snapshot totals", as
     first: (sql) => {
       if (sql.includes("FROM users WHERE id = ?")) return admin;
       if (sql.includes("FROM findings WHERE id = ?")) {
-        return { id: "finding-1", nomor: "IA-DS-2026-1" };
+        return { id: "finding-1", nomor: "IA-DS-2026-1", judul: "Temuan Audit" };
       }
       return null;
     },
@@ -1110,7 +1112,7 @@ test("finding purge removes dependent data and recalculates snapshot totals", as
     {
       method: "DELETE",
       headers: { ...(await authHeader(admin.id)), "Content-Type": "application/json" },
-      body: JSON.stringify({ backup_confirmed: true, confirm_number: "IA-DS-2026-1" }),
+      body: JSON.stringify({ backup_confirmed: true, confirm_title: "Temuan Audit" }),
     },
     env
   );

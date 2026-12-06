@@ -233,7 +233,7 @@ app.patch("/:id", async (c) => {
       actionPlanId: id,
       type: "VERIFICATION_REQUESTED",
       title: "Tindak lanjut menunggu verifikasi",
-      message: `PIC mengirim tindak lanjut ${id.slice(0, 8)} untuk diperiksa.`,
+      message: "PIC mengirim tindak lanjut untuk diperiksa.",
       createdAt: now,
       activityId,
     }, ["Admin", "Auditor"]));
@@ -246,8 +246,8 @@ app.patch("/:id", async (c) => {
       type: nextStatus === "Terverifikasi" ? "FOLLOWUP_VERIFIED" : "REPAIR_REQUESTED",
       title: nextStatus === "Terverifikasi" ? "Tindak lanjut diverifikasi" : "Perlu perbaikan",
       message: nextStatus === "Terverifikasi"
-        ? `Tindak lanjut ${id.slice(0, 8)} telah disetujui auditor.`
-        : `Auditor meminta perbaikan pada tindak lanjut ${id.slice(0, 8)}.`,
+        ? "Tindak lanjut telah disetujui auditor."
+        : "Auditor meminta perbaikan pada tindak lanjut.",
       createdAt: now,
       activityId,
     }));
@@ -260,7 +260,7 @@ app.patch("/:id", async (c) => {
         actionPlanId: id,
         type: "ACTION_REASSIGNED",
         title: "Tindak lanjut dialihkan kepada Anda",
-        message: `Tindak lanjut ${id.slice(0, 8)} kini menjadi tanggung jawab Anda.`,
+        message: "Tindak lanjut kini menjadi tanggung jawab Anda.",
         createdAt: now,
         activityId,
       }));

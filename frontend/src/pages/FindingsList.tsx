@@ -184,10 +184,9 @@ export default function FindingsList({ user }: { user: User }) {
       {/* Tabel Data */}
       <div className="glass-panel overflow-hidden rounded-2xl">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[980px] text-left text-sm">
+          <table className="w-full min-w-[900px] text-left text-sm">
             <thead className="border-b border-white/10 bg-white/[0.06]">
               <tr>
-                <th className="p-4 text-[10px] font-bold uppercase tracking-wider text-slate-400">No. laporan</th>
                 <th className="p-4 text-[10px] font-bold uppercase tracking-wider text-slate-400">Temuan audit</th>
                 <th className="p-4 text-[10px] font-bold uppercase tracking-wider text-slate-400">PIC & email</th>
                 <th className="p-4 text-[10px] font-bold uppercase tracking-wider text-slate-400">Perkembangan</th>
@@ -196,22 +195,20 @@ export default function FindingsList({ user }: { user: User }) {
             </thead>
             <tbody className="divide-y divide-white/5">
               {loading ? (
-                <tr><td colSpan={5} className="p-10 text-center text-slate-400">Memuat data temuan…</td></tr>
+                <tr><td colSpan={4} className="p-10 text-center text-slate-400">Memuat data temuan…</td></tr>
               ) : items.length === 0 ? (
-                <tr><td colSpan={5} className="p-12 text-center text-slate-400">
+                <tr><td colSpan={4} className="p-12 text-center text-slate-400">
                   <div className="mb-2 text-2xl">◎</div>
                   {q || status ? "Belum ada temuan yang cocok. Coba ubah kata kunci atau filter." : "Belum ada temuan. Tambahkan temuan audit pertama untuk memulai."}
                 </td></tr>
               ) : (
                 items.map((f) => (
                   <tr key={f.id} className="group border-b border-white/[0.04] transition-colors hover:bg-white/[0.045]">
-                    <td className="p-4 align-top">
-                      <div className="font-mono text-xs font-bold text-teal-300">{f.no_laporan || f.nomor}</div>
-                      <div className="mt-1 text-[11px] text-slate-500">{f.periode || "Periode tidak diisi"}</div>
-                    </td>
                     <td className="max-w-[360px] p-4 align-top">
                       <div className="font-semibold leading-5 text-white">{f.judul}</div>
-                      <div className="mt-1 text-xs text-slate-400">{f.nama_pt || "Nama PT belum diisi"}</div>
+                      <div className="mt-1 text-xs text-slate-400">
+                        {f.nama_pt || "Nama PT belum diisi"} · {f.periode || "Periode tidak diisi"}
+                      </div>
                       <span className={`mt-2 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
                         f.prioritas === "Tinggi" ? "border-red-400/25 bg-red-400/10 text-red-200" :
                         f.prioritas === "Rendah" ? "border-emerald-400/25 bg-emerald-400/10 text-emerald-200" :

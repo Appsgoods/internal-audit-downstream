@@ -96,7 +96,7 @@ app.get("/findings", async (c) => {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(requestedPage, totalPages);
   const result = await c.env.DB.prepare(
-    `SELECT f.id, f.nomor, f.judul, f.nama_pt, f.status, f.created_at, f.archived_at,
+    `SELECT f.id, f.judul, f.nama_pt, f.status, f.created_at, f.archived_at,
             COUNT(DISTINCT ef.id) AS evidence_count,
             COALESCE(SUM(ef.size_bytes), 0) AS evidence_bytes
      FROM findings f
@@ -360,17 +360,17 @@ app.post("/evidence.zip", async (c) => {
 app.delete("/findings/:id", async (c) => {
   const user = c.get("user");
   const id = c.req.param("id");
-  const body = await c.req.json<{ backup_confirmed?: unknown; confirm_number?: unknown }>().catch(() => null);
-  if (body?.backup_confirmed !== true || typeof body.confirm_number !== "string") {
+  const body = await c.req.json<{ backup_confirmed?: unknown; confirm_title?: unknown }>().catch(() => null);
+  if (body?.backup_confirmed !== true || typeof body.confirm_title !== "string") {
     return c.json({ message: "Konfirmasi bahwa backup sudah disimpan wajib diisi" }, 400);
   }
 
   const finding = await c.env.DB.prepare(
-    "SELECT id, nomor FROM findings WHERE id = ?"
-  ).bind(id).first<{ id: string; nomor: string }>();
+    "SELECT id, nomor, judul FROM findings WHERE id = ?"
+  ).bind(id).first<{ id: string; nomor: string; judul: string }>();
   if (!finding) return c.json({ message: "Temuan tidak ditemukan" }, 404);
-  if (body.confirm_number.trim() !== finding.nomor) {
-    return c.json({ message: "Nomor temuan untuk konfirmasi tidak cocok" }, 400);
+  if (body.confirm_title.trim() !== finding.judul) {
+    return c.json({ message: "Judul temuan untuk konfirmasi tidak cocok" }, 400);
   }
 
   const trackedEvidence = await c.env.DB.prepare(
@@ -510,7 +510,7 @@ app.delete("/findings/:id", async (c) => {
   await c.env.DB.batch(statements);
 
   return c.json({
-    message: `Temuan ${finding.nomor} dan ${r2Keys.length} object evidence dihapus permanen.`,
+    message: `Temuan "${finding.judul}" dan ${r2Keys.length} object evidence dihapus permanen.`,
     affected_snapshots: snapshots.results.length,
   });
 });

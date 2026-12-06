@@ -84,7 +84,7 @@ const planRows = await runQuery(
 
   const verificationQueue = await runQuery(
     c.env.DB,
-    `SELECT ap.id AS action_plan_id, f.id AS finding_id, f.nomor, f.judul,
+    `SELECT ap.id AS action_plan_id, f.id AS finding_id, f.judul,
             f.prioritas, ap.tindakan, ap.target_tanggal,
             COALESCE(ap.updated_at, ap.created_at) AS submitted_at,
             CAST(julianday('now') - julianday(COALESCE(ap.updated_at, ap.created_at)) AS INTEGER) AS days_waiting,
@@ -100,7 +100,7 @@ const planRows = await runQuery(
   // 5. Recent
   const recentRows = await runQuery(
     c.env.DB,
-    `SELECT f.id, f.nomor, f.judul, f.prioritas, f.status, f.created_at
+    `SELECT f.id, f.judul, f.prioritas, f.status, f.created_at
      FROM findings f WHERE f.archived_at IS NULL ${scopeFinding}
      ORDER BY f.created_at DESC LIMIT 5`,
     bindFinding
