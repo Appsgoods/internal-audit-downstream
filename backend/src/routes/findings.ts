@@ -47,7 +47,16 @@ app.get("/:id", async (c) => {
      FROM evidence_files ef JOIN action_plans ap ON ap.id = ef.action_plan_id
      WHERE ef.finding_id = ? AND ap.archived_at IS NULL${user.role === "PIC" ? " AND ap.pic_id = ?" : ""}`,
     user.role === "PIC" ? [id, user.id] : [id]).all();
-  return c.json({ data: { ...finding, action_plans: plans.results || [], evidence_files: evidence.results || [] } });
+  const activities = await runQuery(c.env.DB,
+    `SELECT a.id, a.action_plan_id, a.actor_user_id, a.actor_role, a.activity_type,
+            a.detail, a.created_at, u.nama AS actor_nama, ap.tindakan AS action_plan_name
+     FROM action_plan_activities a
+     JOIN action_plans ap ON ap.id = a.action_plan_id
+     JOIN users u ON u.id = a.actor_user_id
+     WHERE ap.finding_id = ? AND ap.archived_at IS NULL${user.role === "PIC" ? " AND ap.pic_id = ?" : ""}
+     ORDER BY a.created_at DESC LIMIT 200`,
+    user.role === "PIC" ? [id, user.id] : [id]).all();
+  return c.json({ data: { ...finding, action_plans: plans.results || [], evidence_files: evidence.results || [], activities: activities.results || [] } });
 });
 
 app.get("/", async (c) => {
