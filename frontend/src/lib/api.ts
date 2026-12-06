@@ -1,4 +1,6 @@
-const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? "";
+export const API_BASE =
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.DEV ? "" : "https://internal-audit-downstream-backend.yudatriutomo6.workers.dev");
 const TOKEN_KEY = "ia_ds_token";
 
 export function getToken(): string | null {

@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
-import { api } from "../lib/api";
+import { API_BASE, api } from "../lib/api";
 import type { User, Comment, Finding } from "../types";
 
 const PLAN_STATUS: Record<string, { label: string; description: string; color: string }> = {
@@ -204,7 +204,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
     try {
       const token = localStorage.getItem("ia_ds_token");
-      const baseUrl = import.meta.env.VITE_API_URL || "";
+      const baseUrl = API_BASE;
       await new Promise<void>((resolve, reject) => {
         const request = new XMLHttpRequest();
         request.open("POST", `${baseUrl}/api/evidence/upload`);
@@ -252,7 +252,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     preview.opener = null;
     try {
       const token = localStorage.getItem("ia_ds_token");
-      const baseUrl = import.meta.env.VITE_API_URL || "";
+      const baseUrl = API_BASE;
       const response = await fetch(`${baseUrl}/api/evidence/${evidenceId}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
