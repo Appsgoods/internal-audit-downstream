@@ -1235,6 +1235,55 @@ test("finding status cannot be set manually", async () => {
   assert.equal(calls.some((call) => call.method === "batch"), false);
 });
 
+test("finding edit persists report number, audit period, and company name", async () => {
+  const auditor = { ...picUser, id: "auditor-1", role: "Auditor" as const };
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("SELECT id, nama, email, role, departemen, session_version FROM users")) return auditor;
+      if (sql.includes("SELECT id FROM findings WHERE id = ? AND archived_at IS NULL")) return { id: "finding-1" };
+      return null;
+    },
+  });
+  const response = await app.request(
+    "/api/findings/finding-1",
+    {
+      method: "PATCH",
+      headers: { ...(await authHeader(auditor.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        no_laporan: "IA/2026/updated",
+        periode: "Q4 2026",
+        nama_pt: "PT Baru",
+      }),
+    },
+    env
+  );
+  assert.equal(response.status, 200);
+  const updateSql = calls.find((call) => call.method === "batch")?.sql ?? "";
+  assert.match(updateSql, /UPDATE findings SET no_laporan = \?, periode = \?, nama_pt = \?, updated_at = \?/);
+});
+
+test("finding edit rejects empty or oversized report metadata before writing", async () => {
+  const auditor = { ...picUser, id: "auditor-1", role: "Auditor" as const };
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("SELECT id, nama, email, role, departemen, session_version FROM users")) return auditor;
+      if (sql.includes("SELECT id FROM findings WHERE id = ? AND archived_at IS NULL")) return { id: "finding-1" };
+      return null;
+    },
+  });
+  const response = await app.request(
+    "/api/findings/finding-1",
+    {
+      method: "PATCH",
+      headers: { ...(await authHeader(auditor.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({ no_laporan: " " }),
+    },
+    env
+  );
+  assert.equal(response.status, 400);
+  assert.equal(calls.some((call) => call.method === "batch"), false);
+});
+
 test("finding edits that race with archiving do not report success or create an audit log", async () => {
   const auditor = { ...picUser, id: "auditor-1", role: "Auditor" as const };
   const { env, calls } = testEnv({

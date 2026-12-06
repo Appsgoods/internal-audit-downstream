@@ -182,6 +182,7 @@ export default function FindingsList({ user }: { user: User }) {
       {/* Form Tambah/Edit */}
       {(showForm || editData) && canCreate && !showArchived && (
         <FindingForm 
+          key={editData?.id ?? "new-finding"}
           initialData={editData} 
           canManagePt={user.role === "Admin"}
           onSaved={() => { setShowForm(false); setEditData(null); load(); }} 
@@ -459,6 +460,9 @@ function FindingForm({ initialData, canManagePt, onSaved, onCancel }: { initialD
           <div className="flex gap-2">
             <select required value={form.nama_pt} onChange={e => setForm({...form, nama_pt: e.target.value})} className={`${inputClass} appearance-none`}>
               <option value="">Pilih PT...</option>
+              {initialData?.nama_pt && !pts.some((pt) => pt.nama === initialData.nama_pt) && (
+                <option value={initialData.nama_pt}>{initialData.nama_pt}</option>
+              )}
               {pts.map(p => <option key={p.id} value={p.nama}>{p.nama}</option>)}
             </select>
             {canManagePt && <button type="button" onClick={() => setIsAddingPt(true)} className="bg-white/10 hover:bg-white/20 px-4 rounded-xl text-white text-sm font-bold transition-colors whitespace-nowrap">+ PT Baru</button>}

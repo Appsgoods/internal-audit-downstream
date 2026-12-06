@@ -330,6 +330,9 @@ app.patch("/:id", async (c) => {
   const updates: string[] = [];
   const binds: unknown[] = [];
   const stringFields: Array<[string, string, number]> = [
+    ["no_laporan", "no_laporan", 100],
+    ["periode", "periode", 100],
+    ["nama_pt", "nama_pt", 200],
     ["judul", "judul", 300],
     ["deskripsi", "deskripsi", 10000],
     ["action_plan", "action_plan", 5000],
