@@ -6,10 +6,10 @@ const app = new Hono<Env>();
 
 async function canAccessFinding(db: D1Database, findingId: string, user: {id:string;role:string}) {
   const finding = await db.prepare("SELECT id FROM findings WHERE id = ? AND archived_at IS NULL").bind(findingId).first();
-  if (!finding) return { ok: false as const, status: 404, message: "Temuan tidak ditemukan" };
+  if (!finding) return { ok: false as const, status: 404 as const, message: "Temuan tidak ditemukan" };
   if (user.role === "PIC") {
     const access = await db.prepare("SELECT id FROM action_plans WHERE finding_id = ? AND pic_id = ? AND archived_at IS NULL LIMIT 1").bind(findingId, user.id).first();
-    if (!access) return { ok: false as const, status: 403, message: "Anda tidak memiliki penugasan pada temuan ini" };
+    if (!access) return { ok: false as const, status: 403 as const, message: "Anda tidak memiliki penugasan pada temuan ini" };
   }
   return { ok: true as const };
 }
