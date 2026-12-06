@@ -68,10 +68,12 @@ async function generateMonthlyCutoff(db: D1Database, period: string) {
   if (existing?.generation_status === "Selesai") return;
   const cutoffId = existing?.id || crypto.randomUUID();
 
+  // Simpan header lebih dahulu agar kegagalan proses dapat dicoba ulang pada cron berikutnya.
+  await db.prepare(`INSERT OR IGNORE INTO monthly_cutoffs
+    (id, period, period_start, period_end, generation_status)
+    VALUES (?, ?, ?, ?, 'Berjalan')`).bind(cutoffId, period, periodStart, periodEnd).run();
+
   await db.batch([
-    db.prepare(`INSERT OR IGNORE INTO monthly_cutoffs
-      (id, period, period_start, period_end, generation_status)
-      VALUES (?, ?, ?, ?, 'Berjalan')`).bind(cutoffId, period, periodStart, periodEnd),
     db.prepare("DELETE FROM monthly_cutoff_items WHERE monthly_cutoff_id = ?").bind(cutoffId),
     db.prepare(`INSERT INTO monthly_cutoff_items
       (id, monthly_cutoff_id, action_plan_id, finding_id, pic_id, followup_flag,
@@ -114,10 +116,17 @@ const worker = {
     const year = Number(part("year"));
     const month = Number(part("month"));
     const day = part("day");
-    if (!year || !month || day !== "01") return;
-    const date = new Date(Date.UTC(year, month - 2, 1));
-    const period = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
-    ctx.waitUntil(generateMonthlyCutoff(env.DB, period));
+    if (!year || !month) return;
+    if (day === "01") {
+      const date = new Date(Date.UTC(year, month - 2, 1));
+      const period = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+      ctx.waitUntil(generateMonthlyCutoff(env.DB, period));
+      return;
+    }
+    // Jika snapshot gagal di tanggal 1 dan masih berstatus Berjalan, coba ulang harian.
+    const pending = await env.DB.prepare("SELECT period FROM monthly_cutoffs WHERE generation_status = 'Berjalan' ORDER BY period DESC LIMIT 1")
+      .first<{ period: string }>();
+    if (pending?.period) ctx.waitUntil(generateMonthlyCutoff(env.DB, pending.period));
   },
 };
 
