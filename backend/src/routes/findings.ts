@@ -62,9 +62,18 @@ app.get("/", async (c) => {
   const binds: unknown[] = [];
   if (q) { where.push("(f.judul LIKE ? OR f.no_laporan LIKE ? OR f.nama_pt LIKE ?)"); binds.push(`%${q}%`, `%${q}%`, `%${q}%`); }
   if (status === "open") where.push("f.status != 'Closed'");
-  else if (status === "overdue") where.push(`EXISTS (
-    SELECT 1 FROM action_plans ap3 WHERE ap3.finding_id = f.id AND ap3.archived_at IS NULL
-    AND ap3.status != 'Terverifikasi' AND ap3.target_tanggal < date('now'))`);
+  else if (status === "overdue") {
+    const dateParts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
+    }).formatToParts(new Date());
+    const part = (type: string) => dateParts.find((item) => item.type === type)?.value || "";
+    const today = `${part("year")}-${part("month")}-${part("day")}`;
+    where.push(`EXISTS (
+      SELECT 1 FROM action_plans ap3 WHERE ap3.finding_id = f.id AND ap3.archived_at IS NULL
+      AND ap3.status != 'Terverifikasi' AND ap3.target_tanggal < ?
+    )`);
+    binds.push(today);
+  }
   else if (status) {
     if (!STATUSES.includes(status)) return c.json({ message: "Filter status tidak valid" }, 400);
     where.push("f.status = ?"); binds.push(status);
