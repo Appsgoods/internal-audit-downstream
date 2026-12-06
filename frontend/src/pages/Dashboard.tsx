@@ -173,19 +173,25 @@ export default function Dashboard({ user }: { user: User }) {
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
             {monthlyCutoff.map((m) => {
-              const pct = m.total > 0 ? Math.round((m.closed / m.total) * 100) : 0;
+              const pct = m.total > 0 ? Math.round((m.verified / m.total) * 100) : 0;
               return (
-                <div key={m.bulan} className="bg-black/30 border border-white/5 rounded-xl p-4 flex flex-col items-center text-center">
-                  <span className="text-xs font-bold text-teal-400 mb-2">{m.bulan}</span>
-                  <div className="relative w-16 h-16 rounded-full flex items-center justify-center mb-2 bg-gradient-to-br from-teal-900 to-emerald-900 border-2 border-teal-500/30">
-                    <span className="text-sm font-black text-white">{pct}%</span>
+                <div key={m.bulan} className="bg-black/30 border border-white/5 rounded-xl p-4">
+                  <div className="text-xs font-bold text-teal-400 mb-3 text-center">{m.bulan}</div>
+                  <div className="flex items-center justify-center mb-3">
+                    <div className="w-16 h-16 rounded-full flex items-center justify-center bg-gradient-to-br from-teal-900 to-emerald-900 border-2 border-teal-500/30">
+                      <span className="text-sm font-black text-white">{pct}%</span>
+                    </div>
                   </div>
-                  <span className="text-[10px] text-slate-400">
-                    <strong className="text-white">{m.closed}</strong> / {m.total} Terverifikasi
-                  </span>
+                  <div className="space-y-1.5 text-[11px]">
+                    <div className="flex justify-between text-slate-400"><span>Total Action Plan</span><strong className="text-white">{m.total}</strong></div>
+                    <div className="flex justify-between text-slate-400"><span>Sudah follow-up</span><strong className="text-teal-300">{m.followed_up}</strong></div>
+                    <div className="flex justify-between text-slate-400"><span>Belum follow-up</span><strong className="text-amber-300">{m.not_followed_up}</strong></div>
+                    <div className="flex justify-between text-slate-400"><span>Dalam proses</span><strong className="text-blue-300">{m.on_progress}</strong></div>
+                    <div className="flex justify-between text-slate-400"><span>Terverifikasi</span><strong className="text-emerald-300">{m.verified}</strong></div>
+                  </div>
                 </div>
               );
-            })}
+            })}}
           </div>
         )}
       </Panel>
