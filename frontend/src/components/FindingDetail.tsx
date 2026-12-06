@@ -138,14 +138,26 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                           <span className="text-teal-400">📎</span>
                           <span className="text-sm text-slate-200">{ev.file_name}</span>
                         </div>
-                        <a
-                          href={`${import.meta.env.VITE_API_URL || ""}/api/evidence/${ev.id}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-xs bg-white/10 hover:bg-white/20 text-white px-3 py-1.5 rounded-lg transition-colors font-bold"
+                        <button
+                          onClick={async () => {
+                            try {
+                              const token = localStorage.getItem("ia_ds_token");
+                              const baseUrl = import.meta.env.VITE_API_URL || "";
+                              const res = await fetch(`${baseUrl}/api/evidence/${ev.id}`, {
+                                headers: { Authorization: `Bearer ${token}` }
+                              });
+                              if (!res.ok) throw new Error("Gagal mengunduh file");
+                              const blob = await res.blob();
+                              const url = window.URL.createObjectURL(blob);
+                              window.open(url, "_blank");
+                            } catch (err) {
+                              alert("Gagal membuka file. Pastikan Anda memiliki akses.");
+                            }
+                          }}
+                          className="text-xs bg-teal-600 hover:bg-teal-500 text-white px-3 py-1.5 rounded-lg transition-colors font-bold"
                         >
                           Buka File
-                        </a>
+                        </button>
                       </div>
                     ))}
                   </div>

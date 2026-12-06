@@ -44,9 +44,13 @@ app.get("/", async (c) => {
   for (const r of prioRows.results ?? []) prioritas[r.prioritas] = r.n;
 
   // 3. Action Plan
-  const planRows = await runQuery(
+const planRows = await runQuery(
     c.env.DB,
-    `SELECT ap.status, COUNT(*) AS n FROM action_plans ap WHERE ap.archived_at IS NULL ${scopePlan} GROUP BY ap.status`,
+    `SELECT ap.status, COUNT(*) AS n 
+     FROM action_plans ap
+     JOIN findings f ON f.id = ap.finding_id
+     WHERE ap.archived_at IS NULL AND f.archived_at IS NULL ${scopePlan} 
+     GROUP BY ap.status`,
     bindPlan
   ).all<{ status: string; n: number }>();
   const action_plans: Record<string, number> = {
@@ -58,8 +62,11 @@ app.get("/", async (c) => {
   const today = new Date().toISOString().slice(0, 10);
   const overdueRow = await runQuery(
     c.env.DB,
-    `SELECT COUNT(*) AS n FROM action_plans ap
-     WHERE ap.archived_at IS NULL AND ap.status != 'Terverifikasi'
+    `SELECT COUNT(*) AS n 
+     FROM action_plans ap
+     JOIN findings f ON f.id = ap.finding_id
+     WHERE ap.archived_at IS NULL AND f.archived_at IS NULL 
+       AND ap.status != 'Terverifikasi'
        AND ap.target_tanggal < ? ${scopePlan}`,
     [today, ...bindPlan]
   ).first<{ n: number }>();
