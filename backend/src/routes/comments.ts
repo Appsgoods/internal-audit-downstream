@@ -19,7 +19,7 @@ async function canAccessFinding(db: D1Database, findingId: string, user: { id: s
 async function getComment(db: D1Database, findingId: string, commentId: string) {
   return db.prepare(`SELECT c.id, c.user_id, c.action_plan_id, ap.pic_id
     FROM comments c LEFT JOIN action_plans ap ON ap.id = c.action_plan_id
-    WHERE c.id = ? AND c.finding_id = ? AND c.deleted_at IS NULL`)
+    WHERE c.id = ? AND c.finding_id = ? AND c.deleted_at IS NULL AND (c.action_plan_id IS NULL OR ap.archived_at IS NULL)`)
     .bind(commentId, findingId).first<{ id: string; user_id: string; action_plan_id: string | null; pic_id: string | null }>();
 }
 
