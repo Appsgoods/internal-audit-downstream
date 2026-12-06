@@ -40,6 +40,7 @@ app.post("/users", async (c) => {
   await c.env.DB.prepare(
     "INSERT INTO users (id, nama, email, password_hash, role, departemen, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)"
   ).bind(id, nama, email, hash, role, departemen, new Date().toISOString()).run();
+  await writeLog(c.env.DB, c.get("user"), "CREATE_USER", `Membuat akun ${email} dengan role ${role}`);
 
   return c.json({ id }, 201);
 });
@@ -49,13 +50,20 @@ app.patch("/users/:id", async (c) => {
   const self = c.get("user");
   const id = c.req.param("id");
   const body = await c.req.json<any>().catch(() => ({}));
+  if (body.is_active !== undefined && ![true, false, 0, 1].includes(body.is_active)) {
+    return c.json({ message: "Status aktif harus berupa boolean atau 0/1" }, 400);
+  }
+  if (body.role !== undefined && !["Admin", "Auditor", "PIC"].includes(body.role)) {
+    return c.json({ message: "Role tidak valid" }, 400);
+  }
+  const willDeactivate = body.is_active === false || body.is_active === 0;
   const target = await c.env.DB.prepare("SELECT id, role, is_active, nama FROM users WHERE id = ?")
     .bind(id).first<{ id: string; role: string; is_active: number; nama: string }>();
   if (!target) return c.json({ message: "Pengguna tidak ditemukan" }, 404);
 
   // Lindungi akses terakhir agar sistem tidak kehilangan seluruh Admin aktif.
   const removesAdminAccess = target.role === "Admin" &&
-    ((body.role !== undefined && body.role !== "Admin") || body.is_active === false);
+    ((body.role !== undefined && body.role !== "Admin") || willDeactivate);
   if (removesAdminAccess) {
     const admins = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'Admin' AND is_active = 1")
       .first<{ n: number }>();
@@ -63,7 +71,7 @@ app.patch("/users/:id", async (c) => {
   }
 
   // Cegah admin menonaktifkan akun sendiri
-  if (self.id === id && body.is_active === false) {
+  if (self.id === id && willDeactivate) {
     return c.json({ message: "Anda tidak bisa menonaktifkan akun sendiri" }, 400);
   }
 
