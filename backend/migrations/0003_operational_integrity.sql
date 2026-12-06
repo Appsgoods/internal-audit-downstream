@@ -8,6 +8,13 @@ ALTER TABLE findings ADD COLUMN action_plan TEXT;
 ALTER TABLE findings ADD COLUMN tipe_risiko TEXT NOT NULL DEFAULT 'Operasional';
 ALTER TABLE findings ADD COLUMN nilai_temuan REAL NOT NULL DEFAULT 0;
 
+-- Master data perusahaan yang digunakan API master.
+CREATE TABLE master_pt (
+  id TEXT PRIMARY KEY,
+  nama TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL
+);
+
 -- Jejak audit untuk setiap aktivitas penting.
 CREATE TABLE audit_logs (
   id TEXT PRIMARY KEY,
