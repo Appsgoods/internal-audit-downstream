@@ -23,12 +23,14 @@ export default function FindingsList({ user }: { user: User }) {
   const [status, setStatus] = useState(initialStatus);
   
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editData, setEditData] = useState<Finding | null>(null);
 
   async function load() {
     setLoading(true);
+    setLoadError(null);
     try {
       const params = new URLSearchParams();
       params.set("page", String(page));
@@ -37,9 +39,10 @@ export default function FindingsList({ user }: { user: User }) {
       
       const res = await api<ListResponse>(`/api/findings?${params.toString()}`);
       setItems(res.data);
-      setTotalPages(res.total_pages || 1);
+      setTotalPages(Math.max(1, res.total_pages || 1));
+      if (res.page > res.total_pages && res.total_pages > 0) setPage(res.total_pages);
     } catch (e) { 
-      console.error(e); 
+      setLoadError(e instanceof Error ? e.message : "Gagal memuat daftar temuan"); 
     } finally { 
       setLoading(false); 
     }
@@ -114,6 +117,7 @@ export default function FindingsList({ user }: { user: User }) {
       </form>
 
       {/* Tabel Data */}
+      {loadError && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">{loadError} <button type="button" onClick={load} className="ml-2 underline font-bold">Coba lagi</button></div>}
       <div className="glass-panel rounded-2xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
