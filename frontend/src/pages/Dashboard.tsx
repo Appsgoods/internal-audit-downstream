@@ -161,12 +161,7 @@ export default function Dashboard({ user }: { user: User }) {
         </Panel>
       </div>
 
-      {/* BOTTOM ROW (Action Plan + Recent) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-         {/* ... (Kode Panel Status Action Plan & Temuan Terbaru biarkan sama) ... */}
-      </div>
-
-  {/* MONTHLY CUT-OFF PANEL */}
+      {/* MONTHLY CUT-OFF PANEL */}
       <Panel title="Snapshot Cut-off Bulanan (Status Action Plan)">
         {monthlyCutoff.length === 0 ? (
           <div className="text-center py-6 text-slate-500 text-sm">Belum ada snapshot cut-off. Data pertama akan terbentuk otomatis pada awal bulan berikutnya.</div>
