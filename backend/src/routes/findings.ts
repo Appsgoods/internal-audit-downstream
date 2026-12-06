@@ -287,7 +287,7 @@ app.patch("/:id/action-plans/:planId", async (c) => {
 
   const now = new Date().toISOString();
   const verifiedAt = nextStatus === "Terverifikasi" ? now : null;
-  const verifiedBy = user.role === "PIC" ? null : user.id;
+  const verifiedBy = nextStatus === "Terverifikasi" ? user.id : null;
   const activityType = user.role === "PIC" ? "PIC_SUBMIT" : nextStatus === "Terverifikasi" ? "AUDITOR_VERIFY" : "AUDITOR_RETURN";
   const detail = note || `Status diubah dari ${plan.status} menjadi ${nextStatus}`;
   const transition = await c.env.DB.batch([
