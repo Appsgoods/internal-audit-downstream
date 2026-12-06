@@ -49,7 +49,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
               {loading ? "Memproses..." : "Masuk"}
             </button>
           </form>
-          <p className="mt-6 text-center text-sm text-slate-400">Akun dikelola oleh Admin.</p>
+          <p className="mt-6 text-center text-xs font-medium tracking-[0.18em] text-slate-400">V.1 Y7U IA-Downstream</p>
         </div>
       </div>
     </div>
