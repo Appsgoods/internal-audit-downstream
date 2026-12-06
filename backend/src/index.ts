@@ -13,6 +13,7 @@ import commentsRoutes from "./routes/comments";
 import evidenceRoutes from "./routes/evidence";
 import actionPlanRoutes from "./routes/action-plans";
 import monthlyCutoffRoutes from "./routes/monthly-cutoffs";
+import adminBackupRoutes from "./routes/admin-backup";
 import { generatePreviousMonthCutoff } from "./lib/monthly-cutoffs";
 
 export const app = new Hono<Env>();
@@ -52,6 +53,7 @@ app.use("/api/monthly-cutoffs/*", auth);
 app.route("/api/findings", findingsRoutes);
 app.route("/api/dashboard", dashboardRoutes);
 app.route("/api/admin", adminRoutes);
+app.route("/api/admin/backup", adminBackupRoutes);
 app.route("/api/master", masterRoutes);
 app.route("/api/audit-logs", auditLogRoutes);
 app.route("/api/comments", commentsRoutes); // <--- Daftar Rute Komentar

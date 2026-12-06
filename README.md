@@ -64,6 +64,12 @@ The scheduler runs only after the Worker is deployed with the D1 migration appli
 
 Admins can remove company names from the master list; existing findings keep their saved company name. Deleting a user revokes access and anonymizes their account while preserving linked findings and audit history. The signed-in Admin and the last active Admin cannot be deleted. Apply migration `0008_admin_deletions.sql` before deploying this functionality.
 
+## Admin backup and storage estimates
+
+The Admin-only **Backup & Storage** page downloads a JSON export of application records and provides individual downloads for R2 evidence files. Download both the JSON and every evidence file needed for a complete manual copy, and store them outside the production database/bucket. The JSON omits password hashes and temporary login-attempt records; there is no in-app restore operation.
+
+The D1 figure is the estimated byte length of stored field values, not the database's physical size or quota usage. The R2 figure sums the sizes recorded for evidence rows and can omit untracked objects. These estimates cannot determine whether a Cloudflare account is close to a limit. Check actual usage and D1 Time Travel/R2 backup settings in the Cloudflare dashboard. The page does not create an automatic or off-site backup.
+
 ## Checks
 
 ```sh

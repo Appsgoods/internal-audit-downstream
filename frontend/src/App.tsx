@@ -8,6 +8,7 @@ import AdminSettings from "./pages/AdminSettings";
 import { api, getToken, setToken } from "./lib/api";
 import type { User } from "./types";
 import AuditLogs from "./pages/AuditLogs";
+import BackupStorage from "./pages/BackupStorage";
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -56,7 +57,10 @@ export default function App() {
         <Route path="/" element={<Dashboard user={user} />} />
         <Route path="/findings" element={<FindingsList user={user} />} />
         {user.role === "Admin" && (
-          <Route path="/admin" element={<AdminSettings user={user} />} />
+          <>
+            <Route path="/admin" element={<AdminSettings user={user} />} />
+            <Route path="/admin/backup" element={<BackupStorage />} />
+          </>
         )}
         <Route path="*" element={<Navigate to="/" replace />} />
         <Route path="/audit-logs" element={<AuditLogs />} />

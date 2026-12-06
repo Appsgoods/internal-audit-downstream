@@ -397,3 +397,112 @@ test("auditors can create a follow-up without selecting a corrective/preventive 
   assert.equal(response.status, 201);
   assert.equal(calls.some((call) => call.method === "batch"), true);
 });
+
+test("backup endpoints are restricted to Admin users", async () => {
+  const { env, calls } = testEnv({
+    first: (sql) => sql.includes("FROM users WHERE id = ?") ? picUser : null,
+  });
+  const response = await app.request(
+    "/api/admin/backup/summary",
+    { headers: await authHeader() },
+    env
+  );
+  assert.equal(response.status, 403);
+  assert.equal(calls.length, 1);
+});
+
+test("database backup excludes password hashes and temporary login attempts", async () => {
+  const admin = { ...picUser, id: "admin-1", role: "Admin" as const };
+  const { env, calls } = testEnv({
+    first: (sql) => sql.includes("FROM users WHERE id = ?") ? admin : null,
+  });
+  const response = await app.request(
+    "/api/admin/backup/database.json",
+    { headers: await authHeader(admin.id) },
+    env
+  );
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-disposition") ?? "", /ia-ds-database-backup-/);
+
+  const backup = await response.json() as {
+    format: string;
+    tables: Record<string, unknown[]>;
+    notes: string[];
+  };
+  assert.equal(backup.format, "ia-ds-database-backup");
+  assert.ok(backup.tables.users);
+  assert.equal("login_attempts" in backup.tables, false);
+  assert.equal("login_ip_attempts" in backup.tables, false);
+  assert.ok(backup.notes.some((note) => note.includes("Password hash")));
+
+  const usersQuery = calls.find((call) => call.method === "all" && call.sql.includes("FROM users"));
+  assert.ok(usersQuery);
+  assert.doesNotMatch(usersQuery.sql, /password_hash/);
+});
+
+test("backup summary reports logical D1 bytes and recorded evidence sizes", async () => {
+  const admin = { ...picUser, id: "admin-1", role: "Admin" as const };
+  const { env } = testEnv({
+    first: (sql) => {
+      if (sql.includes("FROM users WHERE id = ?")) return admin;
+      if (sql.includes("FROM evidence_files")) return { file_count: 2, tracked_bytes: 4096 };
+      return null;
+    },
+    all: (sql) => {
+      assert.match(sql, /estimated_bytes/);
+      return {
+        results: [
+          { table_name: "users", record_count: 3, estimated_bytes: 240 },
+          { table_name: "findings", record_count: 2, estimated_bytes: 560 },
+        ],
+      };
+    },
+  });
+  const response = await app.request(
+    "/api/admin/backup/summary",
+    { headers: await authHeader(admin.id) },
+    env
+  );
+  assert.equal(response.status, 200);
+  const body = await response.json() as {
+    data: {
+      database: { record_count: number; estimated_bytes: number };
+      evidence: { file_count: number; tracked_bytes: number };
+    };
+  };
+  assert.deepEqual(body.data, {
+    database: { record_count: 5, estimated_bytes: 800 },
+    evidence: { file_count: 2, tracked_bytes: 4096 },
+  });
+});
+
+test("Admin can download an evidence object as a file", async () => {
+  const admin = { ...picUser, id: "admin-1", role: "Admin" as const };
+  const { env } = testEnv({
+    first: (sql) => {
+      if (sql.includes("FROM users WHERE id = ?")) return admin;
+      if (sql.includes("FROM evidence_files WHERE id = ?")) {
+        return {
+          id: "evidence-1",
+          r2_key: "evidence/finding/plan/file.pdf",
+          file_name: "bukti.pdf",
+          content_type: "application/pdf",
+        };
+      }
+      return null;
+    },
+  });
+  env.EVIDENCE_BUCKET = {
+    get: async () => ({ body: new Blob(["proof"]).stream() }),
+  } as unknown as R2Bucket;
+
+  const response = await app.request(
+    "/api/admin/backup/evidence/evidence-1",
+    { headers: await authHeader(admin.id) },
+    env
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "application/pdf");
+  assert.match(response.headers.get("content-disposition") ?? "", /attachment/);
+  assert.equal(await response.text(), "proof");
+});
