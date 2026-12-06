@@ -323,21 +323,17 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
         </select>
       </div>
 
-      {!initialData && (
-        <>
-          <div>
-            <label className={labelClass}>PIC (Penanggung Jawab)</label>
-            <select required value={form.pic_id} onChange={e => setForm({...form, pic_id: e.target.value})} className={`${inputClass} appearance-none`}>
-              <option value="">Pilih PIC...</option>
-              {pics.map(p => <option key={p.id} value={p.id}>{p.nama}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className={labelClass}>Target Tanggal</label>
-            <input type="date" required value={form.target_tanggal} onChange={e => setForm({...form, target_tanggal: e.target.value})} className={inputClass} style={{colorScheme: "dark"}} />
-          </div>
-        </>
-      )}
+      <div>
+        <label className={labelClass}>PIC (Penanggung Jawab)</label>
+        <select required value={form.pic_id} onChange={e => setForm({...form, pic_id: e.target.value})} className={`${inputClass} appearance-none`}>
+          <option value="">Pilih PIC...</option>
+          {pics.map(p => <option key={p.id} value={p.id}>{p.nama}</option>)}
+        </select>
+      </div>
+      <div>
+        <label className={labelClass}>Target Tanggal</label>
+        <input type="date" required value={form.target_tanggal} onChange={e => setForm({...form, target_tanggal: e.target.value})} className={inputClass} style={{colorScheme: "dark"}} />
+      </div>
 
       <div className="md:col-span-2 flex gap-3 mt-4">
         <button type="submit" className="flex-1 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold rounded-xl py-3 shadow-[0_0_15px_rgba(20,184,166,0.3)] transition-all">
