@@ -89,10 +89,10 @@ const planRows = await runQuery(
     c.env.DB,
     `SELECT mc.period AS bulan,
             COUNT(mci.action_plan_id) AS total,
-            SUM(CASE WHEN mci.followup_flag = 'Sudah' THEN 1 ELSE 0 END) AS followed_up,
-            SUM(CASE WHEN mci.followup_flag = 'Belum' THEN 1 ELSE 0 END) AS not_followed_up,
-            SUM(CASE WHEN mci.is_on_progress = 1 THEN 1 ELSE 0 END) AS on_progress,
-            SUM(CASE WHEN mci.status_at_cutoff = 'Terverifikasi' THEN 1 ELSE 0 END) AS verified
+            COALESCE(SUM(CASE WHEN mci.followup_flag = 'Sudah' THEN 1 ELSE 0 END), 0) AS followed_up,
+            COALESCE(SUM(CASE WHEN mci.followup_flag = 'Belum' THEN 1 ELSE 0 END), 0) AS not_followed_up,
+            COALESCE(SUM(CASE WHEN mci.is_on_progress = 1 THEN 1 ELSE 0 END), 0) AS on_progress,
+            COALESCE(SUM(CASE WHEN mci.status_at_cutoff = 'Terverifikasi' THEN 1 ELSE 0 END), 0) AS verified
      FROM monthly_cutoffs mc
      LEFT JOIN monthly_cutoff_items mci ON mci.monthly_cutoff_id = mc.id
      WHERE mc.generation_status = 'Selesai' ${isPIC ? "AND mci.pic_id = ?" : ""}
