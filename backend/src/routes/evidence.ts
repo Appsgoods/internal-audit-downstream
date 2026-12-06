@@ -16,12 +16,13 @@ app.post("/upload", async (c) => {
   const validation = validateUpload(file.type, file.size);
   if (validation) return c.json({ message: validation }, 400);
 
-  const plan = await c.env.DB.prepare(`SELECT ap.id, ap.pic_id FROM action_plans ap
+  const plan = await c.env.DB.prepare(`SELECT ap.id, ap.pic_id, ap.status FROM action_plans ap
     JOIN findings f ON f.id = ap.finding_id
     WHERE ap.id = ? AND ap.finding_id = ? AND ap.archived_at IS NULL AND f.archived_at IS NULL`)
-    .bind(actionPlanId, findingId).first<{id:string;pic_id:string}>();
+    .bind(actionPlanId, findingId).first<{id:string;pic_id:string;status:string}>();
   if (!plan) return c.json({ message: "Action plan atau temuan tidak ditemukan" }, 404);
   if (user.role === "PIC" && plan.pic_id !== user.id) return c.json({ message: "Akses ditolak" }, 403);
+  if (plan.status === "Terverifikasi") return c.json({ message: "Action Plan sudah diverifikasi; bukti tidak dapat diubah" }, 409);
 
   const extByMime: Record<string,string> = {
     "application/pdf":"pdf","image/jpeg":"jpg","image/png":"png","image/webp":"webp",
