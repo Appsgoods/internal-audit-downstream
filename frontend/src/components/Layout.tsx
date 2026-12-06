@@ -38,7 +38,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
       }}
     >
       {/* Overlay Gelap Global */}
-      <div className="absolute inset-0 bg-[#0a111a]/85 z-0 pointer-events-none"></div>
+      <div className="absolute inset-0 bg-[#0a111a]/92 z-0 pointer-events-none"></div>
 
       {/* Sidebar Kaca */}
       <aside className={`fixed lg:relative inset-y-0 left-0 z-50 w-72 glass-panel border-r border-white/10 flex flex-col transition-transform duration-300 ${sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>

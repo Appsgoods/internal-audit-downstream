@@ -8,8 +8,12 @@ type MasterPt = { id: string; nama: string };
 export default function AdminSettings({ user }: { user: User }) {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [pts, setPts] = useState<MasterPt[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [userSearch, setUserSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState<Role | "all">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
 
   const [nama, setNama] = useState("");
   const [email, setEmail] = useState("");
@@ -17,8 +21,14 @@ export default function AdminSettings({ user }: { user: User }) {
   const [role, setRole] = useState<Role>("PIC");
   const [departemen, setDepartemen] = useState("");
   const [saving, setSaving] = useState(false);
+  const [editingUser, setEditingUser] = useState<AdminUser | null>(null);
+  const [editNama, setEditNama] = useState("");
+  const [editRole, setEditRole] = useState<Role>("PIC");
+  const [editDepartemen, setEditDepartemen] = useState("");
+  const [resetPassword, setResetPassword] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
 
-  async function load() {
+  async function load(): Promise<boolean> {
     setLoading(true);
     setError(null);
     try {
@@ -28,8 +38,10 @@ export default function AdminSettings({ user }: { user: User }) {
       ]);
       setUsers(res.data);
       setPts(ptResponse.data);
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal memuat");
+      return false;
     } finally {
       setLoading(false);
     }
@@ -54,7 +66,10 @@ export default function AdminSettings({ user }: { user: User }) {
       setPassword("");
       setDepartemen("");
       setRole("PIC");
-      load();
+      const refreshed = await load();
+      setNotice(refreshed
+        ? "Pengguna berhasil ditambahkan."
+        : "Pengguna berhasil ditambahkan, tetapi daftar gagal diperbarui. Coba muat ulang.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal menambah user");
     } finally {
@@ -62,13 +77,83 @@ export default function AdminSettings({ user }: { user: User }) {
     }
   }
 
+  function startEditing(u: AdminUser) {
+    setEditingUser(u);
+    setEditNama(u.nama);
+    setEditRole(u.role);
+    setEditDepartemen(u.departemen ?? "");
+    setResetPassword("");
+    setError(null);
+    setNotice(null);
+  }
+
+  function cancelEditing() {
+    setEditingUser(null);
+    setResetPassword("");
+  }
+
+  async function saveUserChanges(e: FormEvent) {
+    e.preventDefault();
+    if (!editingUser) return;
+
+    const updates: {
+      nama?: string;
+      role?: Role;
+      departemen?: string | null;
+      password?: string;
+    } = {};
+    const trimmedName = editNama.trim();
+    const trimmedDepartment = editDepartemen.trim();
+    if (trimmedName !== editingUser.nama) updates.nama = trimmedName;
+    if (editRole !== editingUser.role) updates.role = editRole;
+    if (trimmedDepartment !== (editingUser.departemen ?? "")) {
+      updates.departemen = trimmedDepartment || null;
+    }
+    if (resetPassword) {
+      const passwordBytes = new TextEncoder().encode(resetPassword).length;
+      if (passwordBytes < 12 || passwordBytes > 72) {
+        setError("Password baru harus 12–72 byte.");
+        return;
+      }
+      updates.password = resetPassword;
+    }
+    if (Object.keys(updates).length === 0) {
+      setError("Belum ada perubahan untuk disimpan.");
+      return;
+    }
+
+    setSavingEdit(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await api(`/api/admin/users/${editingUser.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(updates),
+      });
+      cancelEditing();
+      const refreshed = await load();
+      setNotice(refreshed
+        ? "Perubahan pengguna berhasil disimpan."
+        : "Perubahan berhasil disimpan, tetapi daftar gagal diperbarui. Coba muat ulang.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal memperbarui pengguna");
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
   async function toggleActive(u: AdminUser) {
+    setError(null);
+    setNotice(null);
     try {
       await api(`/api/admin/users/${u.id}`, {
         method: "PATCH",
         body: JSON.stringify({ is_active: u.is_active === 1 ? false : true }),
       });
-      load();
+      const refreshed = await load();
+      setNotice(refreshed
+        ? `Akun ${u.nama} berhasil ${u.is_active === 1 ? "dinonaktifkan" : "diaktifkan"}.`
+        : "Status akun berhasil diubah, tetapi daftar gagal diperbarui. Coba muat ulang.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal mengubah status");
     }
@@ -77,9 +162,13 @@ export default function AdminSettings({ user }: { user: User }) {
   async function deleteUser(u: AdminUser) {
     if (!confirm(`Hapus akun ${u.nama} (${u.email})? Akses akan dicabut dan histori temuan tetap disimpan.`)) return;
     setError(null);
+    setNotice(null);
     try {
       await api(`/api/admin/users/${u.id}`, { method: "DELETE" });
-      await load();
+      const refreshed = await load();
+      setNotice(refreshed
+        ? `Akun ${u.nama} berhasil dihapus.`
+        : "Akun berhasil dihapus, tetapi daftar gagal diperbarui. Coba muat ulang.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal menghapus akun");
     }
@@ -88,15 +177,28 @@ export default function AdminSettings({ user }: { user: User }) {
   async function deletePt(pt: MasterPt) {
     if (!confirm(`Hapus "${pt.nama}" dari master Nama PT? Nama pada temuan yang sudah ada tidak berubah.`)) return;
     setError(null);
+    setNotice(null);
     try {
       await api(`/api/master/pt/${pt.id}`, { method: "DELETE" });
-      await load();
+      const refreshed = await load();
+      setNotice(refreshed
+        ? `"${pt.nama}" berhasil dihapus dari master Nama PT.`
+        : "Nama PT berhasil dihapus, tetapi daftar gagal diperbarui. Coba muat ulang.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal menghapus Nama PT");
     }
   }
 
   const inputClass = "w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:border-teal-400 focus:outline-none transition-all";
+  const filteredUsers = users.filter((u) => {
+    const query = userSearch.trim().toLocaleLowerCase();
+    const matchesQuery = !query || [u.nama, u.email, u.departemen ?? ""]
+      .some((value) => value.toLocaleLowerCase().includes(query));
+    const matchesRole = roleFilter === "all" || u.role === roleFilter;
+    const matchesStatus = statusFilter === "all" ||
+      (statusFilter === "active" ? u.is_active === 1 : u.is_active !== 1);
+    return matchesQuery && matchesRole && matchesStatus;
+  });
 
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -105,8 +207,13 @@ export default function AdminSettings({ user }: { user: User }) {
       </div>
 
       {error && (
-        <div className="p-4 bg-red-500/10 border border-red-500/30 text-red-200 rounded-xl">
+        <div role="alert" className="p-4 bg-red-500/10 border border-red-500/30 text-red-200 rounded-xl">
           {error}
+        </div>
+      )}
+      {notice && (
+        <div role="status" className="p-4 bg-emerald-500/10 border border-emerald-500/30 text-emerald-100 rounded-xl">
+          {notice}
         </div>
       )}
 
@@ -151,8 +258,45 @@ export default function AdminSettings({ user }: { user: User }) {
 
       {/* Tabel User (Kaca) */}
       <div className="glass-panel rounded-2xl overflow-hidden mt-6">
-        <div className="p-5 border-b border-white/10 bg-white/5">
-          <h3 className="text-white font-bold">Daftar Pengguna</h3>
+        <div className="p-5 border-b border-white/10 bg-white/5 space-y-4">
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+            <h3 className="text-white font-bold">Daftar Pengguna</h3>
+            <span className="text-xs text-slate-300">{filteredUsers.length} dari {users.length} pengguna</span>
+          </div>
+          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_12rem_12rem]">
+            <label className="sr-only" htmlFor="admin-user-search">Cari pengguna</label>
+            <input
+              id="admin-user-search"
+              type="search"
+              value={userSearch}
+              onChange={(e) => setUserSearch(e.target.value)}
+              placeholder="Cari nama, email, atau departemen…"
+              className={inputClass}
+            />
+            <label className="sr-only" htmlFor="admin-user-role">Filter role</label>
+            <select
+              id="admin-user-role"
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value as Role | "all")}
+              className={`${inputClass} appearance-none`}
+            >
+              <option value="all">Semua role</option>
+              <option value="Admin">Admin</option>
+              <option value="Auditor">Auditor</option>
+              <option value="PIC">PIC</option>
+            </select>
+            <label className="sr-only" htmlFor="admin-user-status">Filter status</label>
+            <select
+              id="admin-user-status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as "all" | "active" | "inactive")}
+              className={`${inputClass} appearance-none`}
+            >
+              <option value="all">Semua status</option>
+              <option value="active">Aktif</option>
+              <option value="inactive">Nonaktif</option>
+            </select>
+          </div>
         </div>
         {loading ? (
           <div className="p-10 text-center text-slate-400 font-medium">Memuat data user…</div>
@@ -161,18 +305,21 @@ export default function AdminSettings({ user }: { user: User }) {
             <table className="w-full text-sm text-left">
               <thead className="bg-black/20 border-b border-white/10">
                 <tr>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Nama</th>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Email</th>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Role</th>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Status</th>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold text-right">Aksi</th>
+                  <th scope="col" className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold">Nama / Departemen</th>
+                  <th scope="col" className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold">Email</th>
+                  <th scope="col" className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold">Role</th>
+                  <th scope="col" className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold">Status</th>
+                  <th scope="col" className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
-                {users.map((u) => (
+                {filteredUsers.map((u) => (
                   <tr key={u.id} className="hover:bg-white/5 transition-colors">
-                    <td className="p-4 text-slate-200 font-medium">{u.nama}</td>
-                    <td className="p-4 text-slate-400">{u.email}</td>
+                    <td className="p-4 text-slate-100 font-medium">
+                      <div>{u.nama}</div>
+                      <div className="mt-1 text-xs text-slate-300">{u.departemen || "Belum ada departemen"}</div>
+                    </td>
+                    <td className="p-4 text-slate-300">{u.email}</td>
                     <td className="p-4">
                       <span className="bg-teal-500/20 text-teal-300 border border-teal-500/30 px-2.5 py-1 rounded-full text-[10px] font-bold">
                         {u.role}
@@ -188,7 +335,13 @@ export default function AdminSettings({ user }: { user: User }) {
                       </span>
                     </td>
                     <td className="p-4 text-right">
-                      <div className="flex justify-end gap-4">
+                      <div className="flex flex-wrap justify-end gap-x-4 gap-y-2">
+                        <button
+                          onClick={() => startEditing(u)}
+                          className="font-bold text-xs uppercase tracking-wider text-teal-300 hover:text-teal-100"
+                        >
+                          Edit
+                        </button>
                         <button
                           onClick={() => toggleActive(u)}
                           disabled={u.id === user.id}
@@ -211,11 +364,78 @@ export default function AdminSettings({ user }: { user: User }) {
                     </td>
                   </tr>
                 ))}
+                {filteredUsers.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="p-8 text-center text-slate-300">
+                      {users.length === 0 ? "Belum ada pengguna." : "Tidak ada pengguna yang cocok dengan pencarian atau filter."}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
         )}
       </div>
+
+      {editingUser && (
+        <form onSubmit={saveUserChanges} className="glass-panel rounded-2xl p-6 space-y-5">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h3 className="text-lg font-bold text-white">Edit Pengguna</h3>
+              <p className="mt-1 text-sm text-slate-300">{editingUser.email} · email tidak dapat diubah</p>
+            </div>
+            <button type="button" onClick={cancelEditing} className="self-start text-sm font-semibold text-slate-200 hover:text-white">
+              Batal
+            </button>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <label htmlFor="edit-user-name" className="mb-1 block text-xs font-bold text-slate-200">Nama Lengkap</label>
+              <input id="edit-user-name" required value={editNama} onChange={(e) => setEditNama(e.target.value)} className={inputClass} />
+            </div>
+            <div>
+              <label htmlFor="edit-user-role" className="mb-1 block text-xs font-bold text-slate-200">Role / Hak Akses</label>
+              <select
+                id="edit-user-role"
+                value={editRole}
+                disabled={editingUser.id === user.id}
+                onChange={(e) => setEditRole(e.target.value as Role)}
+                className={`${inputClass} appearance-none disabled:cursor-not-allowed disabled:opacity-60`}
+              >
+                <option value="PIC">PIC (Auditee)</option>
+                <option value="Auditor">Internal Auditor</option>
+                <option value="Admin">Administrator</option>
+              </select>
+              {editingUser.id === user.id && <p className="mt-1 text-xs text-slate-300">Role akun yang sedang digunakan tidak dapat diubah.</p>}
+            </div>
+            <div>
+              <label htmlFor="edit-user-department" className="mb-1 block text-xs font-bold text-slate-200">Departemen</label>
+              <input id="edit-user-department" value={editDepartemen} onChange={(e) => setEditDepartemen(e.target.value)} className={inputClass} />
+            </div>
+            <div>
+              <label htmlFor="edit-user-password" className="mb-1 block text-xs font-bold text-slate-200">Password Baru (Opsional)</label>
+              <input
+                id="edit-user-password"
+                type="password"
+                autoComplete="new-password"
+                minLength={12}
+                value={resetPassword}
+                onChange={(e) => setResetPassword(e.target.value)}
+                placeholder="Kosongkan jika tidak ingin mengganti"
+                className={inputClass}
+              />
+              <p className="mt-1 text-xs text-slate-300">Jika diisi, panjangnya harus 12–72 byte.</p>
+            </div>
+          </div>
+          <button
+            type="submit"
+            disabled={savingEdit}
+            className="rounded-xl bg-teal-600 px-5 py-3 font-bold text-white transition-colors hover:bg-teal-500 disabled:cursor-wait disabled:opacity-60"
+          >
+            {savingEdit ? "Menyimpan…" : "Simpan Perubahan"}
+          </button>
+        </form>
+      )}
 
       <div className="glass-panel rounded-2xl overflow-hidden">
         <div className="p-5 border-b border-white/10 bg-white/5">

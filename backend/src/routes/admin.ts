@@ -60,6 +60,10 @@ app.patch("/users/:id", async (c) => {
   ).bind(id).first<{ id: string; nama: string; email: string; role: string; departemen: string | null; is_active: number }>();
   if (!current) return c.json({ message: "User tidak ditemukan" }, 404);
 
+  if (self.id === id && body.role !== undefined && body.role !== current.role) {
+    return c.json({ message: "Anda tidak bisa mengubah role akun sendiri" }, 400);
+  }
+
   // Cegah admin menonaktifkan akun sendiri
   if (self.id === id && body.is_active === false) {
     return c.json({ message: "Anda tidak bisa menonaktifkan akun sendiri" }, 400);
@@ -112,7 +116,7 @@ app.patch("/users/:id", async (c) => {
   if (current.role === "Admin" &&
       ((body.role !== undefined && body.role !== "Admin") || body.is_active === false)) {
     const admins = await c.env.DB.prepare(
-      "SELECT COUNT(*) AS n FROM users WHERE role = 'Admin' AND is_active = 1"
+      "SELECT COUNT(*) AS n FROM users WHERE role = 'Admin' AND is_active = 1 AND is_deleted = 0"
     ).first<{ n: number }>();
     if ((admins?.n ?? 0) <= 1) {
       return c.json({ message: "Tidak dapat menonaktifkan atau menurunkan role Admin aktif terakhir" }, 409);

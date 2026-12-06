@@ -199,12 +199,7 @@ export default function Dashboard({ user }: { user: User }) {
         </Panel>
       </div>
 
-      {/* BOTTOM ROW (Action Plan + Recent) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-         {/* ... (Kode Panel Status Action Plan & Temuan Terbaru biarkan sama) ... */}
-      </div>
-
-  {/* FINDINGS BY CREATION MONTH */}
+      {/* FINDINGS BY CREATION MONTH */}
       <Panel title="Temuan berdasarkan bulan dibuat">
         <p className="text-xs text-slate-500 mb-4">Status yang ditampilkan adalah status saat ini, bukan snapshot cut-off bulanan.</p>
         {monthlyFindings.length === 0 ? (

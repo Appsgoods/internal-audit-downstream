@@ -241,6 +241,24 @@ test("admin cannot delete their own account", async () => {
   assert.equal(calls.some((call) => call.method === "batch"), false);
 });
 
+test("admin cannot change their own role", async () => {
+  const adminUser = { ...picUser, id: "admin-1", role: "Admin" as const, departemen: null, is_active: 1 };
+  const { env, calls } = testEnv({
+    first: (sql) => sql.includes("FROM users WHERE id = ?") ? adminUser : null,
+  });
+  const response = await app.request(
+    `/api/admin/users/${adminUser.id}`,
+    {
+      method: "PATCH",
+      headers: { ...(await authHeader(adminUser.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({ role: "PIC" }),
+    },
+    env
+  );
+  assert.equal(response.status, 400);
+  assert.equal(calls.some((call) => call.method === "batch"), false);
+});
+
 test("admin cannot delete the last active admin", async () => {
   const adminUser = { ...picUser, id: "admin-1", role: "Admin" as const, is_active: 1 };
   const { env, calls } = testEnv({
