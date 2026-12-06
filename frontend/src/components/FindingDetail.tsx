@@ -10,6 +10,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   const [error, setError] = useState<string | null>(null);
   
   const [newComment, setNewComment] = useState("");
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   
   const [uploading, setUploading] = useState<string | null>(null);
@@ -22,6 +23,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
         api<{ data: Finding }>(`/api/findings/${findingId}`),
         api<{ data: Comment[] }>(`/api/comments/${findingId}`),
       ]);
+      setError(null);
       setFinding(fRes.data);
       setComments(cRes.data || []);
     } catch (e) {
@@ -38,12 +40,14 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     if (!newComment.trim()) return;
     setSubmitting(true);
     try {
-      await api(`/api/comments/${findingId}`, {
-        method: "POST",
-        body: JSON.stringify({ content: newComment }),
-      });
+      if (editingCommentId) {
+        await api("/api/comments/" + findingId + "/" + editingCommentId, { method: "PATCH", body: JSON.stringify({ content: newComment }) });
+      } else {
+        await api("/api/comments/" + findingId, { method: "POST", body: JSON.stringify({ content: newComment }) });
+      }
       setNewComment("");
-      loadData(); 
+      setEditingCommentId(null);
+      await loadData(); 
     } catch (e) {
       alert(e instanceof Error ? e.message : "Gagal kirim komentar");
     } finally { setSubmitting(false); }
@@ -208,7 +212,12 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                             <span className="text-[9px] bg-white/10 px-1.5 py-0.5 rounded text-slate-400 uppercase">{c.role}</span>
                             <span className="text-[10px] text-slate-500 ml-auto">{new Date(c.created_at).toLocaleString("id-ID")}</span>
                           </div>
-                          <p className="text-sm text-slate-300">{c.content}</p>
+                          <p className="text-sm text-slate-300 whitespace-pre-wrap break-words">{c.content}</p>
+                          {c.edited_at && <span className="text-[10px] text-slate-500"> • diedit</span>}
+                          <div className="mt-2 flex gap-3">
+                            {(c.user_id === user.id || user.role === "Admin") && <button type="button" onClick={() => { setEditingCommentId(c.id); setNewComment(c.content); }} className="text-[11px] font-bold text-amber-300">Edit</button>}
+                            {(c.user_id === user.id || user.role === "Admin" || user.role === "Auditor") && <button type="button" onClick={async () => { if (!window.confirm("Hapus komentar ini dari diskusi? Riwayat audit tetap disimpan.")) return; try { await api("/api/comments/" + findingId + "/" + c.id, { method: "DELETE" }); await loadData(); } catch (err) { alert(err instanceof Error ? err.message : "Gagal menghapus komentar"); } }} className="text-[11px] font-bold text-red-300">Hapus</button>}
+                          </div>
                         </div>
                       </div>
                     ))
@@ -224,14 +233,15 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
           <form onSubmit={submitComment} className="flex gap-2">
             <input
               type="text"
-              placeholder="Tulis instruksi atau balasan..."
+              placeholder={editingCommentId ? "Edit komentar..." : "Tulis instruksi atau balasan..."}
               value={newComment}
               onChange={(e) => setNewComment(e.target.value)}
               className="flex-1 bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-teal-400"
             />
             <button type="submit" disabled={submitting || !newComment.trim()} className="bg-teal-600 hover:bg-teal-500 text-white font-bold px-6 py-3 rounded-xl disabled:opacity-50">
-              Kirim
+              {editingCommentId ? "Simpan Edit" : "Kirim"}
             </button>
+            {editingCommentId && <button type="button" onClick={() => { setEditingCommentId(null); setNewComment(""); }} className="px-3 py-2 rounded-xl bg-white/10 text-slate-300 text-xs">Batal</button>}
           </form>
         </div>
       </div>
