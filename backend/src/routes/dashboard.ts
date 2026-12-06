@@ -59,7 +59,11 @@ const planRows = await runQuery(
   for (const r of planRows.results ?? []) action_plans[r.status] = r.n;
 
   // 4. Overdue
-  const today = new Date().toISOString().slice(0, 10);
+  const dateParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date());
+  const part = (type: string) => dateParts.find((item) => item.type === type)?.value || "";
+  const today = `${part("year")}-${part("month")}-${part("day")}`;
   const overdueRow = await runQuery(
     c.env.DB,
     `SELECT COUNT(*) AS n 
