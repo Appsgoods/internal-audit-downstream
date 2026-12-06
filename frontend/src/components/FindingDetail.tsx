@@ -90,10 +90,13 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
         headers: { Authorization: `Bearer ${token}` },
         body: formData,
       });
-      if (!res.ok) throw new Error("Gagal upload");
+      if (!res.ok) {
+        const payload = await res.json().catch(() => ({}));
+        throw new Error(payload.message || "Gagal upload bukti");
+      }
       alert("Bukti berhasil diunggah!");
       loadData();
-    } catch (err) { alert("Gagal upload file"); } 
+    } catch (err) { alert(err instanceof Error ? err.message : "Gagal upload file"); } 
     finally {
       setUploading(null); setActivePlanId(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -200,13 +203,13 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                           {ap.verification_note && <div className="text-xs text-amber-300 mt-1">Catatan auditor: {ap.verification_note}</div>}
                         </div>
                         <div className="flex items-center gap-2 flex-wrap">
-                          {(user.role === "PIC" && ap.pic_id === user.id && ap.status !== "Terverifikasi") && (
+                          {user.role === "PIC" && ap.pic_id === user.id && ["Belum Jalan", "Jalan", "Perlu Perbaikan"].includes(ap.status) && (
                             <>
-                              <button type="button" onClick={() => updateActionPlan(ap.id, "Jalan")} className="bg-slate-600 hover:bg-slate-500 text-white text-xs font-bold px-3 py-2 rounded-lg">Mulai / Proses</button>
+                              {ap.status !== "Jalan" && <button type="button" onClick={() => updateActionPlan(ap.id, "Jalan")} className="bg-slate-600 hover:bg-slate-500 text-white text-xs font-bold px-3 py-2 rounded-lg">Mulai / Proses</button>}
                               <button type="button" onClick={() => updateActionPlan(ap.id, "Selesai")} className="bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold px-3 py-2 rounded-lg">Kirim Verifikasi</button>
                             </>
                           )}
-                          {(user.role === "Auditor" || user.role === "Admin") && ["Selesai", "Perlu Perbaikan"].includes(ap.status) && (
+                          {(user.role === "Auditor" || user.role === "Admin") && ap.status === "Selesai" && (
                             <>
                               <button type="button" onClick={() => updateActionPlan(ap.id, "Terverifikasi")} className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-2 rounded-lg">Verifikasi</button>
                               <button type="button" onClick={() => { const note = window.prompt("Tuliskan catatan perbaikan untuk PIC:"); if (note?.trim()) updateActionPlan(ap.id, "Perlu Perbaikan", note); }} className="bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold px-3 py-2 rounded-lg">Kembalikan</button>
