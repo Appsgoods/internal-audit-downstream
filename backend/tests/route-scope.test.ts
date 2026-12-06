@@ -147,6 +147,42 @@ test("PIC can transition an owned Action Plan to its next allowed status", async
   assert.match(calls.find((call) => call.method === "batch")?.sql ?? "", /WITH plan_counts AS/);
 });
 
+test("Action Plan submission rechecks that evidence still exists in the update", async () => {
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("session_version FROM users WHERE id = ?")) return picUser;
+      if (sql.includes("FROM action_plans ap JOIN findings f")) {
+        return {
+          id: "plan-1",
+          finding_id: "finding-1",
+          tindakan: "Existing action",
+          pic_id: picUser.id,
+          target_tanggal: "2026-12-01",
+          status: "Jalan",
+          updated_at: "2026-11-30T00:00:00.000Z",
+        };
+      }
+      if (sql.includes("SELECT COUNT(*) AS n FROM evidence_files")) return { n: 1 };
+      return null;
+    },
+    batch: () => [{ meta: { changes: 1 } }, { meta: { changes: 1 } }],
+  });
+  const response = await app.request(
+    "/api/action-plans/plan-1",
+    {
+      method: "PATCH",
+      headers: { ...(await authHeader()), "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "Selesai" }),
+    },
+    env
+  );
+  assert.equal(response.status, 200);
+  assert.match(
+    calls.find((call) => call.method === "batch")?.sql ?? "",
+    /EXISTS \(SELECT 1 FROM evidence_files WHERE action_plan_id = action_plans\.id\)/
+  );
+});
+
 test("Action Plan edits racing with finding archival do not report success", async () => {
   const auditor = { ...picUser, id: "auditor-1", role: "Auditor" as const };
   const { env, calls } = testEnv({
@@ -302,6 +338,51 @@ test("PIC monthly report query is constrained to that PIC's items", async () => 
   assert.equal(body.data.total_action_plans, 1);
   assert.deepEqual(body.data.items.map((item) => item.pic_id), [picUser.id]);
   assert.equal(calls.filter((call) => call.method === "all").length, 1);
+});
+
+test("manual cut-off report reconstructs historical status and keeps PIC queries scoped", async () => {
+  const date = new Date().toISOString().slice(0, 10);
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("FROM users WHERE id = ?")) return picUser;
+      if (sql.includes("SELECT COUNT(*) AS n FROM finding_states")) return { n: 0 };
+      return null;
+    },
+  });
+
+  const response = await app.request(
+    `/api/dashboard/cutoff?date=${date}`,
+    { headers: await authHeader() },
+    env
+  );
+  assert.equal(response.status, 200);
+  const body = await response.json() as { date: string; counts: Record<string, number>; data: unknown[] };
+  assert.equal(body.date, date);
+  assert.equal(body.counts["Riwayat Tidak Lengkap"], 0);
+  assert.deepEqual(body.data, []);
+
+  const reportQueries = calls.filter((call) => call.sql.includes("WITH eligible_findings"));
+  assert.equal(reportQueries.length, 3);
+  for (const query of reportQueries) {
+    assert.match(query.sql, /scope_ap\.pic_id = \?/);
+    assert.match(query.sql, /AND ap\.pic_id = \?/);
+    assert.match(query.sql, /action_plan_activities apa/);
+    assert.ok(query.values.includes(picUser.id));
+  }
+});
+
+test("manual cut-off report rejects a future date before querying report data", async () => {
+  const { env, calls } = testEnv({
+    first: (sql) => sql.includes("FROM users WHERE id = ?") ? picUser : null,
+  });
+  const future = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  const response = await app.request(
+    `/api/dashboard/cutoff?date=${future}`,
+    { headers: await authHeader() },
+    env
+  );
+  assert.equal(response.status, 400);
+  assert.equal(calls.length, 1);
 });
 
 test("login expires old failure windows and prunes old IP rate-limit windows", async () => {
@@ -704,6 +785,136 @@ test("notification inbox is scoped to the signed-in user", async () => {
   assert.equal(body.data[0]?.finding_title, "Judul Temuan");
   assert.equal(body.unread_count, 1);
   assert.equal(calls.filter((call) => call.method === "all").length, 1);
+});
+
+test("PICs cannot access the archived findings list", async () => {
+  const { env, calls } = testEnv({
+    first: (sql) => sql.includes("session_version FROM users WHERE id = ?") ? picUser : null,
+  });
+  const response = await app.request("/api/findings/archived", { headers: await authHeader() }, env);
+  assert.equal(response.status, 403);
+  assert.equal(calls.some((call) => call.method === "all"), false);
+});
+
+test("Auditors can restore an archived finding and only its cascaded archived plans", async () => {
+  const auditor = { ...picUser, id: "auditor-1", role: "Auditor" as const };
+  const archivedAt = "2026-12-01T10:00:00.000Z";
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("session_version FROM users WHERE id = ?")) return auditor;
+      if (sql.includes("SELECT id, judul, archived_at FROM findings")) {
+        return { id: "finding-1", judul: "Temuan Audit", archived_at: archivedAt };
+      }
+      return null;
+    },
+    batch: () => [{ meta: { changes: 1 } }, { meta: { changes: 1 } }, { meta: { changes: 2 } }],
+  });
+  const response = await app.request(
+    "/api/findings/finding-1/restore",
+    { method: "POST", headers: await authHeader(auditor.id) },
+    env
+  );
+  assert.equal(response.status, 200);
+  const batchSql = calls.find((call) => call.method === "batch")?.sql || "";
+  assert.match(batchSql, /UPDATE findings SET archived_at = NULL/);
+  assert.match(batchSql, /UPDATE action_plans SET archived_at = NULL/);
+  assert.match(batchSql, /action_plans SET archived_at = NULL, updated_at = \?.*archived_at = \?/s);
+  assert.match(batchSql, /WHERE changes\(\) = 1/);
+});
+
+test("only Admin can delete evidence, and successful deletion is auditable", async () => {
+  const admin = { ...picUser, id: "admin-1", role: "Admin" as const };
+  let deletedKey = "";
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("session_version FROM users WHERE id = ?")) return admin;
+      if (sql.includes("FROM evidence_files ef") && sql.includes("JOIN action_plans ap")) {
+        return {
+          id: "evidence-1",
+          action_plan_id: "plan-1",
+          finding_id: "finding-1",
+          r2_key: "evidence/finding-1/plan-1/proof.pdf",
+          file_name: "proof.pdf",
+          content_type: "application/pdf",
+          size_bytes: 4,
+          uploaded_by: picUser.id,
+          created_at: "2026-12-01T10:00:00.000Z",
+          status: "Jalan",
+          updated_at: "2026-12-01T11:00:00.000Z",
+          judul: "Temuan Audit",
+        };
+      }
+      return null;
+    },
+    batch: () => [{ meta: { changes: 1 } }, { meta: { changes: 1 } }, { meta: { changes: 1 } }],
+  });
+  env.EVIDENCE_BUCKET = {
+    get: async () => ({ arrayBuffer: async () => new Blob(["proof"]).arrayBuffer() }),
+    delete: async (key: string) => { deletedKey = key; },
+  } as unknown as R2Bucket;
+  const response = await app.request(
+    "/api/evidence/evidence-1",
+    {
+      method: "DELETE",
+      headers: { ...(await authHeader(admin.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: "File salah unggah untuk temuan ini" }),
+    },
+    env
+  );
+  assert.equal(response.status, 200);
+  assert.equal(deletedKey, "evidence/finding-1/plan-1/proof.pdf");
+  const batchSql = calls.find((call) => call.method === "batch")?.sql || "";
+  assert.match(batchSql, /DELETE FROM evidence_files/);
+  assert.match(batchSql, /EVIDENCE_DELETE/);
+  assert.match(batchSql, /DELETE_EVIDENCE/);
+  assert.match(batchSql, /ap\.status IN \('Belum Jalan', 'Jalan', 'Perlu Perbaikan'\)/);
+});
+
+test("evidence deletion is blocked after a follow-up is submitted for verification", async () => {
+  const admin = { ...picUser, id: "admin-1", role: "Admin" as const };
+  let r2Deletes = 0;
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("session_version FROM users WHERE id = ?")) return admin;
+      if (sql.includes("FROM evidence_files ef") && sql.includes("JOIN action_plans ap")) {
+        return { id: "evidence-1", status: "Selesai" };
+      }
+      return null;
+    },
+  });
+  env.EVIDENCE_BUCKET = {
+    delete: async () => { r2Deletes += 1; },
+  } as unknown as R2Bucket;
+  const response = await app.request(
+    "/api/evidence/evidence-1",
+    {
+      method: "DELETE",
+      headers: { ...(await authHeader(admin.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: "Bukti tidak sesuai dengan temuan" }),
+    },
+    env
+  );
+  assert.equal(response.status, 409);
+  assert.equal(r2Deletes, 0);
+  assert.equal(calls.some((call) => call.method === "batch"), false);
+});
+
+test("Auditors cannot delete evidence", async () => {
+  const auditor = { ...picUser, id: "auditor-1", role: "Auditor" as const };
+  const { env, calls } = testEnv({
+    first: (sql) => sql.includes("session_version FROM users WHERE id = ?") ? auditor : null,
+  });
+  const response = await app.request(
+    "/api/evidence/evidence-1",
+    {
+      method: "DELETE",
+      headers: { ...(await authHeader(auditor.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: "Evidence salah unggah" }),
+    },
+    env
+  );
+  assert.equal(response.status, 403);
+  assert.equal(calls.some((call) => call.method === "batch"), false);
 });
 
 test("users cannot mark another user's notification as read", async () => {

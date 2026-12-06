@@ -46,6 +46,9 @@ export default function FindingsList({ user }: { user: User }) {
   const [totalPages, setTotalPages] = useState(1);
   const [totalFindings, setTotalFindings] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
   
   // State untuk Pencarian & Filter
   const [q, setQ] = useState("");
@@ -77,9 +80,10 @@ export default function FindingsList({ user }: { user: User }) {
       const params = new URLSearchParams();
       params.set("page", String(pageNumber));
       if (q) params.set("q", q);
-      if (status) params.set("status", status);
-      
-      const res = await api<ListResponse>(`/api/findings?${params.toString()}`);
+      if (status && !showArchived) params.set("status", status);
+
+      const endpoint = showArchived ? "/api/findings/archived" : "/api/findings";
+      const res = await api<ListResponse>(`${endpoint}?${params.toString()}`);
       setItems(res.data);
       setTotalFindings(res.total);
       setTotalPages(res.total_pages || 1);
@@ -90,7 +94,7 @@ export default function FindingsList({ user }: { user: User }) {
     }
   }
 
-  useEffect(() => { void load(); }, [page, status]);
+  useEffect(() => { void load(); }, [page, status, showArchived]);
 
   function handleSearch(e: FormEvent) {
     e.preventDefault();
@@ -111,6 +115,22 @@ export default function FindingsList({ user }: { user: User }) {
     }
   }
 
+  async function handleRestore(finding: Finding) {
+    if (!confirm(`Pulihkan temuan "${finding.judul}" beserta tindak lanjut yang ikut terarsip?`)) return;
+    setRestoringId(finding.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await api<{ message: string }>(`/api/findings/${finding.id}/restore`, { method: "POST" });
+      setNotice(response.message);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal memulihkan temuan");
+    } finally {
+      setRestoringId(null);
+    }
+  }
+
   return (
     <div className="space-y-6 animate-fadeIn">
       {/* Header */}
@@ -119,26 +139,48 @@ export default function FindingsList({ user }: { user: User }) {
         <div className="relative flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
           <div>
             <div className="mb-2 text-[10px] font-bold uppercase tracking-[.22em] text-teal-200">Audit control center</div>
-            <h2 className="text-2xl font-black tracking-tight text-white lg:text-3xl">Daftar Temuan</h2>
-            <p className="mt-2 max-w-2xl text-sm text-slate-300">Pantau penanggung jawab, perkembangan, dan hasil pemeriksaan tindak lanjut dalam satu tempat.</p>
+            <h2 className="text-2xl font-black tracking-tight text-white lg:text-3xl">{showArchived ? "Arsip Temuan" : "Daftar Temuan"}</h2>
+            <p className="mt-2 max-w-2xl text-sm text-slate-300">
+              {showArchived
+                ? "Temuan terarsip dapat dipulihkan beserta tindak lanjut yang ikut diarsipkan."
+                : "Pantau penanggung jawab, perkembangan, dan hasil pemeriksaan tindak lanjut dalam satu tempat."}
+            </p>
             <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-white/10 bg-black/20 px-3 py-1.5 text-xs text-slate-200">
               <span className="h-2 w-2 rounded-full bg-teal-300" />
-              {totalFindings} temuan ditemukan
+              {totalFindings} {showArchived ? "temuan terarsip" : "temuan ditemukan"}
             </div>
           </div>
-          {canCreate && (
-            <button
-              onClick={() => { setShowForm(!showForm); setEditData(null); }}
-              className="shrink-0 rounded-xl bg-teal-500 px-5 py-3 font-bold text-white shadow-[0_0_24px_rgba(20,184,166,0.2)] transition hover:-translate-y-0.5 hover:bg-teal-400"
-            >
-              {showForm ? "Tutup Form" : "+ Tambah Temuan"}
-            </button>
-          )}
+          <div className="flex flex-wrap gap-3">
+            {canCreate && (
+              <>
+                {!showArchived && (
+                  <button
+                    onClick={() => { setShowForm(!showForm); setEditData(null); }}
+                    className="shrink-0 rounded-xl bg-teal-500 px-5 py-3 font-bold text-white transition hover:bg-teal-400"
+                  >
+                    {showForm ? "Tutup Form" : "+ Tambah Temuan"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowArchived((current) => !current);
+                    setPage(1);
+                    setStatus("");
+                    setNotice(null);
+                  }}
+                  className="shrink-0 rounded-xl border border-white/15 bg-white/[0.05] px-5 py-3 text-sm font-semibold text-slate-200 transition hover:border-teal-200/30 hover:bg-teal-200/[0.06] hover:text-white"
+                >
+                  {showArchived ? "Kembali ke temuan aktif" : "Lihat arsip"}
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </section>
 
       {/* Form Tambah/Edit */}
-      {(showForm || editData) && canCreate && (
+      {(showForm || editData) && canCreate && !showArchived && (
         <FindingForm 
           initialData={editData} 
           canManagePt={user.role === "Admin"}
@@ -154,15 +196,16 @@ export default function FindingsList({ user }: { user: User }) {
           <button onClick={() => void load()} className="font-bold text-red-300 hover:text-white">Coba lagi</button>
         </div>
       )}
+      {notice && <div role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100">{notice}</div>}
       <form onSubmit={handleSearch} className="glass-panel flex flex-col gap-3 rounded-2xl p-4 md:flex-row">
         <input
           type="text"
-          placeholder="Cari nomor laporan, temuan, Nama PT, nama atau email PIC..."
+          placeholder={showArchived ? "Cari judul temuan atau Nama PT..." : "Cari temuan, Nama PT, nama atau email PIC..."}
           value={q}
           onChange={(e) => setQ(e.target.value)}
           className="flex-1 bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-teal-400"
         />
-        <select
+        {!showArchived && <select
           value={status}
           onChange={(e) => { setStatus(e.target.value); setPage(1); }}
           className="bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-white focus:outline-none appearance-none"
@@ -175,7 +218,7 @@ export default function FindingsList({ user }: { user: User }) {
           <option value="Menunggu Verifikasi">Menunggu pemeriksaan</option>
           <option value="Perlu Perbaikan">Perlu perbaikan</option>
           <option value="Closed">Selesai diperiksa</option>
-        </select>
+        </select>}
         <button type="submit" className="bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl px-8 py-2.5 transition-colors">
           Cari
         </button>
@@ -188,8 +231,8 @@ export default function FindingsList({ user }: { user: User }) {
             <thead className="border-b border-white/10 bg-white/[0.06]">
               <tr>
                 <th className="p-4 text-[10px] font-bold uppercase tracking-wider text-slate-400">Temuan audit</th>
-                <th className="p-4 text-[10px] font-bold uppercase tracking-wider text-slate-400">PIC & email</th>
-                <th className="p-4 text-[10px] font-bold uppercase tracking-wider text-slate-400">Perkembangan</th>
+                <th className="p-4 text-[10px] font-bold uppercase tracking-wider text-slate-400">{showArchived ? "Waktu arsip" : "PIC & email"}</th>
+                <th className="p-4 text-[10px] font-bold uppercase tracking-wider text-slate-400">{showArchived ? "Status terakhir" : "Perkembangan"}</th>
                 <th className="p-4 text-right text-[10px] font-bold uppercase tracking-wider text-slate-400">Aksi</th>
               </tr>
             </thead>
@@ -203,7 +246,19 @@ export default function FindingsList({ user }: { user: User }) {
                 </td></tr>
               ) : (
                 items.map((f) => (
-                  <tr key={f.id} className="group border-b border-white/[0.04] transition-colors hover:bg-white/[0.045]">
+                  <tr
+                    key={f.id}
+                    tabIndex={showArchived ? undefined : 0}
+                    aria-label={showArchived ? undefined : `Buka detail temuan: ${f.judul}`}
+                    onClick={() => { if (!showArchived) setSelectedId(f.id); }}
+                    onKeyDown={(event) => {
+                      if (event.target === event.currentTarget && !showArchived && (event.key === "Enter" || event.key === " ")) {
+                        event.preventDefault();
+                        setSelectedId(f.id);
+                      }
+                    }}
+                    className={`group border-b border-white/[0.04] transition-colors hover:bg-white/[0.045] ${showArchived ? "" : "cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-300"}`}
+                  >
                     <td className="max-w-[360px] p-4 align-top">
                       <div className="font-semibold leading-5 text-white">{f.judul}</div>
                       <div className="mt-1 text-xs text-slate-400">
@@ -216,9 +271,11 @@ export default function FindingsList({ user }: { user: User }) {
                       }`}>Prioritas {f.prioritas}</span>
                     </td>
                     <td className="max-w-[260px] p-4 align-top">
-                      {(f.pic_summary || "Belum ditugaskan").split("\n").map((pic) => (
-                        <div key={pic} className="mb-1 break-all text-xs leading-5 text-slate-300 last:mb-0">{pic}</div>
-                      ))}
+                      {showArchived
+                        ? <span className="text-xs text-slate-400">{f.archived_at ? new Date(f.archived_at).toLocaleString("id-ID") : "—"}</span>
+                        : (f.pic_summary || "Belum ditugaskan").split("\n").map((pic) => (
+                          <div key={pic} className="mb-1 break-all text-xs leading-5 text-slate-300 last:mb-0">{pic}</div>
+                        ))}
                     </td>
                     <td className="p-4 align-top">
                       {(() => {
@@ -242,12 +299,25 @@ export default function FindingsList({ user }: { user: User }) {
                     </td>
                     <td className="p-4 text-right align-top">
                       <div className="flex justify-end gap-3">
-                        <button onClick={() => setSelectedId(f.id)} className="rounded-lg border border-teal-400/20 bg-teal-400/10 px-2.5 py-1.5 text-xs font-bold text-teal-200 transition hover:bg-teal-400/20">Detail</button>
-                        {canCreate && (
-                          <button onClick={() => { setEditData(f); setShowForm(false); window.scrollTo(0,0); }} className="rounded-lg border border-white/10 px-2.5 py-1.5 text-xs font-bold text-amber-200 transition hover:bg-white/10">Edit</button>
-                        )}
-                        {user.role === "Admin" && (
-                          <button onClick={() => handleDelete(f.id)} className="rounded-lg border border-red-400/20 px-2.5 py-1.5 text-xs font-bold text-red-200 transition hover:bg-red-400/10">Arsip</button>
+                        {showArchived ? (
+                          <button
+                            type="button"
+                            onClick={(event) => { event.stopPropagation(); void handleRestore(f); }}
+                            disabled={restoringId !== null}
+                            className="rounded-lg border border-emerald-400/25 bg-emerald-400/10 px-3 py-1.5 text-xs font-bold text-emerald-200 transition hover:bg-emerald-400/20 disabled:opacity-50"
+                          >
+                            {restoringId === f.id ? "Memulihkan…" : "Pulihkan"}
+                          </button>
+                        ) : (
+                          <>
+                            <button onClick={(event) => { event.stopPropagation(); setSelectedId(f.id); }} className="rounded-lg border border-teal-400/20 bg-teal-400/10 px-2.5 py-1.5 text-xs font-bold text-teal-200 transition hover:bg-teal-400/20">Detail</button>
+                            {canCreate && (
+                              <button onClick={(event) => { event.stopPropagation(); setEditData(f); setShowForm(false); window.scrollTo(0,0); }} className="rounded-lg border border-white/10 px-2.5 py-1.5 text-xs font-bold text-amber-200 transition hover:bg-white/10">Edit</button>
+                            )}
+                            {user.role === "Admin" && (
+                              <button onClick={(event) => { event.stopPropagation(); void handleDelete(f.id); }} className="rounded-lg border border-red-400/20 px-2.5 py-1.5 text-xs font-bold text-red-200 transition hover:bg-red-400/10">Arsip</button>
+                            )}
+                          </>
                         )}
                       </div>
                     </td>
@@ -299,7 +369,7 @@ function FindingForm({ initialData, canManagePt, onSaved, onCancel }: { initialD
     deskripsi: initialData?.deskripsi || "",
     action_plan: initialData?.action_plan || "",
     tipe_risiko: initialData?.tipe_risiko || "Risiko Operasional",
-    nilai_temuan: initialData?.nilai_temuan || 0,
+    nilai_temuan: initialData?.nilai_temuan ? String(initialData.nilai_temuan) : "",
     prioritas: initialData?.prioritas || "Sedang",
     pic_id: initialData?.action_plans?.[0]?.pic_id || "",
     target_tanggal: initialData?.action_plans?.[0]?.target_tanggal || "",
@@ -341,14 +411,19 @@ function FindingForm({ initialData, canManagePt, onSaved, onCancel }: { initialD
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (savingRef.current) return;
+    const nilaiTemuan = Number(form.nilai_temuan || 0);
+    if (!Number.isFinite(nilaiTemuan) || nilaiTemuan < 0) {
+      setFormError("Nilai temuan harus berupa angka nol atau lebih");
+      return;
+    }
     savingRef.current = true;
     setSaving(true);
     setFormError(null);
     try {
       if (initialData) {
-        await api(`/api/findings/${initialData.id}`, { method: "PATCH", body: JSON.stringify(form) });
+        await api(`/api/findings/${initialData.id}`, { method: "PATCH", body: JSON.stringify({ ...form, nilai_temuan: nilaiTemuan }) });
       } else {
-        await api("/api/findings", { method: "POST", body: JSON.stringify(form) });
+        await api("/api/findings", { method: "POST", body: JSON.stringify({ ...form, nilai_temuan: nilaiTemuan }) });
       }
       onSaved();
     } catch (e) {
@@ -421,7 +496,7 @@ function FindingForm({ initialData, canManagePt, onSaved, onCancel }: { initialD
       
       <div>
         <label className={labelClass}>Nilai Temuan (Rp) - Opsional</label>
-        <input type="number" value={form.nilai_temuan} onChange={e => setForm({...form, nilai_temuan: Number(e.target.value)})} className={inputClass} placeholder="0" />
+        <input type="text" inputMode="decimal" value={form.nilai_temuan} onChange={e => setForm({...form, nilai_temuan: e.target.value})} className={inputClass} placeholder="Masukkan nilai (contoh: 1250000)" />
       </div>
 
       <div>

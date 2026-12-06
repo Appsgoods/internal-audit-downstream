@@ -110,8 +110,8 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-teal-400/20 bg-teal-400/10 text-sm font-black text-teal-300">IA</div>
           ) : (
             <img
-              src="/assets/logo.png"
-              alt="IA-DS Downstream"
+              src="/assets/cbu-logo.png"
+              alt="Citra Borneo Utama"
               className="h-10 w-10 shrink-0 object-contain"
               onError={() => setLogoFailed(true)}
             />

@@ -273,6 +273,32 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     }
   }
 
+  async function deleteEvidence(evidence: { id: string; file_name: string; action_plan_id: string }) {
+    const plan = finding?.action_plans?.find((item) => item.id === evidence.action_plan_id);
+    if (user.role !== "Admin" || !plan || !["Belum Jalan", "Jalan", "Perlu Perbaikan"].includes(plan.status)) return;
+    const reason = window.prompt(`Alasan penghapusan evidence "${evidence.file_name}" (minimal 10 karakter):`);
+    if (reason === null) return;
+    if (reason.trim().length < 10) {
+      setOperationNotice({ type: "error", message: "Alasan penghapusan minimal 10 karakter." });
+      return;
+    }
+    if (!window.confirm(
+      `Hapus permanen evidence "${evidence.file_name}" dari temuan "${finding?.judul}"? Tindakan ini tercatat pada audit trail.`
+    )) return;
+
+    setOperationNotice(null);
+    try {
+      const response = await api<{ message: string }>(`/api/evidence/${encodeURIComponent(evidence.id)}`, {
+        method: "DELETE",
+        body: JSON.stringify({ reason: reason.trim() }),
+      });
+      setOperationNotice({ type: "success", message: response.message });
+      await loadData();
+    } catch (e) {
+      setOperationNotice({ type: "error", message: e instanceof Error ? e.message : "Gagal menghapus evidence" });
+    }
+  }
+
   // Menggunakan createPortal agar panel melayang di atas segalanya (tidak terpotong sidebar)
   return createPortal(
     <>
@@ -333,20 +359,42 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                 <div className="mt-4">
                   <h4 className="text-xs font-bold text-slate-400 mb-2">File Bukti Terlampir:</h4>
                   <div className="space-y-2">
-                    {finding.evidence_files.map((ev) => (
-                      <div key={ev.id} className="flex items-center justify-between bg-black/20 p-3 rounded-lg border border-white/5">
-                        <div className="flex items-center gap-2">
-                          <span className="text-teal-400">📎</span>
-                          <span className="text-sm text-slate-200">{ev.file_name}</span>
+                    {finding.evidence_files.map((ev) => {
+                      const plan = finding.action_plans?.find((item) => item.id === ev.action_plan_id);
+                      const canDeleteEvidence = user.role === "Admin" && plan &&
+                        ["Belum Jalan", "Jalan", "Perlu Perbaikan"].includes(plan.status);
+                      return (
+                        <div key={ev.id} className="flex flex-col justify-between gap-3 rounded-lg border border-white/5 bg-black/20 p-3 sm:flex-row sm:items-center">
+                          <div className="flex min-w-0 items-start gap-2">
+                            <span aria-hidden="true" className="text-teal-400">📎</span>
+                            <div className="min-w-0">
+                              <span className="block break-all text-sm text-slate-200">{ev.file_name}</span>
+                              {plan && <span className="mt-1 block truncate text-[11px] text-slate-500">{plan.tindakan}</span>}
+                              {user.role === "Admin" && !canDeleteEvidence && (
+                                <span className="mt-1 block text-[10px] text-slate-500">Penghapusan dikunci setelah dikirim untuk verifikasi.</span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 gap-2">
+                            <button
+                              onClick={() => void openEvidenceFile(ev.id)}
+                              className="rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-teal-500"
+                            >
+                              Buka File
+                            </button>
+                            {canDeleteEvidence && (
+                              <button
+                                type="button"
+                                onClick={() => void deleteEvidence(ev)}
+                                className="rounded-lg border border-red-400/20 px-3 py-1.5 text-xs font-bold text-red-200 transition hover:bg-red-400/10"
+                              >
+                                Hapus
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        <button
-                          onClick={() => void openEvidenceFile(ev.id)}
-                          className="text-xs bg-teal-600 hover:bg-teal-500 text-white px-3 py-1.5 rounded-lg transition-colors font-bold"
-                        >
-                          Buka File
-                        </button>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}

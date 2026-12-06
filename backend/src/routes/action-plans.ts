@@ -225,6 +225,9 @@ app.patch("/:id", async (c) => {
   const reassignmentGuard = reassignedPicId
     ? " AND EXISTS (SELECT 1 FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1 AND is_deleted = 0)"
     : "";
+  const evidenceGuard = nextStatus === "Selesai"
+    ? " AND EXISTS (SELECT 1 FROM evidence_files WHERE action_plan_id = action_plans.id)"
+    : "";
   const notifications = [];
   if (nextStatus === "Selesai" && user.role === "PIC") {
     notifications.push(notifyRolesStatement(c.env.DB, {
@@ -271,7 +274,7 @@ app.patch("/:id", async (c) => {
       `UPDATE action_plans SET ${updates.join(", ")}
        WHERE id = ? AND archived_at IS NULL
          AND EXISTS (SELECT 1 FROM findings WHERE id = action_plans.finding_id AND archived_at IS NULL)
-         AND status = ? AND COALESCE(updated_at, '') = ?${reassignmentGuard}`
+         AND status = ? AND COALESCE(updated_at, '') = ?${reassignmentGuard}${evidenceGuard}`
     ).bind(...binds, ...(reassignedPicId ? [reassignedPicId] : [])),
     c.env.DB.prepare(
       `INSERT INTO action_plan_activities

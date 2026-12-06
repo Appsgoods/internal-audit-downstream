@@ -36,6 +36,7 @@ export type Comment = {
 
 export type EvidenceFile = {
   id: string;
+  action_plan_id: string;
   file_name: string;
   created_at: string;
 };
@@ -57,6 +58,7 @@ export type Finding = {
   action_plan_count?: number;
   verified_action_plan_count?: number;
   created_at: string;
+  archived_at?: string | null;
   action_plans?: ActionPlan[];
   evidence_files?: EvidenceFile[];
 };
@@ -81,6 +83,7 @@ export type DashboardData = {
   }>;
   findings: Record<string, number>;
   prioritas: Record<string, number>;
+  risk_types: Record<string, number>;
   action_plans: Record<string, number>;
   recent: Finding[];
   monthly_findings: { bulan: string; total: number; closed: number }[];
@@ -93,6 +96,27 @@ export type DashboardData = {
     verified_in_period_count: number;
     total_findings: number;
   }[];
+};
+
+export type HistoricalCutoffData = {
+  id: string;
+  judul: string;
+  nama_pt: string | null;
+  tipe_risiko: string | null;
+  prioritas: "Tinggi" | "Sedang" | "Rendah";
+  historical_status: string;
+  created_at: string;
+};
+
+export type HistoricalCutoffResponse = {
+  data: HistoricalCutoffData[];
+  date: string;
+  counts: Record<string, number>;
+  selected_status: string | null;
+  page: number;
+  total: number;
+  total_pages: number;
+  page_size: number;
 };
 
 export type AuditLog = {

@@ -82,6 +82,126 @@ app.post("/upload", async (c) => {
   return c.json({ id, file_name: safeName }, 201);
 });
 
+app.delete("/:id", async (c) => {
+  const user = c.get("user");
+  if (user.role !== "Admin") return c.json({ message: "Hanya Admin yang dapat menghapus evidence" }, 403);
+
+  const body = await c.req.json<{ reason?: unknown }>().catch(() => null);
+  const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
+  if (reason.length < 10 || reason.length > 1000) {
+    return c.json({ message: "Alasan penghapusan wajib diisi (10–1.000 karakter)" }, 400);
+  }
+
+  const evidence = await c.env.DB.prepare(
+    `SELECT ef.id, ef.action_plan_id, ef.finding_id, ef.r2_key, ef.file_name,
+            ef.content_type, ef.size_bytes, ef.uploaded_by, ef.created_at,
+            ap.status, ap.updated_at, f.judul
+     FROM evidence_files ef
+     JOIN action_plans ap ON ap.id = ef.action_plan_id
+     JOIN findings f ON f.id = ef.finding_id
+     WHERE ef.id = ? AND ap.archived_at IS NULL AND f.archived_at IS NULL`
+  ).bind(c.req.param("id")).first<{
+    id: string;
+    action_plan_id: string;
+    finding_id: string;
+    r2_key: string;
+    file_name: string;
+    content_type: string;
+    size_bytes: number;
+    uploaded_by: string;
+    created_at: string;
+    status: string;
+    updated_at: string | null;
+    judul: string;
+  }>();
+  if (!evidence) return c.json({ message: "Evidence tidak ditemukan" }, 404);
+  if (!["Belum Jalan", "Jalan", "Perlu Perbaikan"].includes(evidence.status)) {
+    return c.json({
+      message: "Evidence tidak dapat dihapus setelah tindak lanjut dikirim untuk verifikasi atau sudah diverifikasi.",
+    }, 409);
+  }
+
+  const existingObject = await c.env.EVIDENCE_BUCKET.get(evidence.r2_key);
+  const backupBytes = existingObject ? new Uint8Array(await existingObject.arrayBuffer()) : null;
+  try {
+    await c.env.EVIDENCE_BUCKET.delete(evidence.r2_key);
+  } catch (error) {
+    console.error("Failed to delete evidence object from R2:", error);
+    return c.json({ message: "File evidence gagal dihapus dari penyimpanan. Metadata tetap dipertahankan." }, 502);
+  }
+
+  const now = new Date().toISOString();
+  let results: D1Result[];
+  try {
+    results = await c.env.DB.batch([
+      c.env.DB.prepare(
+        `DELETE FROM evidence_files
+         WHERE id = ? AND action_plan_id = ? AND finding_id = ?
+           AND EXISTS (
+             SELECT 1 FROM action_plans ap
+             JOIN findings f ON f.id = ap.finding_id
+             WHERE ap.id = evidence_files.action_plan_id
+               AND f.id = evidence_files.finding_id
+               AND ap.archived_at IS NULL AND f.archived_at IS NULL
+               AND ap.status IN ('Belum Jalan', 'Jalan', 'Perlu Perbaikan')
+           )`
+      ).bind(evidence.id, evidence.action_plan_id, evidence.finding_id),
+      c.env.DB.prepare(
+        `INSERT INTO action_plan_activities
+         (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, created_at)
+         SELECT ?, ?, ?, ?, 'EVIDENCE_DELETE', ?, ? WHERE changes() = 1`
+      ).bind(
+        crypto.randomUUID(),
+        evidence.action_plan_id,
+        user.id,
+        user.role,
+        JSON.stringify({ file_name: evidence.file_name, reason }),
+        now
+      ),
+      c.env.DB.prepare(
+        `INSERT INTO audit_logs (id, user_id, user_nama, user_role, action, details, created_at)
+         SELECT ?, ?, ?, ?, 'DELETE_EVIDENCE', ?, ? WHERE changes() = 1`
+      ).bind(
+        crypto.randomUUID(),
+        user.id,
+        user.nama,
+        user.role,
+        `Menghapus evidence "${evidence.file_name}" untuk temuan "${evidence.judul}". Alasan: ${reason}`,
+        now
+      ),
+    ]);
+  } catch (error) {
+    if (backupBytes) {
+      try {
+        await c.env.EVIDENCE_BUCKET.put(evidence.r2_key, backupBytes, {
+          httpMetadata: { contentType: evidence.content_type },
+        });
+      } catch (restoreError) {
+        console.error("Failed to restore evidence object after D1 deletion failure:", restoreError);
+        return c.json({ message: "Penghapusan gagal dan pemulihan file R2 juga gagal. Periksa laporan konsistensi evidence." }, 500);
+      }
+    }
+    console.error("Failed to delete evidence metadata from D1:", error);
+    return c.json({ message: "Metadata evidence gagal dihapus. File penyimpanan telah dipulihkan jika tersedia." }, 500);
+  }
+
+  if ((results[0]?.meta.changes ?? 0) === 0) {
+    if (backupBytes) {
+      try {
+        await c.env.EVIDENCE_BUCKET.put(evidence.r2_key, backupBytes, {
+          httpMetadata: { contentType: evidence.content_type },
+        });
+      } catch (restoreError) {
+        console.error("Failed to restore evidence after concurrent state change:", restoreError);
+        return c.json({ message: "Status tindak lanjut berubah dan file tidak dapat dipulihkan. Periksa laporan konsistensi evidence." }, 500);
+      }
+    }
+    return c.json({ message: "Status tindak lanjut berubah; evidence dipertahankan. Muat ulang lalu coba lagi." }, 409);
+  }
+
+  return c.json({ message: `Evidence "${evidence.file_name}" berhasil dihapus.` });
+});
+
 app.get("/:id", async (c) => {
   const user = c.get("user");
   const id = c.req.param("id");

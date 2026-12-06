@@ -20,6 +20,77 @@ app.get("/pics", async (c) => {
   return c.json({ data: rows.results });
 });
 
+app.get("/archived", async (c) => {
+  const user = c.get("user");
+  if (user.role !== "Admin" && user.role !== "Auditor") {
+    return c.json({ message: "Hanya Admin dan Auditor yang dapat melihat temuan terarsip" }, 403);
+  }
+  const requestedPage = Number(c.req.query("page") || 1);
+  const query = (c.req.query("q") || "").trim();
+  if (!Number.isSafeInteger(requestedPage) || requestedPage < 1) {
+    return c.json({ message: "Halaman tidak valid" }, 400);
+  }
+  if (query.length > 200) return c.json({ message: "Pencarian maksimal 200 karakter" }, 400);
+
+  const filter = query
+    ? "AND (f.judul LIKE ? OR f.nama_pt LIKE ? OR f.no_laporan LIKE ?)"
+    : "";
+  const search = query ? [`%${query}%`, `%${query}%`, `%${query}%`] : [];
+  const totalRow = await c.env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM findings f WHERE f.archived_at IS NOT NULL ${filter}`
+  ).bind(...search).first<{ n: number }>();
+  const total = totalRow?.n ?? 0;
+  const pageSize = 20;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(requestedPage, totalPages);
+  const rows = await c.env.DB.prepare(
+    `SELECT f.id, f.judul, f.no_laporan, f.periode, f.nama_pt, f.prioritas,
+            f.status, f.created_at, f.archived_at
+     FROM findings f
+     WHERE f.archived_at IS NOT NULL ${filter}
+     ORDER BY f.archived_at DESC, f.judul
+     LIMIT ? OFFSET ?`
+  ).bind(...search, pageSize, (page - 1) * pageSize).all();
+  return c.json({ data: rows.results ?? [], page, total, total_pages: totalPages });
+});
+
+app.post("/:id/restore", async (c) => {
+  const user = c.get("user");
+  if (user.role !== "Admin" && user.role !== "Auditor") {
+    return c.json({ message: "Hanya Admin dan Auditor yang dapat memulihkan temuan" }, 403);
+  }
+  const id = c.req.param("id");
+  const finding = await c.env.DB.prepare(
+    "SELECT id, judul, archived_at FROM findings WHERE id = ? AND archived_at IS NOT NULL"
+  ).bind(id).first<{ id: string; judul: string; archived_at: string }>();
+  if (!finding) return c.json({ message: "Temuan terarsip tidak ditemukan" }, 404);
+
+  const now = new Date().toISOString();
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare(
+      "UPDATE findings SET archived_at = NULL, updated_at = ? WHERE id = ? AND archived_at = ?"
+    ).bind(now, id, finding.archived_at),
+    auditLogStatementAfterChange(
+      c.env.DB,
+      user,
+      "RESTORE_FINDING",
+      `Memulihkan temuan "${finding.judul}" beserta tindak lanjut yang ikut terarsip.`
+    ),
+    c.env.DB.prepare(
+      `UPDATE action_plans SET archived_at = NULL, updated_at = ?
+       WHERE finding_id = ? AND archived_at = ?
+         AND EXISTS (
+           SELECT 1 FROM findings
+           WHERE id = ? AND archived_at IS NULL AND updated_at = ?
+         )`
+    ).bind(now, id, finding.archived_at, id, now),
+  ]);
+  if ((results[0]?.meta.changes ?? 0) === 0) {
+    return c.json({ message: "Temuan berubah bersamaan; muat ulang lalu coba lagi" }, 409);
+  }
+  return c.json({ message: "Temuan dan tindak lanjut yang ikut terarsip berhasil dipulihkan" });
+});
+
 // GET DETAIL (DENGAN EVIDENCE)
 app.get("/:id", async (c) => {
   const user = c.get("user");
@@ -62,7 +133,7 @@ app.get("/:id", async (c) => {
   const picEvidenceFilter = user.role === "PIC" ? "AND ap.pic_id = ?" : "";
   const evidenceBinds = user.role === "PIC" ? [id, user.id] : [id];
   const evidence = await c.env.DB.prepare(
-    `SELECT ef.id, ef.file_name, ef.created_at FROM evidence_files ef
+    `SELECT ef.id, ef.action_plan_id, ef.file_name, ef.created_at FROM evidence_files ef
      JOIN action_plans ap ON ap.id = ef.action_plan_id
      WHERE ef.finding_id = ? AND ap.archived_at IS NULL ${picEvidenceFilter}`
   ).bind(...evidenceBinds).all();

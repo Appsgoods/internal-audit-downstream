@@ -43,28 +43,30 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
           <div className="absolute inset-0 bg-[linear-gradient(rgba(148,163,184,0.035)_1px,transparent_1px),linear-gradient(90deg,rgba(148,163,184,0.035)_1px,transparent_1px)] bg-[size:56px_56px] [mask-image:linear-gradient(to_bottom,black,transparent_90%)]" />
 
           <div className="relative flex items-center gap-3">
-            <img src="/assets/logo.png" alt="" className="h-11 w-11 object-contain" />
+            <img src="/assets/cbu-logo.png" alt="Citra Borneo Utama" className="h-14 w-14 rounded-full bg-white/90 p-1 object-contain shadow-lg shadow-black/10" />
             <div>
-              <div className="text-lg font-bold tracking-[0.12em] text-white">IA-DS</div>
-              <div className="text-[10px] font-semibold uppercase tracking-[0.24em] text-teal-200/70">Downstream</div>
+              <div className="text-lg font-bold tracking-[0.08em] text-white">INTERNAL AUDIT</div>
+              <div className="text-[10px] font-semibold uppercase tracking-[0.3em] text-emerald-200">DOWNSTREAM</div>
             </div>
           </div>
 
           <div className="relative max-w-2xl pb-12">
             <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-teal-200/15 bg-teal-200/[0.06] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-teal-100/80">
-              <span className="h-1.5 w-1.5 rounded-full bg-teal-300 shadow-[0_0_12px_rgba(94,234,212,0.8)]" />
-              Audit intelligence workspace
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-300 shadow-[0_0_12px_rgba(252,211,77,0.7)]" />
+              IA-DS · AUDIT INTELLIGENCE WORKSPACE
             </div>
             <h2 className="max-w-xl text-4xl font-semibold leading-[1.12] tracking-tight text-white xl:text-5xl">
-              Kejelasan untuk setiap temuan.
-              <span className="mt-2 block text-teal-200">Akuntabilitas untuk setiap tindak lanjut.</span>
+              Driving Accountability.
+              <span className="mt-2 block text-emerald-200 italic">Strengthening Oversight.</span>
             </h2>
             <p className="mt-6 max-w-lg text-sm leading-7 text-slate-300/75">
-              Satu ruang kerja untuk memantau temuan, mengoordinasikan tindak lanjut, dan menjaga proses audit tetap terarah.
+              An integrated platform for managing audit findings and monitoring corrective actions.
             </p>
-            <div className="mt-10 flex items-center gap-3 text-xs text-slate-400">
-              <span className="h-px w-9 bg-teal-300/60" />
-              Internal Audit · Downstream
+            <div className="mt-8 h-[2px] w-full max-w-lg bg-gradient-to-r from-amber-400 via-emerald-300/70 to-transparent" />
+            <div className="mt-7 grid max-w-lg grid-cols-3 divide-x divide-amber-300/35 text-center text-[11px] font-medium text-slate-200/85">
+              <span className="px-2">Audit<br />Transparency</span>
+              <span className="px-2">Action<br />Tracking</span>
+              <span className="px-2">Accountability</span>
             </div>
           </div>
 
@@ -77,7 +79,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
         <section className="flex min-h-screen items-center justify-center px-5 py-10 sm:px-8 lg:px-12">
           <div className="w-full max-w-[430px] animate-fadeIn">
             <div className="mb-8 flex items-center gap-3 lg:hidden">
-              <img src="/assets/logo.png" alt="" className="h-10 w-10 object-contain" />
+              <img src="/assets/cbu-logo.png" alt="Citra Borneo Utama" className="h-11 w-11 rounded-full bg-white/90 p-1 object-contain" />
               <div>
                 <div className="font-bold tracking-[0.12em] text-white">IA-DS</div>
                 <div className="text-[9px] font-semibold uppercase tracking-[0.22em] text-teal-200/70">Downstream</div>

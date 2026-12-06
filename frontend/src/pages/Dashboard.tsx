@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
-import type { DashboardData, Finding, User } from "../types";
+import type { DashboardData, Finding, HistoricalCutoffResponse, User } from "../types";
 
 type ColorKey = "blue" | "red" | "amber" | "purple" | "green";
 
@@ -40,8 +40,34 @@ export default function Dashboard({ user }: { user: User }) {
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [cutoffDate, setCutoffDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [cutoffStatus, setCutoffStatus] = useState("");
+  const [cutoffPage, setCutoffPage] = useState(1);
+  const [cutoffRefresh, setCutoffRefresh] = useState(0);
+  const [cutoffData, setCutoffData] = useState<HistoricalCutoffResponse | null>(null);
+  const [cutoffError, setCutoffError] = useState<string | null>(null);
+  const [cutoffLoading, setCutoffLoading] = useState(true);
   const navigate = useNavigate();
   const refreshing = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    const params = new URLSearchParams({ date: cutoffDate, page: String(cutoffPage) });
+    if (cutoffStatus) params.set("status", cutoffStatus);
+    setCutoffLoading(true);
+    setCutoffError(null);
+    api<HistoricalCutoffResponse>(`/api/dashboard/cutoff?${params}`)
+      .then((response) => {
+        if (active) setCutoffData(response);
+      })
+      .catch((e) => {
+        if (active) setCutoffError(e instanceof Error ? e.message : "Gagal memuat laporan cut-off");
+      })
+      .finally(() => {
+        if (active) setCutoffLoading(false);
+      });
+    return () => { active = false; };
+  }, [cutoffDate, cutoffStatus, cutoffPage, cutoffRefresh]);
 
   const load = useCallback(async () => {
     if (refreshing.current) return;
@@ -202,6 +228,170 @@ export default function Dashboard({ user }: { user: User }) {
           />
         </Panel>
       </div>
+
+      <Panel
+        title="Total tipe risiko"
+        action={<span className="text-xs text-slate-400">{Object.keys(data.risk_types || {}).length} kategori</span>}
+      >
+        {Object.keys(data.risk_types || {}).length === 0 ? (
+          <p className="py-4 text-center text-sm text-slate-400">Belum ada data tipe risiko.</p>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {Object.entries(data.risk_types || {}).map(([riskType, count], index) => {
+              const colors = [
+                "border-teal-300/20 text-teal-200",
+                "border-amber-300/20 text-amber-200",
+                "border-sky-300/20 text-sky-200",
+                "border-violet-300/20 text-violet-200",
+              ];
+              return (
+                <div key={riskType} className={`rounded-xl border bg-black/20 p-4 ${colors[index % colors.length]}`}>
+                  <div className="text-xs font-medium text-slate-300">{riskType}</div>
+                  <div className="mt-2 text-2xl font-semibold text-white">{count}</div>
+                  <div className="mt-1 text-[10px] uppercase tracking-wider text-slate-500">temuan aktif</div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Panel>
+
+      <Panel title="Laporan status berdasarkan cut-off">
+        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <p className="max-w-2xl text-xs leading-5 text-slate-400">
+            Rekonstruksi status temuan pada akhir tanggal yang dipilih, berdasarkan riwayat perubahan tindak lanjut.
+          </p>
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Tanggal cut-off
+              <input
+                type="date"
+                value={cutoffDate}
+                max={new Date().toISOString().slice(0, 10)}
+                onChange={(event) => {
+                  setCutoffDate(event.target.value);
+                  setCutoffPage(1);
+                }}
+                className="mt-1 block rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm normal-case text-white focus:border-teal-300 focus:outline-none"
+                style={{ colorScheme: "dark" }}
+              />
+            </label>
+            <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Status temuan
+              <select
+                value={cutoffStatus}
+                onChange={(event) => {
+                  setCutoffStatus(event.target.value);
+                  setCutoffPage(1);
+                }}
+                className="mt-1 block rounded-lg border border-white/10 bg-[#101b27] px-3 py-2 text-sm normal-case text-white focus:border-teal-300 focus:outline-none"
+              >
+                <option value="">Semua status</option>
+                <option value="Open">Menunggu PIC</option>
+                <option value="In Progress">Sedang dikerjakan</option>
+                <option value="Menunggu Verifikasi">Menunggu pemeriksaan</option>
+                <option value="Perlu Perbaikan">Perlu perbaikan</option>
+                <option value="Closed">Selesai diperiksa</option>
+                <option value="Riwayat Tidak Lengkap">Riwayat tidak lengkap</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        {cutoffError && (
+          <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-red-400/20 bg-red-400/10 px-4 py-3 text-sm text-red-200">
+            <span>{cutoffError}</span>
+            <button type="button" onClick={() => setCutoffRefresh((value) => value + 1)} className="font-semibold hover:text-white">Coba lagi</button>
+          </div>
+        )}
+        {cutoffData && cutoffData.counts["Riwayat Tidak Lengkap"] > 0 && (
+          <p className="mb-4 rounded-lg border border-amber-300/15 bg-amber-300/[0.06] px-3 py-2 text-xs leading-5 text-amber-100/80">
+            {cutoffData.counts["Riwayat Tidak Lengkap"]} temuan memiliki riwayat status yang tidak lengkap dan tidak dapat direkonstruksi dengan pasti.
+          </p>
+        )}
+        {cutoffLoading ? (
+          <p className="py-8 text-center text-sm text-slate-400">Memuat laporan cut-off…</p>
+        ) : cutoffData ? (
+          <>
+            <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+              {[
+                ["Open", "Menunggu PIC"],
+                ["In Progress", "Sedang dikerjakan"],
+                ["Menunggu Verifikasi", "Menunggu pemeriksaan"],
+                ["Perlu Perbaikan", "Perlu perbaikan"],
+                ["Closed", "Selesai diperiksa"],
+                ["Riwayat Tidak Lengkap", "Riwayat tidak lengkap"],
+              ].map(([status, label]) => (
+                <button
+                  type="button"
+                  key={status}
+                  aria-pressed={cutoffStatus === status}
+                  onClick={() => {
+                    setCutoffStatus((current) => current === status ? "" : status);
+                    setCutoffPage(1);
+                  }}
+                  className={`rounded-lg border px-3 py-3 text-left transition ${
+                    cutoffStatus === status ? "border-teal-300/40 bg-teal-300/10" : "border-white/[0.07] bg-black/20 hover:bg-white/[0.04]"
+                  }`}
+                >
+                  <span className="block text-[10px] leading-4 text-slate-400">{label}</span>
+                  <span className="mt-1 block text-lg font-semibold text-white">{cutoffData.counts[status] || 0}</span>
+                </button>
+              ))}
+            </div>
+            {cutoffData.data.length === 0 ? (
+              <p className="py-6 text-center text-sm text-slate-400">Tidak ada temuan pada tanggal dan filter yang dipilih.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-left text-xs">
+                  <thead className="border-b border-white/10 text-slate-400">
+                    <tr>
+                      <th className="py-2 pr-3">Judul temuan</th>
+                      <th className="px-3 py-2">Perusahaan</th>
+                      <th className="px-3 py-2">Tipe risiko</th>
+                      <th className="py-2 pl-3">Status cut-off</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5 text-slate-200">
+                    {cutoffData.data.map((finding) => (
+                      <tr key={finding.id}>
+                        <td className="py-3 pr-3 font-semibold">{finding.judul}</td>
+                        <td className="px-3 py-3">{finding.nama_pt || "—"}</td>
+                        <td className="px-3 py-3">{finding.tipe_risiko || "Belum ditentukan"}</td>
+                        <td className="py-3 pl-3">{{
+                          Open: "Menunggu PIC",
+                          "In Progress": "Sedang dikerjakan",
+                          "Menunggu Verifikasi": "Menunggu pemeriksaan",
+                          "Perlu Perbaikan": "Perlu perbaikan",
+                          Closed: "Selesai diperiksa",
+                          "Riwayat Tidak Lengkap": "Riwayat tidak lengkap",
+                        }[finding.historical_status] || finding.historical_status}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="mt-4 flex items-center justify-between text-xs text-slate-400">
+              <span>{cutoffData.total} temuan · Halaman {cutoffData.page} dari {cutoffData.total_pages}</span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={cutoffData.page <= 1}
+                  onClick={() => setCutoffPage((page) => Math.max(1, page - 1))}
+                  className="rounded-lg border border-white/10 px-3 py-1.5 disabled:opacity-40"
+                >Sebelumnya</button>
+                <button
+                  type="button"
+                  disabled={cutoffData.page >= cutoffData.total_pages}
+                  onClick={() => setCutoffPage((page) => page + 1)}
+                  className="rounded-lg border border-white/10 px-3 py-1.5 disabled:opacity-40"
+                >Berikutnya</button>
+              </div>
+            </div>
+          </>
+        ) : null}
+      </Panel>
 
       {/* FINDINGS BY CREATION MONTH */}
       <Panel title="Temuan berdasarkan bulan dibuat">

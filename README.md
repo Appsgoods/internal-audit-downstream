@@ -65,6 +65,8 @@ PICs must attach at least one evidence file before submitting a follow-up for ve
 
 The Worker generates the previous calendar month's cut-off at 00:00 UTC on the first day of each month. A PIC follow-up is a comment, evidence upload, or status change by the PIC assigned to that plan at snapshot time during that month. Dashboard labels explain these counts as activity from the PIC or no activity from the PIC during that month. The snapshot records the plan status at generation, active plans/findings at period end, and verifications timestamped during the month. Final snapshots are immutable; the API exposes reports with PIC records scoped to the signed-in PIC.
 
+The dashboard also provides a read-only manual cut-off report for any past or current date. It reconstructs action-plan status from the activity history, scopes PIC results to their assignments, and labels findings with missing status history as **Riwayat Tidak Lengkap** instead of guessing. This report does not modify monthly snapshots.
+
 The scheduler runs only after the Worker is deployed with the D1 migration applied. Deployments do not backfill older periods; existing periods without snapshots remain unavailable through the report API.
 
 ## Admin data management
@@ -73,15 +75,19 @@ Admins can remove company names from the master list; existing findings keep the
 
 The Admin user-management page can be used to see users and their unfinished assigned-plan counts. Keep at least one active Admin; account role/deactivation changes are rejected when they would remove the last active Admin.
 
+Admin and Auditor users can open **Lihat arsip** on the findings page and restore an archived finding. This also restores action plans archived in the same finding-archive operation; independently archived plans remain archived. Permanently purged findings cannot be restored from this page.
+
+Admins can delete an individual evidence file from a finding detail. A reason of 10–1,000 characters is required and recorded in the audit trail. Evidence deletion is blocked once its action plan has been submitted for verification or verified. Auditors can view and download evidence but cannot delete it.
+
 ## Admin backup and storage cleanup
 
 The Admin-only **Backup & Storage** page exports selected findings to an Excel workbook with related action plans, comments, activities, monthly snapshots, and evidence metadata. It also creates a ZIP of the selected findings' R2 evidence. The page can run a read-only D1/R2 consistency check; it reports metadata with missing objects and orphaned R2 objects, and never deletes them automatically. Download and verify both backup files, then store them outside Cloudflare before using the per-finding permanent-delete action. The export is for manual records; the application does not restore from it.
 
-Permanent deletion removes the finding, its plans, comments, activities, monthly snapshot details, evidence metadata, and R2 objects. Affected monthly snapshot totals are recalculated and recorded in `monthly_cutoff_corrections`; global audit logs are retained. The deletion requires the Admin to confirm the exact finding number after both exports have been downloaded and explicitly confirmed as saved. Migration `0009_admin_finding_purge.sql` restricts snapshot update/delete trigger exceptions to the audited purge batch by using a temporary D1 scope table.
+Permanent deletion removes the finding, its plans, comments, activities, monthly snapshot details, evidence metadata, and R2 objects. Affected monthly snapshot totals are recalculated and recorded in `monthly_cutoff_corrections`; global audit logs are retained. The deletion requires the Admin to confirm the exact finding title after both exports have been downloaded and explicitly confirmed as saved. Migration `0009_admin_finding_purge.sql` restricts snapshot update/delete trigger exceptions to the audited purge batch by using a temporary D1 scope table.
 
 R2 object deletion can free R2 storage, but deleting D1 rows does not guarantee that the physical D1 database shrinks or that Cloudflare quota usage resets immediately. Check actual Cloudflare usage and backup/Time Travel settings; do not treat these exports as an automatic restore mechanism.
 
-Automatic retention-based deletion is disabled until an approved retention duration and start date are defined. Evidence and records must be managed through the documented, confirmed backup and deletion workflow in the meantime.
+Automatic retention-based deletion is disabled until an approved retention duration and start date are defined. Permanent finding deletion requires the documented, confirmed backup workflow; individual evidence deletion follows the reasoned and audited workflow above.
 
 ## Checks
 
