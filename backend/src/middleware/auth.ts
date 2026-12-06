@@ -8,6 +8,11 @@ export type Env = {
     JWT_SECRET: string;
     BOOTSTRAP_ADMIN_EMAIL?: string;
     BOOTSTRAP_ADMIN_PASSWORD?: string;
+    MICROSOFT_TENANT_ID?: string;
+    MICROSOFT_CLIENT_ID?: string;
+    MICROSOFT_CLIENT_SECRET?: string;
+    PASSWORD_RESET_SENDER?: string;
+    PUBLIC_APP_URL?: string;
   };
   Variables: {
     user: {

@@ -135,6 +135,27 @@ export const loginIpAttempts = sqliteTable("login_ip_attempts", {
   index("login_ip_attempts_window_idx").on(table.windowStart),
 ]);
 
+export const passwordResetTokens = sqliteTable("password_reset_tokens", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: text("expires_at").notNull(),
+  usedAt: text("used_at"),
+  createdAt: text("created_at").notNull(),
+}, (table) => [
+  index("password_reset_tokens_user_idx").on(table.userId, table.usedAt),
+  index("password_reset_tokens_expiry_idx").on(table.expiresAt),
+]);
+
+export const passwordResetAttempts = sqliteTable("password_reset_attempts", {
+  ipHash: text("ip_hash").notNull(),
+  windowStart: integer("window_start").notNull(),
+  requestCount: integer("request_count").notNull().default(0),
+}, (table) => [
+  primaryKey({ columns: [table.ipHash, table.windowStart] }),
+  index("password_reset_attempts_window_idx").on(table.windowStart),
+]);
+
 export const actionPlanActivities = sqliteTable("action_plan_activities", {
   id: text("id").primaryKey(),
   actionPlanId: text("action_plan_id").notNull().references(() => actionPlans.id),

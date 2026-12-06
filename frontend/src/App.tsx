@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout";
 import Login from "./pages/Login";
+import ForgotPassword from "./pages/ForgotPassword";
+import PasswordReset from "./pages/PasswordReset";
 import Dashboard from "./pages/Dashboard";
 import FindingsList from "./pages/FindingsList";
 import AdminSettings from "./pages/AdminSettings";
@@ -56,6 +58,8 @@ export default function App() {
     return (
       <Routes>
         <Route path="/login" element={<Login onLogin={setUser} />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/reset-password" element={<PasswordReset />} />
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     );

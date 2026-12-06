@@ -3,6 +3,9 @@ main = "src/index.ts"
 compatibility_date = "2024-12-01"
 compatibility_flags = ["nodejs_compat"]
 
+[vars]
+PUBLIC_APP_URL = "https://internal-audit-downstream.pages.dev"
+
 # Binding D1 (database utama)
 [[d1_databases]]
 binding = "DB"
@@ -22,3 +25,7 @@ bucket_name = "internal-audit-evidence"
 #   JWT_SECRET
 #   BOOTSTRAP_ADMIN_EMAIL
 #   BOOTSTRAP_ADMIN_PASSWORD
+#   MICROSOFT_TENANT_ID
+#   MICROSOFT_CLIENT_ID
+#   MICROSOFT_CLIENT_SECRET
+#   PASSWORD_RESET_SENDER

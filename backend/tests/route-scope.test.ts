@@ -19,6 +19,7 @@ function testEnv(behavior: {
   run?: (sql: string, values: unknown[]) => unknown;
   batch?: (statements: Array<{ sql?: string; values?: unknown[] }>) => unknown[];
   evidenceBucket?: R2Bucket;
+  passwordResetConfigured?: boolean;
 }) {
   const calls: Array<{ method: string; sql: string; values: unknown[] }> = [];
   const db = {
@@ -67,6 +68,13 @@ function testEnv(behavior: {
       DB: db as unknown as D1Database,
       EVIDENCE_BUCKET: behavior.evidenceBucket ?? {} as R2Bucket,
       JWT_SECRET: jwtSecret,
+      ...(behavior.passwordResetConfigured ? {
+        MICROSOFT_TENANT_ID: "test-tenant",
+        MICROSOFT_CLIENT_ID: "test-client",
+        MICROSOFT_CLIENT_SECRET: "test-secret",
+        PASSWORD_RESET_SENDER: "sender@example.test",
+        PUBLIC_APP_URL: "https://internal-audit-downstream.pages.dev",
+      } : {}),
     },
     calls,
   };
@@ -260,6 +268,78 @@ test("self-registration limits requests from the same IP", async () => {
   );
   assert.equal(response.status, 429);
   assert.equal(calls.some((call) => call.sql.includes("SELECT id FROM users WHERE email = ?")), false);
+});
+
+test("forgot password does not reveal whether an email belongs to an active account", async () => {
+  const { env, calls } = testEnv({ first: () => null, passwordResetConfigured: true });
+  const response = await app.request(
+    "/api/auth/password/forgot",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "unknown@example.test" }),
+    },
+    env
+  );
+  assert.equal(response.status, 202);
+  assert.match((await response.json() as { message: string }).message, /Jika email terdaftar dan aktif/);
+  assert.equal(calls.some((call) => call.sql.includes("INSERT INTO password_reset_tokens")), false);
+});
+
+test("forgot password reports unavailable when Microsoft Graph is not configured", async () => {
+  const { env, calls } = testEnv({ first: () => null });
+  const response = await app.request(
+    "/api/auth/password/forgot",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "person@example.test" }),
+    },
+    env
+  );
+  assert.equal(response.status, 503);
+  assert.match((await response.json() as { message: string }).message, /belum dikonfigurasi/);
+  assert.equal(calls.length, 0);
+});
+
+test("password reset only accepts a current token and revokes existing sessions", async () => {
+  const resetToken = "a".repeat(64);
+  const { env, calls } = testEnv({
+    first: (sql) => sql.includes("FROM password_reset_tokens t") ? { user_id: "pic-1" } : null,
+    batch: () => [
+      { meta: { changes: 1 } },
+      { meta: { changes: 1 } },
+      { meta: { changes: 1 } },
+    ],
+  });
+  const response = await app.request(
+    "/api/auth/password/reset",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: resetToken, password: "a-new-secure-password" }),
+    },
+    env
+  );
+  assert.equal(response.status, 200);
+  const batch = calls.find((call) => call.method === "batch");
+  assert.match(batch?.sql ?? "", /session_version = session_version \+ 1/);
+  assert.match(batch?.sql ?? "", /PASSWORD_RESET/);
+});
+
+test("password reset rejects an invalid token before hashing or writing", async () => {
+  const { env, calls } = testEnv({ first: () => null });
+  const response = await app.request(
+    "/api/auth/password/reset",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: "b".repeat(64), password: "a-new-secure-password" }),
+    },
+    env
+  );
+  assert.equal(response.status, 400);
+  assert.equal(calls.some((call) => call.method === "batch"), false);
 });
 
 test("PIC can transition an owned Action Plan to its next allowed status", async () => {

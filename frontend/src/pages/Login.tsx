@@ -1,4 +1,5 @@
 import { FormEvent, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, setToken } from "../lib/api";
 import type { User } from "../types";
 
@@ -265,6 +266,13 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
                   {mode === "login" ? "Daftar di sini" : "Masuk"}
                 </button>
               </p>
+              {mode === "login" && (
+                <p className="mt-3 text-center text-xs">
+                  <Link to="/forgot-password" className="font-semibold text-teal-200 hover:text-white">
+                    Lupa password?
+                  </Link>
+                </p>
+              )}
               <p className="mt-7 border-t border-white/[0.07] pt-5 text-center text-[10px] font-medium tracking-[0.16em] text-slate-500">
                 V.1 Y7U IA-Downstream
               </p>

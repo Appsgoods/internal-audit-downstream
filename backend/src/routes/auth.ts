@@ -4,6 +4,7 @@ import { auth } from "../middleware/auth";
 import { hashPassword, verifyPassword } from "../lib/password";
 import { createToken } from "../lib/jwt";
 import { isValidEmail } from "../lib/validation";
+import { sendPasswordResetEmail } from "../lib/password-reset-email";
 
 const app = new Hono<Env>();
 
@@ -13,6 +14,7 @@ const ATTEMPT_WINDOW_MINUTES = 15;
 const IP_WINDOW_SECONDS = 5 * 60;
 const MAX_IP_FAILED = 20;
 const MAX_REGISTRATIONS_PER_IP = 5;
+const MAX_PASSWORD_RESET_REQUESTS_PER_IP = 5;
 
 async function hashIp(ip: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip));
@@ -217,6 +219,148 @@ app.post("/register", async (c) => {
   return c.json({
     message: "Pendaftaran berhasil. Akun menunggu persetujuan Admin sebelum dapat digunakan.",
   }, 201);
+});
+
+app.post("/password/forgot", async (c) => {
+  const body = await c.req.json<{ email?: unknown }>().catch((): { email?: unknown } => ({}));
+  const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+  if (!isValidEmail(email)) return c.json({ message: "Masukkan alamat email yang valid." }, 400);
+  if (
+    !c.env.MICROSOFT_TENANT_ID ||
+    !c.env.MICROSOFT_CLIENT_ID ||
+    !c.env.MICROSOFT_CLIENT_SECRET ||
+    !c.env.PASSWORD_RESET_SENDER ||
+    !c.env.PUBLIC_APP_URL
+  ) {
+    return c.json({ message: "Pemulihan password melalui email belum dikonfigurasi. Hubungi Admin." }, 503);
+  }
+
+  const clientIp = c.req.header("CF-Connecting-IP");
+  if (clientIp) {
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const windowStart = Math.floor(nowSeconds / (15 * 60)) * (15 * 60);
+    await c.env.DB.prepare(
+      "DELETE FROM password_reset_attempts WHERE window_start < ?"
+    ).bind(windowStart).run();
+    const ipHash = await hashIp(clientIp);
+    const attempt = await c.env.DB.prepare(
+      `INSERT INTO password_reset_attempts (ip_hash, window_start, request_count)
+       VALUES (?, ?, 1)
+       ON CONFLICT(ip_hash, window_start)
+       DO UPDATE SET request_count = request_count + 1
+       RETURNING request_count`
+    ).bind(ipHash, windowStart).first<{ request_count: number }>();
+    if ((attempt?.request_count ?? 0) > MAX_PASSWORD_RESET_REQUESTS_PER_IP) {
+      return c.json({ message: "Terlalu banyak permintaan. Coba lagi dalam beberapa menit." }, 429);
+    }
+  }
+
+  const user = await c.env.DB.prepare(
+    `SELECT id, nama, email FROM users
+     WHERE email = ? AND is_deleted = 0 AND is_active = 1 AND approval_status = 'approved'`
+  ).bind(email).first<{ id: string; nama: string; email: string }>();
+
+  if (user) {
+    const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
+    const resetToken = Array.from(tokenBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const tokenHash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(resetToken));
+    const tokenHashHex = Array.from(new Uint8Array(tokenHash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const expiresAt = new Date(now.getTime() + 60 * 60_000).toISOString();
+    const resetId = crypto.randomUUID();
+
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        "UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL"
+      ).bind(nowIso, user.id),
+      c.env.DB.prepare(
+        `INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, created_at)
+         VALUES (?, ?, ?, ?, ?)`
+      ).bind(resetId, user.id, tokenHashHex, expiresAt, nowIso),
+    ]);
+
+    try {
+      await sendPasswordResetEmail({
+        tenantId: c.env.MICROSOFT_TENANT_ID,
+        clientId: c.env.MICROSOFT_CLIENT_ID,
+        clientSecret: c.env.MICROSOFT_CLIENT_SECRET,
+        sender: c.env.PASSWORD_RESET_SENDER,
+        publicAppUrl: c.env.PUBLIC_APP_URL,
+      }, user.email, user.nama, resetToken);
+    } catch (error) {
+      await c.env.DB.prepare(
+        "UPDATE password_reset_tokens SET used_at = ? WHERE id = ? AND used_at IS NULL"
+      ).bind(nowIso, resetId).run();
+      console.error(
+        "Password reset email delivery failed:",
+        error instanceof Error ? error.message : "Unknown email delivery error"
+      );
+    }
+  }
+
+  return c.json({
+    message: "Jika email terdaftar dan aktif, instruksi reset password akan dikirim.",
+  }, 202);
+});
+
+app.post("/password/reset", async (c) => {
+  const body = await c.req.json<{ token?: unknown; password?: unknown }>()
+    .catch((): { token?: unknown; password?: unknown } => ({}));
+  const token = typeof body.token === "string" ? body.token : "";
+  const password = typeof body.password === "string" ? body.password : "";
+  if (!/^[a-f0-9]{64}$/.test(token)) {
+    return c.json({ message: "Tautan reset tidak valid atau sudah kedaluwarsa." }, 400);
+  }
+  if (password.length < 12 || new TextEncoder().encode(password).length > 72) {
+    return c.json({ message: "Password harus 12-72 byte" }, 400);
+  }
+
+  const tokenHash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const tokenHashHex = Array.from(new Uint8Array(tokenHash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const now = new Date().toISOString();
+  const activeToken = await c.env.DB.prepare(
+    `SELECT t.user_id FROM password_reset_tokens t
+     JOIN users u ON u.id = t.user_id
+     WHERE t.token_hash = ? AND t.used_at IS NULL AND t.expires_at > ?
+       AND u.is_deleted = 0 AND u.is_active = 1 AND u.approval_status = 'approved'`
+  ).bind(tokenHashHex, now).first<{ user_id: string }>();
+  if (!activeToken) {
+    return c.json({ message: "Tautan reset tidak valid atau sudah kedaluwarsa." }, 400);
+  }
+
+  const passwordHash = await hashPassword(password);
+  const auditId = crypto.randomUUID();
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE password_reset_tokens SET used_at = ?
+       WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?`
+    ).bind(now, tokenHashHex, now),
+    c.env.DB.prepare(
+      `UPDATE users SET password_hash = ?, session_version = session_version + 1
+       WHERE id = (
+         SELECT user_id FROM password_reset_tokens
+         WHERE token_hash = ? AND used_at = ? AND expires_at > ?
+       )
+         AND is_deleted = 0 AND is_active = 1 AND approval_status = 'approved'
+         AND changes() = 1`
+    ).bind(passwordHash, tokenHashHex, now, now),
+    c.env.DB.prepare(
+      `INSERT INTO audit_logs (id, user_id, user_nama, user_role, action, details, created_at)
+       SELECT ?, u.id, u.nama, u.role, 'PASSWORD_RESET', 'Password reset through email link', ?
+       FROM users u
+       WHERE u.id = (
+         SELECT user_id FROM password_reset_tokens
+         WHERE token_hash = ? AND used_at = ? AND expires_at > ?
+       )
+         AND changes() = 1`
+    ).bind(auditId, now, tokenHashHex, now, now),
+  ]);
+  if ((results[1]?.meta.changes ?? 0) === 0) {
+    return c.json({ message: "Tautan reset tidak valid atau sudah kedaluwarsa." }, 400);
+  }
+
+  return c.json({ message: "Password berhasil diperbarui. Silakan masuk dengan password baru." });
 });
 
 // GET /api/auth/me - cek sesi

@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import type { Role, User } from "../types";
 
@@ -44,6 +44,7 @@ export default function AdminSettings({ user }: { user: User }) {
   const [saving, setSaving] = useState(false);
   const [approvingUserId, setApprovingUserId] = useState<string | null>(null);
   const [editingUser, setEditingUser] = useState<AdminUser | null>(null);
+  const editFormRef = useRef<HTMLFormElement | null>(null);
   const [editNama, setEditNama] = useState("");
   const [editRole, setEditRole] = useState<Role>("PIC");
   const [editDepartemen, setEditDepartemen] = useState("");
@@ -79,6 +80,12 @@ export default function AdminSettings({ user }: { user: User }) {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (editingUser) {
+      editFormRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [editingUser?.id]);
 
   async function createUser(e: FormEvent) {
     e.preventDefault();
@@ -430,6 +437,7 @@ export default function AdminSettings({ user }: { user: User }) {
                     <td className="p-4 text-right">
                       <div className="flex flex-wrap justify-end gap-x-4 gap-y-2">
                         <button
+                          type="button"
                           onClick={() => startEditing(u)}
                           className="font-bold text-xs uppercase tracking-wider text-teal-300 hover:text-teal-100"
                         >
@@ -437,6 +445,7 @@ export default function AdminSettings({ user }: { user: User }) {
                         </button>
                         {u.approval_status === "pending" ? (
                           <button
+                            type="button"
                             onClick={() => void approveRegistration(u)}
                             disabled={approvingUserId === u.id}
                             className="font-bold text-xs uppercase tracking-wider text-emerald-300 hover:text-emerald-100 disabled:opacity-50"
@@ -445,6 +454,7 @@ export default function AdminSettings({ user }: { user: User }) {
                           </button>
                         ) : (
                           <button
+                            type="button"
                             onClick={() => void toggleActive(u)}
                             disabled={u.id === user.id || u.assigned_plan_count > 0}
                             title={u.assigned_plan_count > 0 ? "Alihkan tindak lanjut yang belum diverifikasi terlebih dahulu" : undefined}
@@ -458,6 +468,7 @@ export default function AdminSettings({ user }: { user: User }) {
                           </button>
                         )}
                         <button
+                          type="button"
                           onClick={() => deleteUser(u)}
                           disabled={u.id === user.id || u.assigned_plan_count > 0}
                           title={u.assigned_plan_count > 0 ? "Alihkan tindak lanjut yang belum diverifikasi terlebih dahulu" : undefined}
@@ -548,7 +559,7 @@ export default function AdminSettings({ user }: { user: User }) {
       </section>
 
       {editingUser && (
-        <form onSubmit={saveUserChanges} className="glass-panel rounded-2xl p-6 space-y-5">
+        <form ref={editFormRef} onSubmit={saveUserChanges} className="glass-panel rounded-2xl p-6 space-y-5">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <h3 className="text-lg font-bold text-white">Edit Pengguna</h3>
