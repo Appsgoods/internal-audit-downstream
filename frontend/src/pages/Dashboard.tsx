@@ -171,7 +171,7 @@ export default function Dashboard({ user }: { user: User }) {
         {monthlyCutoff.length === 0 ? (
           <div className="text-center py-6 text-slate-500 text-sm">Belum ada snapshot cut-off. Data pertama akan terbentuk otomatis pada awal bulan berikutnya.</div>
         ) : (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {monthlyCutoff.map((m) => {
               const pct = m.total > 0 ? Math.round((m.verified / m.total) * 100) : 0;
               return (
@@ -191,7 +191,7 @@ export default function Dashboard({ user }: { user: User }) {
                   </div>
                 </div>
               );
-            })}}
+            })}
           </div>
         )}
       </Panel>
