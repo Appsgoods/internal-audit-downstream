@@ -6,6 +6,7 @@ export type Env = {
     DB: D1Database;
     EVIDENCE_BUCKET: R2Bucket;
     JWT_SECRET: string;
+    ALLOWED_ORIGINS?: string;
     BOOTSTRAP_ADMIN_EMAIL?: string;
     BOOTSTRAP_ADMIN_PASSWORD?: string;
   };
