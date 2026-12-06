@@ -17,6 +17,20 @@ export type ActionPlan = {
   pic_nama: string;
   target_tanggal: string;
   status: string;
+  verification_note?: string | null;
+  verified_at?: string | null;
+};
+
+export type ActionPlanActivity = {
+  id: string;
+  action_plan_id: string;
+  actor_user_id: string;
+  actor_role: Role;
+  activity_type: string;
+  detail: string | null;
+  created_at: string;
+  actor_nama: string;
+  action_plan_name: string;
 };
 
 export type Comment = {
@@ -54,6 +68,7 @@ export type Finding = {
   created_at: string;
   action_plans?: ActionPlan[];
   evidence_files?: EvidenceFile[];
+  activities?: ActionPlanActivity[];
 };
 
 export type DashboardData = {
@@ -66,7 +81,7 @@ export type DashboardData = {
   prioritas: Record<string, number>;
   action_plans: Record<string, number>;
   recent: Finding[];
-  monthly_cutoff: { bulan: string; total: number; closed: number }[];
+  monthly_cutoff: { bulan: string; total: number; followed_up: number; not_followed_up: number; on_progress: number; verified: number }[];
 };
 
 export type AuditLog = {

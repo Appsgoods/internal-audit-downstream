@@ -18,6 +18,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   const [activePlanId, setActivePlanId] = useState<string | null>(null);
 
   async function loadData() {
+    setLoading(true);
     try {
       const [fRes, cRes] = await Promise.all([
         api<{ data: Finding }>(`/api/findings/${findingId}`),
@@ -165,7 +166,13 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                               if (!res.ok) throw new Error("Gagal mengunduh file");
                               const blob = await res.blob();
                               const url = window.URL.createObjectURL(blob);
-                              window.open(url, "_blank");
+                              const anchor = document.createElement("a");
+                              anchor.href = url;
+                              anchor.download = ev.file_name || "evidence";
+                              document.body.appendChild(anchor);
+                              anchor.click();
+                              anchor.remove();
+                              window.setTimeout(() => window.URL.revokeObjectURL(url), 30000);
                             } catch (err) {
                               alert("Gagal membuka file. Pastikan Anda memiliki akses.");
                             }
@@ -190,6 +197,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                         <div>
                           <div className="text-sm font-bold text-white mb-1">PIC: {ap.pic_nama}</div>
                           <div className="text-xs text-slate-400">Target: {ap.target_tanggal} | Status: <span className="text-teal-300">{ap.status}</span></div>
+                          {ap.verification_note && <div className="text-xs text-amber-300 mt-1">Catatan auditor: {ap.verification_note}</div>}
                         </div>
                         <div className="flex items-center gap-2 flex-wrap">
                           {(user.role === "PIC" && ap.pic_id === user.id && ap.status !== "Terverifikasi") && (
@@ -204,7 +212,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                               <button type="button" onClick={() => { const note = window.prompt("Tuliskan catatan perbaikan untuk PIC:"); if (note?.trim()) updateActionPlan(ap.id, "Perlu Perbaikan", note); }} className="bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold px-3 py-2 rounded-lg">Kembalikan</button>
                             </>
                           )}
-                          {user.role !== "PIC" || ap.pic_id === user.id ? (
+                          {ap.status !== "Terverifikasi" && (user.role !== "PIC" || ap.pic_id === user.id) ? (
                             <button
                               onClick={() => triggerUpload(ap.id)}
                               disabled={uploading === ap.id}
@@ -219,6 +227,26 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                   )}
                 </div>
               </div>
+
+              {/* Riwayat aktivitas Action Plan */}
+              {finding?.activities && finding.activities.length > 0 && (
+                <div>
+                  <h3 className="text-xs font-bold text-teal-400 uppercase tracking-widest mb-3">Riwayat Tindak Lanjut</h3>
+                  <div className="space-y-2">
+                    {finding.activities.map((activity) => (
+                      <div key={activity.id} className="bg-white/5 border border-white/10 rounded-xl p-3">
+                        <div className="flex flex-wrap items-center gap-2 text-[10px]">
+                          <strong className="text-slate-200">{activity.actor_nama}</strong>
+                          <span className="text-slate-500">{activity.actor_role}</span>
+                          <span className="text-teal-300">{activity.activity_type.replace(/_/g, " ")}</span>
+                          <time className="ml-auto text-slate-500">{new Date(activity.created_at).toLocaleString("id-ID")}</time>
+                        </div>
+                        <p className="text-xs text-slate-300 mt-1">{activity.detail || activity.action_plan_name}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Komentar */}
               <div>
@@ -257,12 +285,13 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
         {/* Input Komentar (Selalu di Bawah) */}
         <div className="p-4 border-t border-white/10 bg-[#0a111a] flex-shrink-0">
           <form onSubmit={submitComment} className="flex gap-2">
-            <input
-              type="text"
+            <textarea
+              rows={2}
+              maxLength={5000}
               placeholder={editingCommentId ? "Edit komentar..." : "Tulis instruksi atau balasan..."}
               value={newComment}
               onChange={(e) => setNewComment(e.target.value)}
-              className="flex-1 bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-teal-400"
+              className="flex-1 resize-y bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-teal-400"
             />
             <button type="submit" disabled={submitting || !newComment.trim()} className="bg-teal-600 hover:bg-teal-500 text-white font-bold px-6 py-3 rounded-xl disabled:opacity-50">
               {editingCommentId ? "Simpan Edit" : "Kirim"}

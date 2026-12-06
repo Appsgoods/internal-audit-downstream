@@ -59,7 +59,11 @@ const planRows = await runQuery(
   for (const r of planRows.results ?? []) action_plans[r.status] = r.n;
 
   // 4. Overdue
-  const today = new Date().toISOString().slice(0, 10);
+  const dateParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date());
+  const part = (type: string) => dateParts.find((item) => item.type === type)?.value || "";
+  const today = `${part("year")}-${part("month")}-${part("day")}`;
   const overdueRow = await runQuery(
     c.env.DB,
     `SELECT COUNT(*) AS n 
@@ -85,14 +89,17 @@ const planRows = await runQuery(
     c.env.DB,
     `SELECT mc.period AS bulan,
             COUNT(mci.action_plan_id) AS total,
-            SUM(CASE WHEN mci.status_at_cutoff = 'Terverifikasi' THEN 1 ELSE 0 END) AS closed
+            COALESCE(SUM(CASE WHEN mci.followup_flag = 'Sudah' THEN 1 ELSE 0 END), 0) AS followed_up,
+            COALESCE(SUM(CASE WHEN mci.followup_flag = 'Belum' THEN 1 ELSE 0 END), 0) AS not_followed_up,
+            COALESCE(SUM(CASE WHEN mci.is_on_progress = 1 THEN 1 ELSE 0 END), 0) AS on_progress,
+            COALESCE(SUM(CASE WHEN mci.status_at_cutoff = 'Terverifikasi' THEN 1 ELSE 0 END), 0) AS verified
      FROM monthly_cutoffs mc
      LEFT JOIN monthly_cutoff_items mci ON mci.monthly_cutoff_id = mc.id
      WHERE mc.generation_status = 'Selesai' ${isPIC ? "AND mci.pic_id = ?" : ""}
      GROUP BY mc.period
      ORDER BY mc.period DESC LIMIT 6`,
     isPIC ? [user.id] : []
-  ).all<{ bulan: string; total: number; closed: number }>();
+  ).all<{ bulan: string; total: number; followed_up: number; not_followed_up: number; on_progress: number; verified: number }>();
 
   return c.json({
     role: user.role,

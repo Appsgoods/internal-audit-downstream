@@ -14,6 +14,7 @@ function runQuery(db: D1Database, sql: string, binds: unknown[]) {
 }
 
 app.get("/pics", async (c) => {
+  if (c.get("user").role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
   const rows = await c.env.DB.prepare(
     "SELECT id, nama, departemen FROM users WHERE role = 'PIC' AND is_active = 1 ORDER BY nama LIMIT 200"
   ).all();
@@ -46,7 +47,16 @@ app.get("/:id", async (c) => {
      FROM evidence_files ef JOIN action_plans ap ON ap.id = ef.action_plan_id
      WHERE ef.finding_id = ? AND ap.archived_at IS NULL${user.role === "PIC" ? " AND ap.pic_id = ?" : ""}`,
     user.role === "PIC" ? [id, user.id] : [id]).all();
-  return c.json({ data: { ...finding, action_plans: plans.results || [], evidence_files: evidence.results || [] } });
+  const activities = await runQuery(c.env.DB,
+    `SELECT a.id, a.action_plan_id, a.actor_user_id, a.actor_role, a.activity_type,
+            a.detail, a.created_at, u.nama AS actor_nama, ap.tindakan AS action_plan_name
+     FROM action_plan_activities a
+     JOIN action_plans ap ON ap.id = a.action_plan_id
+     JOIN users u ON u.id = a.actor_user_id
+     WHERE ap.finding_id = ? AND ap.archived_at IS NULL${user.role === "PIC" ? " AND ap.pic_id = ?" : ""}
+     ORDER BY a.created_at DESC LIMIT 200`,
+    user.role === "PIC" ? [id, user.id] : [id]).all();
+  return c.json({ data: { ...finding, action_plans: plans.results || [], evidence_files: evidence.results || [], activities: activities.results || [] } });
 });
 
 app.get("/", async (c) => {
@@ -61,9 +71,18 @@ app.get("/", async (c) => {
   const binds: unknown[] = [];
   if (q) { where.push("(f.judul LIKE ? OR f.no_laporan LIKE ? OR f.nama_pt LIKE ?)"); binds.push(`%${q}%`, `%${q}%`, `%${q}%`); }
   if (status === "open") where.push("f.status != 'Closed'");
-  else if (status === "overdue") where.push(`EXISTS (
-    SELECT 1 FROM action_plans ap3 WHERE ap3.finding_id = f.id AND ap3.archived_at IS NULL
-    AND ap3.status != 'Terverifikasi' AND ap3.target_tanggal < date('now'))`);
+  else if (status === "overdue") {
+    const dateParts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
+    }).formatToParts(new Date());
+    const part = (type: string) => dateParts.find((item) => item.type === type)?.value || "";
+    const today = `${part("year")}-${part("month")}-${part("day")}`;
+    where.push(`EXISTS (
+      SELECT 1 FROM action_plans ap3 WHERE ap3.finding_id = f.id AND ap3.archived_at IS NULL
+      AND ap3.status != 'Terverifikasi' AND ap3.target_tanggal < ?
+    )`);
+    binds.push(today);
+  }
   else if (status) {
     if (!STATUSES.includes(status)) return c.json({ message: "Filter status tidak valid" }, 400);
     where.push("f.status = ?"); binds.push(status);
@@ -141,7 +160,7 @@ app.patch("/:id", async (c) => {
   const allowed: Record<string, string> = {
     judul: "judul", deskripsi: "deskripsi", action_plan: "action_plan", no_laporan: "no_laporan",
     periode: "periode", nama_pt: "nama_pt", prioritas: "prioritas", tipe_risiko: "tipe_risiko",
-    nilai_temuan: "nilai_temuan", status: "status",
+    nilai_temuan: "nilai_temuan",
   };
   const updates: string[] = [];
   const values: unknown[] = [];
@@ -183,21 +202,47 @@ app.patch("/:id", async (c) => {
     }
     updates.push(`${column} = ?`); values.push(value);
   }
+  if (b.status !== undefined) return c.json({ message: "Status temuan dikelola otomatis melalui proses verifikasi Action Plan" }, 400);
   if (!updates.length && picId === undefined && targetDate === undefined) return c.json({ message: "Tidak ada data untuk diubah" }, 400);
-  updates.push("updated_at = ?"); values.push(new Date().toISOString()); values.push(id);
-  await c.env.DB.prepare(`UPDATE findings SET ${updates.join(", ")} WHERE id = ?`).bind(...values).run();
-  if (picId !== undefined || targetDate !== undefined || b.action_plan !== undefined) {
-    const plan = await c.env.DB.prepare("SELECT id FROM action_plans WHERE finding_id = ? AND archived_at IS NULL ORDER BY created_at ASC LIMIT 1")
-      .bind(id).first<{ id: string }>();
-    if (!plan) return c.json({ message: "Action Plan aktif tidak ditemukan; perubahan PIC/target tidak dapat diterapkan" }, 409);
+
+  const needsPlanUpdate = picId !== undefined || targetDate !== undefined || b.action_plan !== undefined;
+  let plan: { id: string; status: string } | null = null;
+  const now = new Date().toISOString();
+  if (needsPlanUpdate) {
+    plan = await c.env.DB.prepare("SELECT id, status FROM action_plans WHERE finding_id = ? AND archived_at IS NULL ORDER BY created_at ASC LIMIT 1")
+      .bind(id).first<{ id: string; status: string }>();
+    if (!plan) return c.json({ message: "Action Plan aktif tidak ditemukan; perubahan tidak dapat diterapkan" }, 409);
+    if (plan.status === "Terverifikasi") return c.json({ message: "Action Plan yang sudah diverifikasi tidak dapat diubah" }, 409);
+  }
+
+  updates.push("updated_at = ?");
+  values.push(now);
+  values.push(id);
+  const statements = [
+    c.env.DB.prepare(`UPDATE findings SET ${updates.join(", ")} WHERE id = ? AND archived_at IS NULL`).bind(...values),
+  ];
+  if (plan) {
     const planUpdates: string[] = [];
     const planValues: unknown[] = [];
     if (picId !== undefined) { planUpdates.push("pic_id = ?"); planValues.push(picId); }
     if (targetDate !== undefined) { planUpdates.push("target_tanggal = ?"); planValues.push(targetDate); }
     if (b.action_plan !== undefined) { planUpdates.push("tindakan = ?"); planValues.push(String(b.action_plan).trim()); }
-    planUpdates.push("updated_at = ?"); planValues.push(new Date().toISOString()); planValues.push(plan.id);
-    await c.env.DB.prepare(`UPDATE action_plans SET ${planUpdates.join(", ")} WHERE id = ?`).bind(...planValues).run();
+    planUpdates.push("updated_at = ?");
+    planValues.push(now);
+    planValues.push(plan.id);
+    statements.push(c.env.DB.prepare(`UPDATE action_plans SET ${planUpdates.join(", ")} WHERE id = ? AND archived_at IS NULL`).bind(...planValues));
+    const activityDetails = [
+      picId !== undefined ? "PIC diperbarui" : "",
+      targetDate !== undefined ? `Target diperbarui menjadi ${targetDate}` : "",
+      b.action_plan !== undefined ? "Uraian Action Plan diperbarui" : "",
+    ].filter(Boolean).join("; ");
+    statements.push(c.env.DB.prepare(`INSERT INTO action_plan_activities
+      (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, created_at)
+      SELECT ?, ?, ?, ?, 'AUDITOR_EDIT', ?, ? WHERE changes() > 0`)
+      .bind(crypto.randomUUID(), plan.id, user.id, user.role, activityDetails, now));
   }
+  const result = await c.env.DB.batch(statements);
+  if (result.some((item) => !item.success)) return c.json({ message: "Perubahan temuan gagal disimpan" }, 500);
   await writeLog(c.env.DB, user, "EDIT_FINDING", `Mengedit temuan ID: ${id}`);
   return c.json({ message: "Temuan diupdate" });
 });
@@ -236,6 +281,7 @@ app.patch("/:id/action-plans/:planId", async (c) => {
     if (plan.pic_id !== user.id) return c.json({ message: "Anda bukan PIC untuk Action Plan ini" }, 403);
     if (!["Jalan", "Selesai"].includes(nextStatus)) return c.json({ message: "PIC hanya dapat mengubah status menjadi Jalan atau Selesai" }, 400);
     if (plan.status === "Terverifikasi") return c.json({ message: "Action Plan yang sudah diverifikasi tidak dapat diubah PIC" }, 409);
+    if (plan.status === "Selesai" && nextStatus === "Jalan") return c.json({ message: "Action Plan sudah dikirim dan sedang menunggu verifikasi auditor" }, 409);
     if (nextStatus === "Selesai") {
       const evidence = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM evidence_files WHERE action_plan_id = ?")
         .bind(planId).first<{ n: number }>();
@@ -244,36 +290,42 @@ app.patch("/:id/action-plans/:planId", async (c) => {
   } else if (user.role === "Auditor" || user.role === "Admin") {
     if (!["Terverifikasi", "Perlu Perbaikan"].includes(nextStatus)) return c.json({ message: "Auditor hanya dapat memverifikasi atau mengembalikan Action Plan" }, 400);
     if (nextStatus === "Perlu Perbaikan" && !note) return c.json({ message: "Catatan perbaikan wajib diisi" }, 400);
-    if (plan.status !== "Selesai" && plan.status !== "Perlu Perbaikan") return c.json({ message: "Action Plan belum dikirim PIC untuk diverifikasi" }, 409);
+    if (plan.status !== "Selesai") return c.json({ message: "Action Plan harus dikirim ulang oleh PIC sebelum diverifikasi auditor" }, 409);
   } else {
     return c.json({ message: "Akses ditolak" }, 403);
   }
 
   const now = new Date().toISOString();
   const verifiedAt = nextStatus === "Terverifikasi" ? now : null;
-  const verifiedBy = user.role === "PIC" ? null : user.id;
-  await c.env.DB.prepare(`UPDATE action_plans
-    SET status = ?, verified_by = ?, verified_at = ?, verification_note = ?, updated_at = ?
-    WHERE id = ? AND finding_id = ? AND archived_at IS NULL`)
-    .bind(nextStatus, verifiedBy, verifiedAt, note || null, now, planId, findingId).run();
-
+  const verifiedBy = nextStatus === "Terverifikasi" ? user.id : null;
   const activityType = user.role === "PIC" ? "PIC_SUBMIT" : nextStatus === "Terverifikasi" ? "AUDITOR_VERIFY" : "AUDITOR_RETURN";
   const detail = note || `Status diubah dari ${plan.status} menjadi ${nextStatus}`;
-  await c.env.DB.prepare(`INSERT INTO action_plan_activities
-    (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)`)
-    .bind(crypto.randomUUID(), planId, user.id, user.role, activityType, detail, now).run();
+  const transition = await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE action_plans
+      SET status = ?, verified_by = ?, verified_at = ?, verification_note = ?, updated_at = ?
+      WHERE id = ? AND finding_id = ? AND archived_at IS NULL AND status = ?`)
+      .bind(nextStatus, verifiedBy, verifiedAt, note || null, now, planId, findingId, plan.status),
+    c.env.DB.prepare(`INSERT INTO action_plan_activities
+      (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, created_at)
+      SELECT ?, ?, ?, ?, ?, ?, ? WHERE changes() > 0`)
+      .bind(crypto.randomUUID(), planId, user.id, user.role, activityType, detail, now),
+  ]);
+  if ((transition[0]?.meta?.changes ?? 0) !== 1) {
+    return c.json({ message: "Status Action Plan berubah oleh pengguna lain. Muat ulang data dan coba kembali." }, 409);
+  }
 
   const counts = await c.env.DB.prepare(`SELECT COUNT(*) AS total,
     SUM(CASE WHEN status = 'Terverifikasi' THEN 1 ELSE 0 END) AS verified,
     SUM(CASE WHEN status = 'Perlu Perbaikan' THEN 1 ELSE 0 END) AS returned,
-    SUM(CASE WHEN status IN ('Jalan', 'Selesai') THEN 1 ELSE 0 END) AS active
+    SUM(CASE WHEN status = 'Selesai' THEN 1 ELSE 0 END) AS waiting,
+    SUM(CASE WHEN status = 'Jalan' THEN 1 ELSE 0 END) AS in_progress
     FROM action_plans WHERE finding_id = ? AND archived_at IS NULL`)
-    .bind(findingId).first<{ total: number; verified: number | null; returned: number | null; active: number | null }>();
-  let findingStatus = "In Progress";
-  if (counts && counts.total > 0 && counts.verified === counts.total) findingStatus = "Closed";
+    .bind(findingId).first<{ total: number; verified: number | null; returned: number | null; waiting: number | null; in_progress: number | null }>();
+  let findingStatus = "Open";
+  if (counts && counts.total > 0 && (counts.verified ?? 0) === counts.total) findingStatus = "Closed";
   else if ((counts?.returned ?? 0) > 0) findingStatus = "Perlu Perbaikan";
-  else if (nextStatus === "Selesai") findingStatus = "Menunggu Verifikasi";
+  else if ((counts?.waiting ?? 0) > 0) findingStatus = "Menunggu Verifikasi";
+  else if ((counts?.in_progress ?? 0) > 0) findingStatus = "In Progress";
   await c.env.DB.prepare("UPDATE findings SET status = ?, updated_at = ? WHERE id = ?")
     .bind(findingStatus, now, findingId).run();
 

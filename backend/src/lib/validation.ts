@@ -12,6 +12,7 @@ export function validateUpload(contentType: string | null, size: number): string
   if (!ALLOWED_MIME.includes(contentType)) {
     return "Hanya file PDF, Excel, Word, PPT, atau Gambar yang diizinkan";
   }
+  if (!Number.isFinite(size) || size <= 0) return "File kosong atau ukuran file tidak valid";
   if (size > MAX_UPLOAD_BYTES) return "Ukuran file maksimal 10MB";
   return null;
 }
@@ -22,5 +23,8 @@ export function isValidEmail(email: string): boolean {
 
 export function isValidDate(date: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
-  return !isNaN(Date.parse(date));
+  const [year, month, day] = date.split("-").map(Number);
+  if (year < 1900 || month < 1 || month > 12 || day < 1) return false;
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return day <= daysInMonth;
 }

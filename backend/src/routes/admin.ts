@@ -27,7 +27,7 @@ app.post("/users", async (c) => {
     return c.json({ message: "Nama, email, password, dan role wajib diisi" }, 400);
   }
   if (!isValidEmail(email)) return c.json({ message: "Format email tidak valid" }, 400);
-  if (password.length < 6) return c.json({ message: "Password minimal 6 karakter" }, 400);
+  if (password.length < 10) return c.json({ message: "Password minimal 10 karakter" }, 400);
   if (!["Admin", "Auditor", "PIC"].includes(role)) {
     return c.json({ message: "Role tidak valid" }, 400);
   }
@@ -40,6 +40,7 @@ app.post("/users", async (c) => {
   await c.env.DB.prepare(
     "INSERT INTO users (id, nama, email, password_hash, role, departemen, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)"
   ).bind(id, nama, email, hash, role, departemen, new Date().toISOString()).run();
+  await writeLog(c.env.DB, c.get("user"), "CREATE_USER", `Membuat akun ${email} dengan role ${role}`);
 
   return c.json({ id }, 201);
 });
@@ -49,21 +50,34 @@ app.patch("/users/:id", async (c) => {
   const self = c.get("user");
   const id = c.req.param("id");
   const body = await c.req.json<any>().catch(() => ({}));
+  if (body.is_active !== undefined && ![true, false, 0, 1].includes(body.is_active)) {
+    return c.json({ message: "Status aktif harus berupa boolean atau 0/1" }, 400);
+  }
+  if (body.role !== undefined && !["Admin", "Auditor", "PIC"].includes(body.role)) {
+    return c.json({ message: "Role tidak valid" }, 400);
+  }
+  const willDeactivate = body.is_active === false || body.is_active === 0;
   const target = await c.env.DB.prepare("SELECT id, role, is_active, nama FROM users WHERE id = ?")
     .bind(id).first<{ id: string; role: string; is_active: number; nama: string }>();
   if (!target) return c.json({ message: "Pengguna tidak ditemukan" }, 404);
 
-  // Lindungi akses terakhir agar sistem tidak kehilangan seluruh Admin aktif.
-  const removesAdminAccess = target.role === "Admin" &&
-    ((body.role !== undefined && body.role !== "Admin") || body.is_active === false);
-  if (removesAdminAccess) {
-    const admins = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'Admin' AND is_active = 1")
-      .first<{ n: number }>();
-    if ((admins?.n ?? 0) <= 1) return c.json({ message: "Perubahan ditolak: minimal harus ada satu Admin aktif." }, 409);
+  const removesPicResponsibility = target.role === "PIC" &&
+    (willDeactivate || (body.role !== undefined && body.role !== "PIC"));
+  if (removesPicResponsibility) {
+    const assigned = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM action_plans
+      WHERE pic_id = ? AND archived_at IS NULL AND status != 'Terverifikasi'`)
+      .bind(id).first<{ n: number }>();
+    if ((assigned?.n ?? 0) > 0) {
+      return c.json({ message: `PIC masih memiliki ${assigned?.n ?? 0} Action Plan yang belum terverifikasi. Alihkan penanggung jawab terlebih dahulu.` }, 409);
+    }
   }
 
+  // Proteksi jumlah Admin aktif juga diterapkan di klausa UPDATE agar aman dari dua perubahan bersamaan.
+  const removesAdminAccess = target.role === "Admin" &&
+    ((body.role !== undefined && body.role !== "Admin") || willDeactivate);
+
   // Cegah admin menonaktifkan akun sendiri
-  if (self.id === id && body.is_active === false) {
+  if (self.id === id && willDeactivate) {
     return c.json({ message: "Anda tidak bisa menonaktifkan akun sendiri" }, 400);
   }
 
@@ -92,8 +106,8 @@ app.patch("/users/:id", async (c) => {
     binds.push(body.departemen ? String(body.departemen).trim() : null);
   }
   if (body.password !== undefined) {
-    if (String(body.password).length < 6) {
-      return c.json({ message: "Password minimal 6 karakter" }, 400);
+    if (String(body.password).length < 10) {
+      return c.json({ message: "Password minimal 10 karakter" }, 400);
     }
     updates.push("password_hash = ?");
     binds.push(await hashPassword(String(body.password)));
@@ -102,10 +116,16 @@ app.patch("/users/:id", async (c) => {
   if (updates.length === 0) return c.json({ message: "Tidak ada data untuk diubah" }, 400);
 
   binds.push(id);
+  const guard = removesAdminAccess
+    ? " AND (role != 'Admin' OR is_active != 1 OR (SELECT COUNT(*) FROM users WHERE role = 'Admin' AND is_active = 1) > 1)"
+    : "";
   const result = await c.env.DB.prepare(
-    `UPDATE users SET ${updates.join(", ")} WHERE id = ?`
+    `UPDATE users SET ${updates.join(", ")} WHERE id = ?${guard}`
   ).bind(...binds).run();
   if (!result.success) return c.json({ message: "Gagal memperbarui pengguna" }, 500);
+  if ((result.meta?.changes ?? 0) !== 1) {
+    return c.json({ message: "Perubahan ditolak: minimal harus ada satu Admin aktif." }, 409);
+  }
   await writeLog(c.env.DB, self, "EDIT_USER", `Memperbarui akun ${target.nama} (${id})`);
 
   return c.json({ message: "User diperbarui" });

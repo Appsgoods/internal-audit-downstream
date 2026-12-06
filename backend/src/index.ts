@@ -14,12 +14,16 @@ import evidenceRoutes from "./routes/evidence";
 const app = new Hono<Env>();
 
 app.use("*", cors({
-  origin: (origin) => {
+  origin: (origin, c) => {
     if (!origin) return "";
-    if (origin === "http://localhost:5173" || origin === "http://localhost:4173" ||
-        origin === "https://friendly-engine-xr5g9jj75757fjvp-5173.app.github.dev" ||
-        origin === "https://internal-audit-downstream.pages.dev" ||
-        /^https:\/\/[a-z0-9-]+\.pages\.dev$/.test(origin)) return origin;
+    const configured = (c.env.ALLOWED_ORIGINS || "").split(",").map((item: string) => item.trim()).filter(Boolean);
+    const builtIn = [
+      "http://localhost:5173",
+      "http://localhost:4173",
+      "https://friendly-engine-xr5g9jj75757fjvp-5173.app.github.dev",
+      "https://internal-audit-downstream.pages.dev",
+    ];
+    if (builtIn.includes(origin) || configured.includes(origin)) return origin;
     return "";
   },
   allowHeaders: ["Content-Type", "Authorization"],
@@ -27,7 +31,17 @@ app.use("*", cors({
   credentials: true,
 }));
 
-app.get("/health", (c) => c.json({ status: "ok", app: "IA-DS" }));
+app.get("/health", async (c) => {
+  if (!c.env.JWT_SECRET || c.env.JWT_SECRET.length < 32) {
+    return c.json({ status: "degraded", app: "IA-DS", configuration: "JWT_SECRET missing or too short" }, 503);
+  }
+  try {
+    await c.env.DB.prepare("SELECT 1 AS ok").first();
+    return c.json({ status: "ok", app: "IA-DS", database: "connected" });
+  } catch {
+    return c.json({ status: "degraded", app: "IA-DS", database: "unavailable" }, 503);
+  }
+});
 app.route("/api/auth", authRoutes);
 
 // Lindungi endpoint root dan seluruh subpath; beberapa router memakai GET "/" tanpa segmen tambahan.
@@ -68,10 +82,12 @@ async function generateMonthlyCutoff(db: D1Database, period: string) {
   if (existing?.generation_status === "Selesai") return;
   const cutoffId = existing?.id || crypto.randomUUID();
 
+  // Simpan header lebih dahulu agar kegagalan proses dapat dicoba ulang pada cron berikutnya.
+  await db.prepare(`INSERT OR IGNORE INTO monthly_cutoffs
+    (id, period, period_start, period_end, generation_status)
+    VALUES (?, ?, ?, ?, 'Berjalan')`).bind(cutoffId, period, periodStart, periodEnd).run();
+
   await db.batch([
-    db.prepare(`INSERT OR IGNORE INTO monthly_cutoffs
-      (id, period, period_start, period_end, generation_status)
-      VALUES (?, ?, ?, ?, 'Berjalan')`).bind(cutoffId, period, periodStart, periodEnd),
     db.prepare("DELETE FROM monthly_cutoff_items WHERE monthly_cutoff_id = ?").bind(cutoffId),
     db.prepare(`INSERT INTO monthly_cutoff_items
       (id, monthly_cutoff_id, action_plan_id, finding_id, pic_id, followup_flag,
@@ -114,10 +130,17 @@ const worker = {
     const year = Number(part("year"));
     const month = Number(part("month"));
     const day = part("day");
-    if (!year || !month || day !== "01") return;
-    const date = new Date(Date.UTC(year, month - 2, 1));
-    const period = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
-    ctx.waitUntil(generateMonthlyCutoff(env.DB, period));
+    if (!year || !month) return;
+    if (day === "01") {
+      const date = new Date(Date.UTC(year, month - 2, 1));
+      const period = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+      ctx.waitUntil(generateMonthlyCutoff(env.DB, period));
+      return;
+    }
+    // Jika snapshot gagal di tanggal 1 dan masih berstatus Berjalan, coba ulang harian.
+    const pending = await env.DB.prepare("SELECT period FROM monthly_cutoffs WHERE generation_status = 'Berjalan' ORDER BY period DESC LIMIT 1")
+      .first<{ period: string }>();
+    if (pending?.period) ctx.waitUntil(generateMonthlyCutoff(env.DB, pending.period));
   },
 };
 
