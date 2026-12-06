@@ -217,4 +217,68 @@ app.delete("/:id", async (c) => {
   return c.json({ message: "Temuan diarsipkan" });
 });
 
+
+app.patch("/:id/action-plans/:planId", async (c) => {
+  const user = c.get("user");
+  const findingId = c.req.param("id");
+  const planId = c.req.param("planId");
+  const body = await c.req.json<any>().catch(() => ({}));
+  const finding = await c.env.DB.prepare("SELECT id, archived_at FROM findings WHERE id = ?")
+    .bind(findingId).first<{ id: string; archived_at: string | null }>();
+  if (!finding || finding.archived_at) return c.json({ message: "Temuan tidak ditemukan atau sudah diarsipkan" }, 404);
+  const plan = await c.env.DB.prepare("SELECT id, pic_id, status FROM action_plans WHERE id = ? AND finding_id = ? AND archived_at IS NULL")
+    .bind(planId, findingId).first<{ id: string; pic_id: string; status: string }>();
+  if (!plan) return c.json({ message: "Action Plan tidak ditemukan" }, 404);
+  const nextStatus = String(body.status || "");
+  const note = typeof body.verification_note === "string" ? body.verification_note.trim().slice(0, 2000) : "";
+
+  if (user.role === "PIC") {
+    if (plan.pic_id !== user.id) return c.json({ message: "Anda bukan PIC untuk Action Plan ini" }, 403);
+    if (!["Jalan", "Selesai"].includes(nextStatus)) return c.json({ message: "PIC hanya dapat mengubah status menjadi Jalan atau Selesai" }, 400);
+    if (plan.status === "Terverifikasi") return c.json({ message: "Action Plan yang sudah diverifikasi tidak dapat diubah PIC" }, 409);
+    if (nextStatus === "Selesai") {
+      const evidence = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM evidence_files WHERE action_plan_id = ?")
+        .bind(planId).first<{ n: number }>();
+      if ((evidence?.n ?? 0) < 1) return c.json({ message: "Unggah minimal satu bukti sebelum mengirim tindak lanjut untuk verifikasi" }, 409);
+    }
+  } else if (user.role === "Auditor" || user.role === "Admin") {
+    if (!["Terverifikasi", "Perlu Perbaikan"].includes(nextStatus)) return c.json({ message: "Auditor hanya dapat memverifikasi atau mengembalikan Action Plan" }, 400);
+    if (nextStatus === "Perlu Perbaikan" && !note) return c.json({ message: "Catatan perbaikan wajib diisi" }, 400);
+    if (plan.status !== "Selesai" && plan.status !== "Perlu Perbaikan") return c.json({ message: "Action Plan belum dikirim PIC untuk diverifikasi" }, 409);
+  } else {
+    return c.json({ message: "Akses ditolak" }, 403);
+  }
+
+  const now = new Date().toISOString();
+  const verifiedAt = nextStatus === "Terverifikasi" ? now : null;
+  const verifiedBy = user.role === "PIC" ? null : user.id;
+  await c.env.DB.prepare(`UPDATE action_plans
+    SET status = ?, verified_by = ?, verified_at = ?, verification_note = ?, updated_at = ?
+    WHERE id = ? AND finding_id = ? AND archived_at IS NULL`)
+    .bind(nextStatus, verifiedBy, verifiedAt, note || null, now, planId, findingId).run();
+
+  const activityType = user.role === "PIC" ? "PIC_SUBMIT" : nextStatus === "Terverifikasi" ? "AUDITOR_VERIFY" : "AUDITOR_RETURN";
+  const detail = note || `Status diubah dari ${plan.status} menjadi ${nextStatus}`;
+  await c.env.DB.prepare(`INSERT INTO action_plan_activities
+    (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`)
+    .bind(crypto.randomUUID(), planId, user.id, user.role, activityType, detail, now).run();
+
+  const counts = await c.env.DB.prepare(`SELECT COUNT(*) AS total,
+    SUM(CASE WHEN status = 'Terverifikasi' THEN 1 ELSE 0 END) AS verified,
+    SUM(CASE WHEN status = 'Perlu Perbaikan' THEN 1 ELSE 0 END) AS returned,
+    SUM(CASE WHEN status IN ('Jalan', 'Selesai') THEN 1 ELSE 0 END) AS active
+    FROM action_plans WHERE finding_id = ? AND archived_at IS NULL`)
+    .bind(findingId).first<{ total: number; verified: number | null; returned: number | null; active: number | null }>();
+  let findingStatus = "In Progress";
+  if (counts && counts.total > 0 && counts.verified === counts.total) findingStatus = "Closed";
+  else if ((counts?.returned ?? 0) > 0) findingStatus = "Perlu Perbaikan";
+  else if (nextStatus === "Selesai") findingStatus = "Menunggu Verifikasi";
+  await c.env.DB.prepare("UPDATE findings SET status = ?, updated_at = ? WHERE id = ?")
+    .bind(findingStatus, now, findingId).run();
+
+  await writeLog(c.env.DB, user, activityType, `Action Plan ${planId}: ${detail}`);
+  return c.json({ message: nextStatus === "Terverifikasi" ? "Action Plan berhasil diverifikasi" : nextStatus === "Perlu Perbaikan" ? "Action Plan dikembalikan kepada PIC" : "Tindak lanjut berhasil diperbarui", status: nextStatus, finding_status: findingStatus });
+});
+
 export default app;
