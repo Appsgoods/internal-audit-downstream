@@ -21,6 +21,18 @@ export type ActionPlan = {
   verified_at?: string | null;
 };
 
+export type ActionPlanActivity = {
+  id: string;
+  action_plan_id: string;
+  actor_user_id: string;
+  actor_role: Role;
+  activity_type: string;
+  detail: string | null;
+  created_at: string;
+  actor_nama: string;
+  action_plan_name: string;
+};
+
 export type Comment = {
   id: string;
   finding_id: string;
@@ -56,6 +68,7 @@ export type Finding = {
   created_at: string;
   action_plans?: ActionPlan[];
   evidence_files?: EvidenceFile[];
+  activities?: ActionPlanActivity[];
 };
 
 export type DashboardData = {
