@@ -14,6 +14,7 @@ function runQuery(db: D1Database, sql: string, binds: unknown[]) {
 }
 
 app.get("/pics", async (c) => {
+  if (c.get("user").role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
   const rows = await c.env.DB.prepare(
     "SELECT id, nama, departemen FROM users WHERE role = 'PIC' AND is_active = 1 ORDER BY nama LIMIT 200"
   ).all();
@@ -141,7 +142,7 @@ app.patch("/:id", async (c) => {
   const allowed: Record<string, string> = {
     judul: "judul", deskripsi: "deskripsi", action_plan: "action_plan", no_laporan: "no_laporan",
     periode: "periode", nama_pt: "nama_pt", prioritas: "prioritas", tipe_risiko: "tipe_risiko",
-    nilai_temuan: "nilai_temuan", status: "status",
+    nilai_temuan: "nilai_temuan",
   };
   const updates: string[] = [];
   const values: unknown[] = [];
@@ -244,7 +245,7 @@ app.patch("/:id/action-plans/:planId", async (c) => {
   } else if (user.role === "Auditor" || user.role === "Admin") {
     if (!["Terverifikasi", "Perlu Perbaikan"].includes(nextStatus)) return c.json({ message: "Auditor hanya dapat memverifikasi atau mengembalikan Action Plan" }, 400);
     if (nextStatus === "Perlu Perbaikan" && !note) return c.json({ message: "Catatan perbaikan wajib diisi" }, 400);
-    if (plan.status !== "Selesai" && plan.status !== "Perlu Perbaikan") return c.json({ message: "Action Plan belum dikirim PIC untuk diverifikasi" }, 409);
+    if (plan.status !== "Selesai") return c.json({ message: "Action Plan harus dikirim ulang oleh PIC sebelum diverifikasi auditor" }, 409);
   } else {
     return c.json({ message: "Akses ditolak" }, 403);
   }
@@ -267,13 +268,15 @@ app.patch("/:id/action-plans/:planId", async (c) => {
   const counts = await c.env.DB.prepare(`SELECT COUNT(*) AS total,
     SUM(CASE WHEN status = 'Terverifikasi' THEN 1 ELSE 0 END) AS verified,
     SUM(CASE WHEN status = 'Perlu Perbaikan' THEN 1 ELSE 0 END) AS returned,
-    SUM(CASE WHEN status IN ('Jalan', 'Selesai') THEN 1 ELSE 0 END) AS active
+    SUM(CASE WHEN status = 'Selesai' THEN 1 ELSE 0 END) AS waiting,
+    SUM(CASE WHEN status = 'Jalan' THEN 1 ELSE 0 END) AS in_progress
     FROM action_plans WHERE finding_id = ? AND archived_at IS NULL`)
-    .bind(findingId).first<{ total: number; verified: number | null; returned: number | null; active: number | null }>();
-  let findingStatus = "In Progress";
-  if (counts && counts.total > 0 && counts.verified === counts.total) findingStatus = "Closed";
+    .bind(findingId).first<{ total: number; verified: number | null; returned: number | null; waiting: number | null; in_progress: number | null }>();
+  let findingStatus = "Open";
+  if (counts && counts.total > 0 && (counts.verified ?? 0) === counts.total) findingStatus = "Closed";
   else if ((counts?.returned ?? 0) > 0) findingStatus = "Perlu Perbaikan";
-  else if (nextStatus === "Selesai") findingStatus = "Menunggu Verifikasi";
+  else if ((counts?.waiting ?? 0) > 0) findingStatus = "Menunggu Verifikasi";
+  else if ((counts?.in_progress ?? 0) > 0) findingStatus = "In Progress";
   await c.env.DB.prepare("UPDATE findings SET status = ?, updated_at = ? WHERE id = ?")
     .bind(findingStatus, now, findingId).run();
 
