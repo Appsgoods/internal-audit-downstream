@@ -89,14 +89,17 @@ const planRows = await runQuery(
     c.env.DB,
     `SELECT mc.period AS bulan,
             COUNT(mci.action_plan_id) AS total,
-            SUM(CASE WHEN mci.status_at_cutoff = 'Terverifikasi' THEN 1 ELSE 0 END) AS closed
+            SUM(CASE WHEN mci.followup_flag = 'Sudah' THEN 1 ELSE 0 END) AS followed_up,
+            SUM(CASE WHEN mci.followup_flag = 'Belum' THEN 1 ELSE 0 END) AS not_followed_up,
+            SUM(CASE WHEN mci.is_on_progress = 1 THEN 1 ELSE 0 END) AS on_progress,
+            SUM(CASE WHEN mci.status_at_cutoff = 'Terverifikasi' THEN 1 ELSE 0 END) AS verified
      FROM monthly_cutoffs mc
      LEFT JOIN monthly_cutoff_items mci ON mci.monthly_cutoff_id = mc.id
      WHERE mc.generation_status = 'Selesai' ${isPIC ? "AND mci.pic_id = ?" : ""}
      GROUP BY mc.period
      ORDER BY mc.period DESC LIMIT 6`,
     isPIC ? [user.id] : []
-  ).all<{ bulan: string; total: number; closed: number }>();
+  ).all<{ bulan: string; total: number; followed_up: number; not_followed_up: number; on_progress: number; verified: number }>();
 
   return c.json({
     role: user.role,
