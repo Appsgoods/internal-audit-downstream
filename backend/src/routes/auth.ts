@@ -50,7 +50,8 @@ app.post("/login", async (c) => {
   const passwordOk = !!user && user.is_active === 1 && await verifyPassword(password, user.password_hash);
 
   if (!passwordOk) {
-    const nextCount = (attempt?.failed_count ?? 0) + 1;
+    const previousCount = attempt?.locked_until && attempt.locked_until <= nowIso ? 0 : (attempt?.failed_count ?? 0);
+    const nextCount = previousCount + 1;
     const lockedUntil = nextCount >= MAX_FAILED
       ? new Date(now.getTime() + LOCK_MINUTES * 60000).toISOString() : null;
     await c.env.DB.prepare(

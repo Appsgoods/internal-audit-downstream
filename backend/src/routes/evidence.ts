@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
 import { validateUpload } from "../lib/validation";
+import { writeLog } from "../lib/audit";
 
 const app = new Hono<Env>();
 
@@ -15,12 +16,13 @@ app.post("/upload", async (c) => {
   const validation = validateUpload(file.type, file.size);
   if (validation) return c.json({ message: validation }, 400);
 
-  const plan = await c.env.DB.prepare(`SELECT ap.id, ap.pic_id FROM action_plans ap
+  const plan = await c.env.DB.prepare(`SELECT ap.id, ap.pic_id, ap.status FROM action_plans ap
     JOIN findings f ON f.id = ap.finding_id
     WHERE ap.id = ? AND ap.finding_id = ? AND ap.archived_at IS NULL AND f.archived_at IS NULL`)
-    .bind(actionPlanId, findingId).first<{id:string;pic_id:string}>();
+    .bind(actionPlanId, findingId).first<{id:string;pic_id:string;status:string}>();
   if (!plan) return c.json({ message: "Action plan atau temuan tidak ditemukan" }, 404);
   if (user.role === "PIC" && plan.pic_id !== user.id) return c.json({ message: "Akses ditolak" }, 403);
+  if (plan.status === "Terverifikasi") return c.json({ message: "Action Plan sudah diverifikasi; bukti tidak dapat diubah" }, 409);
 
   const extByMime: Record<string,string> = {
     "application/pdf":"pdf","image/jpeg":"jpg","image/png":"png","image/webp":"webp",
@@ -34,13 +36,24 @@ app.post("/upload", async (c) => {
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   try {
-    await c.env.DB.prepare(`INSERT INTO evidence_files
-      (id, action_plan_id, finding_id, uploaded_by, r2_key, file_name, content_type, size_bytes, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .bind(id, actionPlanId, findingId, user.id, r2Key, file.name.slice(0,255), file.type, file.size, now).run();
+    await c.env.DB.batch([
+      c.env.DB.prepare(`INSERT INTO evidence_files
+        (id, action_plan_id, finding_id, uploaded_by, r2_key, file_name, content_type, size_bytes, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(id, actionPlanId, findingId, user.id, r2Key, file.name.slice(0,255), file.type, file.size, now),
+      c.env.DB.prepare(`INSERT INTO action_plan_activities
+        (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, created_at)
+        VALUES (?, ?, ?, ?, 'EVIDENCE_UPLOAD', ?, ?)`)
+        .bind(crypto.randomUUID(), actionPlanId, user.id, user.role, `Mengunggah bukti: ${file.name.slice(0, 200)}`, now),
+    ]);
   } catch (error) {
     await c.env.EVIDENCE_BUCKET.delete(r2Key);
     throw error;
+  }
+  try {
+    await writeLog(c.env.DB, user, "UPLOAD_EVIDENCE", `Mengunggah bukti untuk Action Plan ${actionPlanId}: ${file.name.slice(0, 200)}`);
+  } catch (error) {
+    console.error("Audit log evidence upload failed:", error);
   }
   return c.json({ id, file_name: file.name }, 201);
 });
