@@ -10,6 +10,7 @@ type PT = { id: string; nama: string; };
 
 export default function FindingsList({ user }: { user: User }) {
   const canCreate = user.role === "Admin" || user.role === "Auditor";
+  const canDelete = user.role === "Admin";
   const [searchParams] = useSearchParams();
   const initialStatus = searchParams.get("status") || "";
 
@@ -159,7 +160,7 @@ export default function FindingsList({ user }: { user: User }) {
                       {canCreate && (
                         <>
                           <button onClick={() => { setEditData(f); setShowForm(false); window.scrollTo(0,0); }} className="text-amber-400 hover:text-amber-300 font-bold text-xs">Edit</button>
-                          <button onClick={() => handleDelete(f.id)} className="text-red-400 hover:text-red-300 font-bold text-xs">Hapus</button>
+                          {canDelete && <button onClick={() => handleDelete(f.id)} className="text-red-400 hover:text-red-300 font-bold text-xs">Arsipkan</button>}
                         </>
                       )}
                     </td>
@@ -213,7 +214,6 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
     tipe_risiko: initialData?.tipe_risiko || "Risiko Operasional",
     nilai_temuan: initialData?.nilai_temuan || 0,
     prioritas: initialData?.prioritas || "Sedang",
-    status: initialData?.status || "Open", // <--- Field Status
     pic_id: initialData?.action_plans?.[0]?.pic_id || "",
     target_tanggal: initialData?.action_plans?.[0]?.target_tanggal || "",
   });
@@ -312,18 +312,6 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
       <div>
         <label className={labelClass}>Nilai Temuan (Rp) - Opsional</label>
         <input type="number" value={form.nilai_temuan} onChange={e => setForm({...form, nilai_temuan: Number(e.target.value)})} className={inputClass} placeholder="0" />
-      </div>
-
-      {/* STATUS DROPDOWN (BARU) */}
-      <div>
-        <label className={labelClass}>Status Temuan</label>
-        <select value={form.status} onChange={e => setForm({...form, status: e.target.value})} className={`${inputClass} appearance-none text-teal-300 font-bold`}>
-          <option value="Open">Open</option>
-          <option value="In Progress">In Progress</option>
-          <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
-          <option value="Perlu Perbaikan">Perlu Perbaikan</option>
-          <option value="Closed">Closed</option>
-        </select>
       </div>
 
       <div>
