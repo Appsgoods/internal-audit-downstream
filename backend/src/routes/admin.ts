@@ -130,7 +130,8 @@ app.post("/action-plans/reassign", async (c) => {
 // GET /api/admin/users
 app.get("/users", async (c) => {
   const rows = await c.env.DB.prepare(
-    `SELECT u.id, u.nama, u.email, u.role, u.departemen, u.is_active, u.created_at,
+    `SELECT u.id, u.nama, u.email, u.role, u.departemen, u.is_active,
+            u.approval_status, u.created_at,
             (SELECT COUNT(*) FROM action_plans ap
              JOIN findings f ON f.id = ap.finding_id
              WHERE ap.pic_id = u.id AND ap.archived_at IS NULL
@@ -182,9 +183,47 @@ app.patch("/users/:id", async (c) => {
   const body = await c.req.json<any>().catch(() => ({}));
 
   const current = await c.env.DB.prepare(
-    "SELECT id, nama, email, role, departemen, is_active FROM users WHERE id = ? AND is_deleted = 0"
-  ).bind(id).first<{ id: string; nama: string; email: string; role: string; departemen: string | null; is_active: number }>();
+    "SELECT id, nama, email, role, departemen, is_active, approval_status FROM users WHERE id = ? AND is_deleted = 0"
+  ).bind(id).first<{
+    id: string;
+    nama: string;
+    email: string;
+    role: string;
+    departemen: string | null;
+    is_active: number;
+    approval_status: "pending" | "approved";
+  }>();
   if (!current) return c.json({ message: "User tidak ditemukan" }, 404);
+
+  if (body.approve !== undefined) {
+    if (body.approve !== true || Object.keys(body).length !== 1) {
+      return c.json({ message: "Permintaan persetujuan tidak valid" }, 400);
+    }
+    if (current.approval_status !== "pending" || current.is_active === 1) {
+      return c.json({ message: "Pendaftaran ini sudah diproses" }, 409);
+    }
+    const approval = await c.env.DB.batch([
+      c.env.DB.prepare(
+        `UPDATE users
+         SET approval_status = 'approved', is_active = 1, session_version = session_version + 1
+         WHERE id = ? AND is_deleted = 0 AND approval_status = 'pending' AND is_active = 0`
+      ).bind(id),
+      auditLogStatementAfterChange(
+        c.env.DB,
+        self,
+        "APPROVE_REGISTRATION",
+        JSON.stringify({ email: current.email, role: current.role })
+      ),
+    ]);
+    if ((approval[0]?.meta.changes ?? 0) === 0) {
+      return c.json({ message: "Pendaftaran sudah diproses oleh Admin lain. Muat ulang daftar." }, 409);
+    }
+    return c.json({ message: "Pendaftaran disetujui dan akun berhasil diaktifkan." });
+  }
+
+  if (current.approval_status === "pending" && body.is_active === true) {
+    return c.json({ message: "Setujui pendaftaran terlebih dahulu untuk mengaktifkan akun" }, 409);
+  }
 
   if (self.id === id && body.role !== undefined && body.role !== current.role) {
     return c.json({ message: "Anda tidak bisa mengubah role akun sendiri" }, 400);

@@ -9,9 +9,13 @@ const env = {
   JWT_SECRET: "test-only-secret",
 };
 
-test("public registration is disabled", async () => {
-  const response = await app.request("/api/auth/register", { method: "POST" }, env);
-  assert.equal(response.status, 403);
+test("public registration requires valid details", async () => {
+  const response = await app.request(
+    "/api/auth/register",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) },
+    env
+  );
+  assert.equal(response.status, 400);
 });
 
 test("health endpoint checks D1 readiness", async () => {

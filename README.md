@@ -39,7 +39,7 @@ The Worker uses the `DB` D1 binding and `EVIDENCE_BUCKET` R2 binding defined in 
 - `BOOTSTRAP_ADMIN_EMAIL`
 - `BOOTSTRAP_ADMIN_PASSWORD`
 
-The bootstrap credentials are used only while no undeleted account exists. After the first Admin is created, add accounts through Admin Settings. Public registration is disabled.
+The bootstrap credentials are used only while no approved account exists, so pending self-registrations cannot block first Admin setup. Users can request an account from the login page; registrations are created as inactive PIC accounts and remain visible in Admin Settings until an Admin approves and activates them. Admins may adjust a registrant's role before approval. Existing users and Admin-created accounts remain approved by default. Apply migration `0013_user_registration_approval.sql` before deploying this workflow.
 
 Login failures are counted in a rolling 15-minute window per email; five failures lock the account for five minutes. IP attempts are limited per five-minute window. Expired rate-limit rows are pruned on login.
 Password resets and access-role changes revoke the affected user's existing sessions. Notification events for assignments, verification decisions, comments, and submission-to-review are delivered in-app to the assigned PIC or active Admin/Auditor users as applicable. The inbox is scoped to the signed-in user.

@@ -12,6 +12,7 @@ const LOCK_MINUTES = 5;
 const ATTEMPT_WINDOW_MINUTES = 15;
 const IP_WINDOW_SECONDS = 5 * 60;
 const MAX_IP_FAILED = 20;
+const MAX_REGISTRATIONS_PER_IP = 5;
 
 async function hashIp(ip: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip));
@@ -67,8 +68,10 @@ app.post("/login", async (c) => {
     }
   }
 
-  // Bootstrap admin only when no undeleted account remains.
-  const userCount = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE is_deleted = 0")
+  // Pending registrations do not block initial Admin setup.
+  const userCount = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM users WHERE is_deleted = 0 AND approval_status = 'approved'"
+  )
     .first<{ n: number }>();
   if ((userCount?.n ?? 0) === 0) {
     const bootEmail = c.env.BOOTSTRAP_ADMIN_EMAIL?.toLowerCase().trim();
@@ -88,12 +91,16 @@ app.post("/login", async (c) => {
 
   // Cari user
   const user = await c.env.DB.prepare(
-    "SELECT id, nama, email, password_hash, role, departemen, is_active, session_version FROM users WHERE email = ? AND is_deleted = 0"
+    "SELECT id, nama, email, password_hash, role, departemen, is_active, approval_status, session_version FROM users WHERE email = ? AND is_deleted = 0"
   ).bind(email).first<any>();
 
   let passwordOk = false;
-  if (user && user.is_active === 1) {
+  if (user && user.approval_status === "approved" && user.is_active === 1) {
     passwordOk = await verifyPassword(password, user.password_hash);
+  }
+
+  if (user?.approval_status === "pending" && await verifyPassword(password, user.password_hash)) {
+    return c.json({ message: "Pendaftaran Anda sedang menunggu persetujuan Admin." }, 403);
   }
 
   if (!user || user.is_active !== 1 || !passwordOk) {
@@ -152,10 +159,65 @@ app.post("/login", async (c) => {
     },
   });
 });
-// Keep the old URL explicit while preventing public account and role creation.
-app.post("/register", (c) =>
-  c.json({ message: "Pendaftaran publik dinonaktifkan. Hubungi Admin untuk membuat akun." }, 403)
-);
+app.post("/register", async (c) => {
+  const body = await c.req.json<Record<string, unknown>>().catch((): Record<string, unknown> => ({}));
+  const nama = typeof body.nama === "string" ? body.nama.trim() : "";
+  const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+  const password = typeof body.password === "string" ? body.password : "";
+  const departemen = typeof body.departemen === "string" ? body.departemen.trim() : "";
+
+  if (!nama || nama.length > 160 || !email || !password) {
+    return c.json({ message: "Nama, email, dan password wajib diisi; nama maksimal 160 karakter" }, 400);
+  }
+  if (!isValidEmail(email)) return c.json({ message: "Format email tidak valid" }, 400);
+  if (password.length < 12 || new TextEncoder().encode(password).length > 72) {
+    return c.json({ message: "Password harus 12-72 byte" }, 400);
+  }
+  if (departemen.length > 200) return c.json({ message: "Departemen maksimal 200 karakter" }, 400);
+
+  const clientIp = c.req.header("CF-Connecting-IP");
+  if (clientIp) {
+    const windowStart = Math.floor(Date.now() / 1000 / IP_WINDOW_SECONDS) * IP_WINDOW_SECONDS;
+    await c.env.DB.prepare(
+      "DELETE FROM registration_ip_attempts WHERE window_start < ?"
+    ).bind(windowStart).run();
+    const ipHash = await hashIp(clientIp);
+    const attempt = await c.env.DB.prepare(
+      `INSERT INTO registration_ip_attempts (ip_hash, window_start, request_count)
+       VALUES (?, ?, 1)
+       ON CONFLICT(ip_hash, window_start)
+       DO UPDATE SET request_count = request_count + 1
+       RETURNING request_count`
+    ).bind(ipHash, windowStart).first<{ request_count: number }>();
+    if ((attempt?.request_count ?? 0) > MAX_REGISTRATIONS_PER_IP) {
+      return c.json({ message: "Terlalu banyak permintaan pendaftaran. Coba lagi dalam beberapa menit." }, 429);
+    }
+  }
+
+  const exists = await c.env.DB.prepare(
+    "SELECT id FROM users WHERE email = ?"
+  ).bind(email).first();
+  if (exists) return c.json({ message: "Email sudah terdaftar" }, 409);
+
+  const id = crypto.randomUUID();
+  const passwordHash = await hashPassword(password);
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO users
+       (id, nama, email, password_hash, role, departemen, is_active, approval_status, created_at)
+       VALUES (?, ?, ?, ?, 'PIC', ?, 0, 'pending', ?)`
+    ).bind(id, nama, email, passwordHash, departemen || null, new Date().toISOString()).run();
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("UNIQUE")) {
+      return c.json({ message: "Email sudah terdaftar" }, 409);
+    }
+    throw error;
+  }
+
+  return c.json({
+    message: "Pendaftaran berhasil. Akun menunggu persetujuan Admin sebelum dapat digunakan.",
+  }, 201);
+});
 
 // GET /api/auth/me - cek sesi
 app.get("/me", auth, async (c) => {

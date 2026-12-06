@@ -18,6 +18,7 @@ export const users = sqliteTable("users", {
   role: text("role").notNull(),
   departemen: text("departemen"),
   isActive: integer("is_active").notNull().default(1),
+  approvalStatus: text("approval_status").notNull().default("approved"),
   isDeleted: integer("is_deleted").notNull().default(0),
   createdAt: text("created_at").notNull(),
 }, (table) => [

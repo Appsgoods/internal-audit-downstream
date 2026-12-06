@@ -3,11 +3,16 @@ import { api, setToken } from "../lib/api";
 import type { User } from "../types";
 
 export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
+  const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [nama, setNama] = useState("");
+  const [departemen, setDepartemen] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [registrationMessage, setRegistrationMessage] = useState<string | null>(null);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -26,6 +31,39 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleRegister(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setRegistrationMessage(null);
+    if (password !== confirmPassword) {
+      setError("Konfirmasi password tidak sama.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const response = await api<{ message: string }>("/api/auth/register", {
+        method: "POST",
+        body: JSON.stringify({ nama, email, password, departemen }),
+      });
+      setRegistrationMessage(response.message);
+      setNama("");
+      setPassword("");
+      setConfirmPassword("");
+      setDepartemen("");
+      setMode("login");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Pendaftaran gagal");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function switchMode(nextMode: "login" | "register") {
+    setMode(nextMode);
+    setError(null);
+    setRegistrationMessage(null);
   }
 
   const inputClass = "w-full rounded-xl border border-white/10 bg-[#09131d]/75 px-4 py-3.5 text-sm text-white placeholder:text-slate-500 transition focus:border-teal-300/70 focus:bg-[#0b1722] focus:outline-none";
@@ -89,23 +127,63 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
             <div className="rounded-[1.75rem] border border-white/[0.09] bg-[#101b27]/90 p-6 shadow-[0_28px_90px_rgba(0,0,0,0.38)] backdrop-blur-xl sm:p-9">
               <div className="mb-8">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-teal-200/75">Ruang kerja internal</p>
-                <h1 className="mt-3 text-3xl font-semibold tracking-tight text-white">Selamat datang kembali</h1>
-                <p className="mt-2 text-sm leading-6 text-slate-400">Masuk untuk melanjutkan pemantauan audit Anda.</p>
+                <h1 className="mt-3 text-3xl font-semibold tracking-tight text-white">
+                  {mode === "login" ? "Selamat datang kembali" : "Daftar akun"}
+                </h1>
+                <p className="mt-2 text-sm leading-6 text-slate-400">
+                  {mode === "login"
+                    ? "Masuk untuk melanjutkan pemantauan audit Anda."
+                    : "Akun baru akan aktif setelah disetujui Admin."}
+                </p>
               </div>
 
+              {registrationMessage && (
+                <div role="status" className="mb-5 rounded-xl border border-emerald-400/20 bg-emerald-400/[0.08] px-4 py-3 text-sm leading-5 text-emerald-100">
+                  {registrationMessage}
+                </div>
+              )}
               {error && (
                 <div role="alert" className="mb-5 rounded-xl border border-rose-400/20 bg-rose-400/[0.08] px-4 py-3 text-sm leading-5 text-rose-200">
                   {error}
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="space-y-5">
+              <form onSubmit={mode === "login" ? handleSubmit : handleRegister} className="space-y-5">
+                {mode === "register" && (
+                  <>
+                    <div>
+                      <label htmlFor="register-name" className="mb-2 block text-xs font-semibold text-slate-300">Nama lengkap</label>
+                      <input
+                        id="register-name"
+                        type="text"
+                        autoComplete="name"
+                        maxLength={160}
+                        required
+                        value={nama}
+                        onChange={(e) => setNama(e.target.value)}
+                        className={inputClass}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="register-department" className="mb-2 block text-xs font-semibold text-slate-300">Departemen (opsional)</label>
+                      <input
+                        id="register-department"
+                        type="text"
+                        autoComplete="organization-title"
+                        maxLength={200}
+                        value={departemen}
+                        onChange={(e) => setDepartemen(e.target.value)}
+                        className={inputClass}
+                      />
+                    </div>
+                  </>
+                )}
                 <div>
                   <label htmlFor="login-email" className="mb-2 block text-xs font-semibold text-slate-300">Email</label>
                   <input
                     id="login-email"
                     type="email"
-                    autoComplete="username"
+                    autoComplete={mode === "login" ? "username" : "email"}
                     required
                     placeholder="nama@perusahaan.co.id"
                     value={email}
@@ -117,13 +195,16 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
                 <div>
                   <div className="mb-2 flex items-center justify-between">
                     <label htmlFor="login-password" className="text-xs font-semibold text-slate-300">Kata sandi</label>
-                    <span className="text-[10px] font-medium uppercase tracking-[0.12em] text-slate-500">Akses terproteksi</span>
+                    <span className="text-[10px] font-medium uppercase tracking-[0.12em] text-slate-500">
+                      {mode === "login" ? "Akses terproteksi" : "Minimal 12 karakter"}
+                    </span>
                   </div>
                   <div className="relative">
                     <input
                       id="login-password"
                       type={showPassword ? "text" : "password"}
-                      autoComplete="current-password"
+                      autoComplete={mode === "login" ? "current-password" : "new-password"}
+                      minLength={mode === "register" ? 12 : undefined}
                       required
                       placeholder="Masukkan kata sandi"
                       value={password}
@@ -140,6 +221,21 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
                     </button>
                   </div>
                 </div>
+                {mode === "register" && (
+                  <div>
+                    <label htmlFor="register-confirm-password" className="mb-2 block text-xs font-semibold text-slate-300">Konfirmasi password</label>
+                    <input
+                      id="register-confirm-password"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete="new-password"
+                      minLength={12}
+                      required
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      className={inputClass}
+                    />
+                  </div>
+                )}
 
                 <button
                   type="submit"
@@ -153,12 +249,22 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
                     </>
                   ) : (
                     <>
-                      Masuk ke workspace
+                      {mode === "login" ? "Masuk ke workspace" : "Kirim pendaftaran"}
                       <span aria-hidden="true" className="transition-transform group-hover:translate-x-0.5">→</span>
                     </>
                   )}
                 </button>
               </form>
+              <p className="mt-5 text-center text-xs text-slate-400">
+                {mode === "login" ? "Belum memiliki akun?" : "Sudah memiliki akun?"}{" "}
+                <button
+                  type="button"
+                  onClick={() => switchMode(mode === "login" ? "register" : "login")}
+                  className="font-semibold text-teal-200 hover:text-white"
+                >
+                  {mode === "login" ? "Daftar di sini" : "Masuk"}
+                </button>
+              </p>
               <p className="mt-7 border-t border-white/[0.07] pt-5 text-center text-[10px] font-medium tracking-[0.16em] text-slate-500">
                 V.1 Y7U IA-Downstream
               </p>

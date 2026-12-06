@@ -3,6 +3,7 @@ import test from "node:test";
 import { sign } from "hono/jwt";
 import { unzipSync } from "fflate";
 import { app } from "../src/index";
+import { hashPassword } from "../src/lib/password";
 
 const jwtSecret = "route-test-secret";
 const picUser = {
@@ -107,6 +108,158 @@ test("PIC cannot update another PIC's Action Plan", async () => {
   );
   assert.equal(response.status, 403);
   assert.equal(calls.some((call) => call.method === "run" || call.method === "batch"), false);
+});
+
+test("self-registration creates an inactive PIC account awaiting Admin approval", async () => {
+  const { env, calls } = testEnv({
+    first: () => null,
+  });
+  const response = await app.request(
+    "/api/auth/register",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        nama: "New User",
+        email: "  new.user@example.test ",
+        password: "a-secure-password",
+        departemen: "Audit",
+        role: "Admin",
+      }),
+    },
+    env
+  );
+  assert.equal(response.status, 201);
+  const insert = calls.find((call) => call.method === "run" && call.sql.includes("INSERT INTO users"));
+  assert.ok(insert);
+  assert.match(insert.sql, /VALUES \(\?, \?, \?, \?, 'PIC', \?, 0, 'pending', \?\)/);
+  assert.equal(insert.values[2], "new.user@example.test");
+  assert.equal(insert.values[4], "Audit");
+  const body = await response.json() as { message: string };
+  assert.match(body.message, /menunggu persetujuan Admin/);
+});
+
+test("pending registration cannot log in before Admin approval", async () => {
+  const password = "a-secure-password";
+  const passwordHash = await hashPassword(password);
+  const { env } = testEnv({
+    first: (sql) => {
+      if (sql.includes("SELECT failed_count, locked_until FROM login_attempts")) return null;
+      if (sql.includes("SELECT COUNT(*) AS n FROM users WHERE is_deleted = 0 AND approval_status")) return { n: 1 };
+      if (sql.includes("password_hash, role, departemen, is_active, approval_status")) {
+        return {
+          id: "new-user",
+          nama: "New User",
+          email: "new.user@example.test",
+          password_hash: passwordHash,
+          role: "PIC",
+          departemen: null,
+          is_active: 0,
+          approval_status: "pending",
+        };
+      }
+      return null;
+    },
+  });
+  const response = await app.request(
+    "/api/auth/login",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "new.user@example.test", password }),
+    },
+    env
+  );
+  assert.equal(response.status, 403);
+  assert.match((await response.json() as { message: string }).message, /menunggu persetujuan Admin/);
+});
+
+test("Admin approval activates a pending registration and revokes existing sessions", async () => {
+  const admin = { id: "admin-1", nama: "Admin", email: "admin@example.test", role: "Admin" as const };
+  const pendingUser = {
+    id: "new-user",
+    nama: "New User",
+    email: "new.user@example.test",
+    role: "PIC",
+    departemen: null,
+    is_active: 0,
+    approval_status: "pending",
+  };
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("session_version FROM users WHERE id = ?")) return admin;
+      if (sql.includes("approval_status FROM users WHERE id = ?")) return pendingUser;
+      return null;
+    },
+  });
+  const response = await app.request(
+    "/api/admin/users/new-user",
+    {
+      method: "PATCH",
+      headers: { ...(await authHeader(admin.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({ approve: true }),
+    },
+    env
+  );
+  assert.equal(response.status, 200);
+  const approval = calls.find((call) => call.method === "batch");
+  assert.match(approval?.sql ?? "", /approval_status = 'approved', is_active = 1, session_version = session_version \+ 1/);
+});
+
+test("pending registrations cannot be activated without Admin approval", async () => {
+  const admin = { id: "admin-1", nama: "Admin", email: "admin@example.test", role: "Admin" as const };
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("session_version FROM users WHERE id = ?")) return admin;
+      if (sql.includes("approval_status FROM users WHERE id = ?")) {
+        return {
+          id: "new-user",
+          nama: "New User",
+          email: "new.user@example.test",
+          role: "PIC",
+          departemen: null,
+          is_active: 0,
+          approval_status: "pending",
+        };
+      }
+      return null;
+    },
+  });
+  const response = await app.request(
+    "/api/admin/users/new-user",
+    {
+      method: "PATCH",
+      headers: { ...(await authHeader(admin.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({ is_active: true }),
+    },
+    env
+  );
+  assert.equal(response.status, 409);
+  assert.equal(calls.some((call) => call.method === "batch"), false);
+});
+
+test("self-registration limits requests from the same IP", async () => {
+  const { env, calls } = testEnv({
+    first: (sql) => sql.includes("RETURNING request_count") ? { request_count: 6 } : null,
+  });
+  const response = await app.request(
+    "/api/auth/register",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "CF-Connecting-IP": "203.0.113.8",
+      },
+      body: JSON.stringify({
+        nama: "New User",
+        email: "new.user@example.test",
+        password: "a-secure-password",
+      }),
+    },
+    env
+  );
+  assert.equal(response.status, 429);
+  assert.equal(calls.some((call) => call.sql.includes("SELECT id FROM users WHERE email = ?")), false);
 });
 
 test("PIC can transition an owned Action Plan to its next allowed status", async () => {
@@ -390,7 +543,7 @@ test("login expires old failure windows and prunes old IP rate-limit windows", a
     first: (sql) => {
       if (sql.includes("SELECT failed_count, locked_until FROM login_attempts")) return null;
       if (sql.includes("SELECT failed_count FROM login_ip_attempts")) return null;
-      if (sql.includes("SELECT COUNT(*) AS n FROM users WHERE is_deleted = 0")) return { n: 1 };
+      if (sql.includes("SELECT COUNT(*) AS n FROM users WHERE is_deleted = 0 AND approval_status = 'approved'")) return { n: 1 };
       if (sql.includes("SELECT id, nama, email, password_hash")) return null;
       if (sql.includes("RETURNING failed_count, locked_until")) {
         assert.match(sql, /login_attempts\.locked_until IS NULL OR login_attempts\.locked_until <= \?/);
@@ -455,7 +608,7 @@ test("admin role changes recheck last-admin protection atomically and revoke ses
   const { env, calls } = testEnv({
     first: (sql) => {
       if (sql.includes("session_version FROM users WHERE id = ?")) return adminUser;
-      if (sql.includes("SELECT id, nama, email, role, departemen, is_active FROM users")) return targetAdmin;
+      if (sql.includes("SELECT id, nama, email, role, departemen, is_active, approval_status FROM users")) return { ...targetAdmin, approval_status: "approved" };
       if (sql.includes("SELECT COUNT(*) AS n FROM action_plans ap")) return { n: 0 };
       if (sql.includes("COUNT(*) AS n FROM users WHERE role = 'Admin'")) return { n: 2 };
       return null;
@@ -482,7 +635,7 @@ test("admin password resets increment the session version", async () => {
   const { env, calls } = testEnv({
     first: (sql) => {
       if (sql.includes("session_version FROM users WHERE id = ?")) return adminUser;
-      if (sql.includes("SELECT id, nama, email, role, departemen, is_active FROM users")) return targetUser;
+      if (sql.includes("SELECT id, nama, email, role, departemen, is_active, approval_status FROM users")) return { ...targetUser, approval_status: "approved" };
       return null;
     },
   });
@@ -547,7 +700,7 @@ test("admin cannot change the role of a user with unfinished action plans", asyn
   const { env, calls } = testEnv({
     first: (sql) => {
       if (sql.includes("SELECT id, nama, email, role, departemen, session_version FROM users")) return adminUser;
-      if (sql.includes("SELECT id, nama, email, role, departemen, is_active FROM users")) return targetUser;
+      if (sql.includes("SELECT id, nama, email, role, departemen, is_active, approval_status FROM users")) return { ...targetUser, approval_status: "approved" };
       if (sql.includes("SELECT COUNT(*) AS n FROM action_plans ap")) return { n: 1 };
       return null;
     },

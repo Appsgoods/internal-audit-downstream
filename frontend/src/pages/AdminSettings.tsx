@@ -2,7 +2,12 @@ import { FormEvent, useEffect, useState } from "react";
 import { api } from "../lib/api";
 import type { Role, User } from "../types";
 
-type AdminUser = User & { is_active: number; created_at: string; assigned_plan_count: number };
+type AdminUser = User & {
+  is_active: number;
+  approval_status: "pending" | "approved";
+  created_at: string;
+  assigned_plan_count: number;
+};
 type MasterPt = { id: string; nama: string };
 type ReassignablePlan = {
   id: string;
@@ -29,7 +34,7 @@ export default function AdminSettings({ user }: { user: User }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [userSearch, setUserSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<Role | "all">("all");
-  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive" | "pending">("all");
 
   const [nama, setNama] = useState("");
   const [email, setEmail] = useState("");
@@ -37,6 +42,7 @@ export default function AdminSettings({ user }: { user: User }) {
   const [role, setRole] = useState<Role>("PIC");
   const [departemen, setDepartemen] = useState("");
   const [saving, setSaving] = useState(false);
+  const [approvingUserId, setApprovingUserId] = useState<string | null>(null);
   const [editingUser, setEditingUser] = useState<AdminUser | null>(null);
   const [editNama, setEditNama] = useState("");
   const [editRole, setEditRole] = useState<Role>("PIC");
@@ -181,6 +187,26 @@ export default function AdminSettings({ user }: { user: User }) {
     }
   }
 
+  async function approveRegistration(u: AdminUser) {
+    setError(null);
+    setNotice(null);
+    setApprovingUserId(u.id);
+    try {
+      await api(`/api/admin/users/${u.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ approve: true }),
+      });
+      const refreshed = await load();
+      setNotice(refreshed
+        ? `Pendaftaran ${u.nama} disetujui dan akun sudah aktif.`
+        : "Pendaftaran disetujui, tetapi daftar gagal diperbarui. Coba muat ulang.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal menyetujui pendaftaran");
+    } finally {
+      setApprovingUserId(null);
+    }
+  }
+
   async function deleteUser(u: AdminUser) {
     if (!confirm(`Hapus akun ${u.nama} (${u.email})? Akses akan dicabut dan histori temuan tetap disimpan.`)) return;
     setError(null);
@@ -241,14 +267,28 @@ export default function AdminSettings({ user }: { user: User }) {
       .some((value) => value.toLocaleLowerCase().includes(query));
     const matchesRole = roleFilter === "all" || u.role === roleFilter;
     const matchesStatus = statusFilter === "all" ||
-      (statusFilter === "active" ? u.is_active === 1 : u.is_active !== 1);
+      (statusFilter === "pending"
+        ? u.approval_status === "pending"
+        : statusFilter === "active"
+          ? u.approval_status === "approved" && u.is_active === 1
+          : u.approval_status === "approved" && u.is_active !== 1);
     return matchesQuery && matchesRole && matchesStatus;
   });
+  const pendingRegistrationCount = users.filter((u) => u.approval_status === "pending").length;
 
   return (
     <div className="space-y-6 animate-fadeIn">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <h2 className="text-xl font-black text-white tracking-wide">Manajemen Pengguna</h2>
+        {pendingRegistrationCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setStatusFilter("pending")}
+            className="rounded-xl border border-amber-300/25 bg-amber-300/10 px-4 py-2 text-sm font-semibold text-amber-100 hover:bg-amber-300/15"
+          >
+            {pendingRegistrationCount} pendaftaran menunggu persetujuan
+          </button>
+        )}
       </div>
 
       {error && (
@@ -334,10 +374,11 @@ export default function AdminSettings({ user }: { user: User }) {
             <select
               id="admin-user-status"
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as "all" | "active" | "inactive")}
+              onChange={(e) => setStatusFilter(e.target.value as "all" | "active" | "inactive" | "pending")}
               className={`${inputClass} appearance-none`}
             >
               <option value="all">Semua status</option>
+              <option value="pending">Menunggu persetujuan</option>
               <option value="active">Aktif</option>
               <option value="inactive">Nonaktif</option>
             </select>
@@ -377,11 +418,13 @@ export default function AdminSettings({ user }: { user: User }) {
                     </td>
                     <td className="p-4">
                       <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
-                        u.is_active === 1 
+                        u.approval_status === "pending"
+                          ? "bg-amber-500/20 text-amber-200 border-amber-400/30"
+                          : u.is_active === 1
                           ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' 
                           : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
                       }`}>
-                        {u.is_active === 1 ? "Aktif" : "Nonaktif"}
+                        {u.approval_status === "pending" ? "Menunggu persetujuan" : u.is_active === 1 ? "Aktif" : "Nonaktif"}
                       </span>
                     </td>
                     <td className="p-4 text-right">
@@ -392,18 +435,28 @@ export default function AdminSettings({ user }: { user: User }) {
                         >
                           Edit
                         </button>
-                        <button
-                          onClick={() => toggleActive(u)}
-                          disabled={u.id === user.id || u.assigned_plan_count > 0}
-                          title={u.assigned_plan_count > 0 ? "Alihkan tindak lanjut yang belum diverifikasi terlebih dahulu" : undefined}
-                          className={`font-bold text-xs uppercase tracking-wider transition-colors ${
-                            u.is_active === 1
-                              ? "text-amber-400 hover:text-amber-300 disabled:text-slate-600"
-                              : "text-teal-400 hover:text-teal-300"
-                          }`}
-                        >
-                          {u.is_active === 1 ? "Nonaktifkan" : "Aktifkan Akun"}
-                        </button>
+                        {u.approval_status === "pending" ? (
+                          <button
+                            onClick={() => void approveRegistration(u)}
+                            disabled={approvingUserId === u.id}
+                            className="font-bold text-xs uppercase tracking-wider text-emerald-300 hover:text-emerald-100 disabled:opacity-50"
+                          >
+                            {approvingUserId === u.id ? "Menyetujui…" : "Setujui & aktifkan"}
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => void toggleActive(u)}
+                            disabled={u.id === user.id || u.assigned_plan_count > 0}
+                            title={u.assigned_plan_count > 0 ? "Alihkan tindak lanjut yang belum diverifikasi terlebih dahulu" : undefined}
+                            className={`font-bold text-xs uppercase tracking-wider transition-colors ${
+                              u.is_active === 1
+                                ? "text-amber-400 hover:text-amber-300 disabled:text-slate-600"
+                                : "text-teal-400 hover:text-teal-300"
+                            }`}
+                          >
+                            {u.is_active === 1 ? "Nonaktifkan" : "Aktifkan Akun"}
+                          </button>
+                        )}
                         <button
                           onClick={() => deleteUser(u)}
                           disabled={u.id === user.id || u.assigned_plan_count > 0}
