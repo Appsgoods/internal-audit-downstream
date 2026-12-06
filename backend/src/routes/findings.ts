@@ -174,6 +174,10 @@ app.patch("/:id", async (c) => {
   if (!updates.length) return c.json({ message: "Tidak ada data untuk diubah" }, 400);
   updates.push("updated_at = ?"); values.push(new Date().toISOString()); values.push(id);
   await c.env.DB.prepare(`UPDATE findings SET ${updates.join(", ")} WHERE id = ?`).bind(...values).run();
+  if (b.action_plan !== undefined) {
+    const plan = await c.env.DB.prepare("SELECT id FROM action_plans WHERE finding_id = ? AND archived_at IS NULL ORDER BY created_at ASC LIMIT 1").bind(id).first<{id:string}>();
+    if (plan) await c.env.DB.prepare("UPDATE action_plans SET tindakan = ?, updated_at = ? WHERE id = ?").bind(String(b.action_plan).trim(), new Date().toISOString(), plan.id).run();
+  }
   await writeLog(c.env.DB, user, "EDIT_FINDING", `Mengedit temuan ID: ${id}`);
   return c.json({ message: "Temuan diupdate" });
 });
