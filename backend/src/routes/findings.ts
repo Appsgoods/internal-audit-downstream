@@ -11,7 +11,7 @@ function runQuery(db: D1Database, sql: string, binds: unknown[]) {
 }
 
 app.get("/pics", async (c) => {
-  const rows = await c.env.DB.prepare("SELECT id, nama, departemen FROM users WHERE role = 'PIC' AND is_active = 1 ORDER BY nama LIMIT 200").all();
+  const rows = await c.env.DB.prepare("SELECT id, nama, email, departemen FROM users WHERE role = 'PIC' AND is_active = 1 AND is_deleted = 0 ORDER BY nama LIMIT 200").all();
   return c.json({ data: rows.results });
 });
 
@@ -36,7 +36,20 @@ app.get("/:id", async (c) => {
   const picPlanFilter = user.role === "PIC" ? "AND ap.pic_id = ?" : "";
   const planBinds = user.role === "PIC" ? [id, user.id] : [id];
   const plans = await c.env.DB.prepare(
-    `SELECT ap.*, u.nama AS pic_nama FROM action_plans ap JOIN users u ON u.id = ap.pic_id
+    `SELECT ap.id, ap.finding_id, ap.tindakan, 'Tindak Lanjut' AS jenis, ap.pic_id,
+            ap.target_tanggal, ap.status, ap.verified_by, ap.verified_at,
+            ap.verification_note, ap.created_at, ap.updated_at, ap.archived_at,
+            CASE WHEN u.is_deleted = 1 THEN 'PIC dihapus' ELSE u.nama END AS pic_nama,
+            CASE WHEN u.is_deleted = 1 THEN NULL ELSE u.email END AS pic_email,
+            CASE WHEN ap.status = 'Belum Jalan'
+              AND NOT EXISTS (SELECT 1 FROM evidence_files ef WHERE ef.action_plan_id = ap.id)
+              AND NOT EXISTS (SELECT 1 FROM comments cm WHERE cm.action_plan_id = ap.id)
+              AND NOT EXISTS (
+                SELECT 1 FROM action_plan_activities apa
+                WHERE apa.action_plan_id = ap.id AND apa.activity_type != 'CREATED'
+              )
+              THEN 1 ELSE 0 END AS can_archive
+     FROM action_plans ap JOIN users u ON u.id = ap.pic_id
      WHERE ap.finding_id = ? AND ap.archived_at IS NULL ${picPlanFilter}`
   ).bind(...planBinds).all();
 
@@ -78,7 +91,14 @@ app.get("/", async (c) => {
   const where: string[] = ["f.archived_at IS NULL"];
   const binds: unknown[] = [];
 
-  if (q) { where.push("(f.judul LIKE ? OR f.no_laporan LIKE ? OR f.nama_pt LIKE ?)"); binds.push(`%${q}%`, `%${q}%`, `%${q}%`); }
+  if (q) {
+    where.push(`(f.judul LIKE ? OR f.no_laporan LIKE ? OR f.nama_pt LIKE ? OR EXISTS (
+      SELECT 1 FROM action_plans aps JOIN users us ON us.id = aps.pic_id
+      WHERE aps.finding_id = f.id AND aps.archived_at IS NULL
+        AND (us.nama LIKE ? OR us.email LIKE ?)
+    ))`);
+    binds.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+  }
   if (status === "open") { where.push("f.status != 'Closed'"); }
   else if (status === "overdue") { where.push("EXISTS (SELECT 1 FROM action_plans ap3 WHERE ap3.finding_id = f.id AND ap3.archived_at IS NULL AND ap3.status != 'Terverifikasi' AND ap3.target_tanggal < date('now'))"); }
   else if (status) { where.push("f.status = ?"); binds.push(status); }
@@ -95,7 +115,31 @@ app.get("/", async (c) => {
   const totalPages = Math.max(1, Math.ceil(total / limit));
   page = Math.min(page, totalPages);
   const offset = (page - 1) * limit;
-  const rows = await runQuery(c.env.DB, `SELECT f.* FROM findings f ${whereSql} ORDER BY f.created_at DESC LIMIT ? OFFSET ?`, [...binds, limit, offset]).all();
+  const rows = await runQuery(
+    c.env.DB,
+    `SELECT f.*,
+            (SELECT COUNT(*) FROM action_plans ap
+             WHERE ap.finding_id = f.id AND ap.archived_at IS NULL) AS action_plan_count,
+            (SELECT COUNT(*) FROM action_plans ap
+             WHERE ap.finding_id = f.id AND ap.archived_at IS NULL
+               AND ap.status = 'Terverifikasi') AS verified_action_plan_count,
+            COALESCE((
+              SELECT GROUP_CONCAT(pic.label, char(10))
+              FROM (
+                SELECT DISTINCT CASE WHEN u.is_deleted = 1
+                  THEN 'PIC dihapus'
+                  ELSE u.nama || ' · ' || u.email
+                END AS label
+                FROM action_plans ap
+                JOIN users u ON u.id = ap.pic_id
+                WHERE ap.finding_id = f.id AND ap.archived_at IS NULL
+                ORDER BY u.nama
+              ) pic
+            ), 'Belum ditugaskan') AS pic_summary
+     FROM findings f ${whereSql}
+     ORDER BY f.created_at DESC LIMIT ? OFFSET ?`,
+    [...binds, limit, offset]
+  ).all();
 
   return c.json({ data: rows.results, page, total, total_pages: totalPages });
 });
@@ -158,6 +202,7 @@ app.post("/", async (c) => {
     ).bind(findingId, nomor, noLaporan, periode, namaPt, judul, deskripsi, actionPlan, prioritas, tipeRisiko, nilaiTemuan, findingStatus, user.id, now),
     c.env.DB.prepare(
       `INSERT INTO action_plans (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, created_at)
+       -- Keep the legacy D1 constraint while presenting one category to users.
        VALUES (?, ?, 'Tindak lanjut', 'Korektif', ?, ?, 'Belum Jalan', ?)`
     ).bind(planId, findingId, picId, target, now),
     auditLogStatement(c.env.DB, user, "CREATE_FINDING", `Membuat temuan: ${judul} (${nomor})`),

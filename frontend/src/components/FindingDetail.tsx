@@ -3,6 +3,34 @@ import { createPortal } from "react-dom";
 import { api } from "../lib/api";
 import type { User, Comment, Finding } from "../types";
 
+const PLAN_STATUS: Record<string, { label: string; description: string; color: string }> = {
+  "Belum Jalan": {
+    label: "Belum dimulai",
+    description: "PIC belum memulai tindak lanjut.",
+    color: "border-slate-400/20 bg-slate-400/10 text-slate-200",
+  },
+  Jalan: {
+    label: "Sedang dikerjakan",
+    description: "PIC sedang menindaklanjuti temuan.",
+    color: "border-cyan-400/20 bg-cyan-400/10 text-cyan-200",
+  },
+  Selesai: {
+    label: "Menunggu pemeriksaan",
+    description: "PIC sudah mengirim hasil untuk diperiksa auditor.",
+    color: "border-violet-400/20 bg-violet-400/10 text-violet-200",
+  },
+  Terverifikasi: {
+    label: "Selesai diverifikasi",
+    description: "Auditor sudah menyetujui hasil tindak lanjut.",
+    color: "border-emerald-400/20 bg-emerald-400/10 text-emerald-200",
+  },
+  "Perlu Perbaikan": {
+    label: "Perlu perbaikan",
+    description: "PIC perlu menindaklanjuti catatan auditor.",
+    color: "border-amber-400/20 bg-amber-400/10 text-amber-200",
+  },
+};
+
 export default function FindingDetail({ findingId, user, onClose }: { findingId: string; user: User; onClose: () => void; }) {
   const [finding, setFinding] = useState<Finding | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
@@ -15,12 +43,13 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   const [operationNotice, setOperationNotice] = useState<{ type: "error" | "success"; message: string } | null>(null);
   
   const [uploading, setUploading] = useState<string | null>(null);
+  const [archivingPlanId, setArchivingPlanId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [activePlanId, setActivePlanId] = useState<string | null>(null);
   const [picOptions, setPicOptions] = useState<User[]>([]);
-  const [newPlan, setNewPlan] = useState({ tindakan: "", jenis: "Korektif", pic_id: "", target_tanggal: "" });
+  const [newPlan, setNewPlan] = useState({ tindakan: "", pic_id: "", target_tanggal: "" });
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
-  const [editPlan, setEditPlan] = useState({ tindakan: "", jenis: "Korektif", pic_id: "", target_tanggal: "" });
+  const [editPlan, setEditPlan] = useState({ tindakan: "", pic_id: "", target_tanggal: "" });
   const [statusNotes, setStatusNotes] = useState<Record<string, string>>({});
 
   async function loadData() {
@@ -58,10 +87,10 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
         body: JSON.stringify({ finding_id: findingId, ...newPlan }),
       });
       setNewPlan((current) => ({ ...current, tindakan: "", target_tanggal: "" }));
-      setOperationNotice({ type: "success", message: "Action Plan berhasil dibuat." });
+      setOperationNotice({ type: "success", message: "Tindak lanjut berhasil ditambahkan." });
       await loadData();
     } catch (e) {
-      setOperationNotice({ type: "error", message: e instanceof Error ? e.message : "Gagal membuat Action Plan" });
+      setOperationNotice({ type: "error", message: e instanceof Error ? e.message : "Gagal menambahkan tindak lanjut" });
     } finally {
       setSubmitting(false);
     }
@@ -74,11 +103,11 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
         method: "PATCH",
         body: JSON.stringify(values),
       });
-      setOperationNotice({ type: "success", message: "Action Plan berhasil diperbarui." });
+      setOperationNotice({ type: "success", message: "Tindak lanjut berhasil diperbarui." });
       setEditingPlanId(null);
       await loadData();
     } catch (e) {
-      setOperationNotice({ type: "error", message: e instanceof Error ? e.message : "Gagal memperbarui Action Plan" });
+      setOperationNotice({ type: "error", message: e instanceof Error ? e.message : "Gagal memperbarui tindak lanjut" });
     }
   }
 
@@ -95,10 +124,33 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   async function changePlanStatus(planId: string, status: string) {
     const verification_note = statusNotes[planId]?.trim() || "";
     if (status === "Perlu Perbaikan" && !verification_note) {
-      setOperationNotice({ type: "error", message: "Catatan wajib diisi saat meminta perbaikan." });
+      setOperationNotice({ type: "error", message: "Jelaskan perbaikan yang dibutuhkan sebelum mengirim catatan." });
       return;
     }
     await updatePlan(planId, { status, verification_note });
+  }
+
+  async function archivePlan(planId: string) {
+    if (!confirm("Batalkan tindak lanjut ini? Pilihan ini hanya tersedia sebelum PIC mulai bekerja dan sebelum ada bukti atau komentar. Riwayat audit tetap disimpan.")) return;
+    setArchivingPlanId(planId);
+    setOperationNotice(null);
+    try {
+      await api(`/api/action-plans/${planId}`, { method: "DELETE" });
+      setOperationNotice({ type: "success", message: "Tindak lanjut dibatalkan. Histori audit tetap tersimpan." });
+      await loadData();
+    } catch (e) {
+      setOperationNotice({ type: "error", message: e instanceof Error ? e.message : "Gagal membatalkan tindak lanjut" });
+    } finally {
+      setArchivingPlanId(null);
+    }
+  }
+
+  function transitionLabel(status: string) {
+    if (status === "Jalan") return "Mulai tindak lanjut";
+    if (status === "Selesai") return user.role === "PIC" ? "Kirim ke auditor" : "Tandai selesai";
+    if (status === "Terverifikasi") return "Setujui hasil";
+    if (status === "Perlu Perbaikan") return "Minta perbaikan";
+    return `Ubah ke ${status}`;
   }
 
   async function submitComment(e: FormEvent) {
@@ -209,7 +261,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                 <h3 className="text-xs font-bold text-teal-400 uppercase tracking-widest mb-2">Deskripsi & Rekomendasi</h3>
                 <div className="bg-black/30 p-4 rounded-xl border border-white/5 text-sm text-slate-300 space-y-3">
                   <p className="break-words whitespace-pre-wrap"><strong className="text-white">Temuan:</strong><br/>{finding?.deskripsi}</p>
-                  <p className="break-words whitespace-pre-wrap"><strong className="text-white">Action Plan:</strong><br/>{finding?.action_plan}</p>
+                  <p className="break-words whitespace-pre-wrap"><strong className="text-white">Rekomendasi:</strong><br/>{finding?.action_plan}</p>
                   <div className="flex gap-4 text-xs mt-3 pt-3 border-t border-white/10 text-slate-400">
                     <span>Tipe: <strong className="text-slate-200">{finding?.tipe_risiko}</strong></span>
                     <span>Nilai: <strong className="text-slate-200">Rp {(finding?.nilai_temuan || 0).toLocaleString("id-ID")}</strong></span>
@@ -217,8 +269,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                 </div>
               </div>
 
-              {/* Action Plan & Upload */}
-                            {/* DAFTAR BUKTI YANG SUDAH DIUPLOAD */}
+              {/* Daftar bukti yang sudah diunggah */}
               {finding?.evidence_files && finding.evidence_files.length > 0 && (
                 <div className="mt-4">
                   <h4 className="text-xs font-bold text-slate-400 mb-2">File Bukti Terlampir:</h4>
@@ -259,25 +310,18 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                 </div>
               )}
               <div>
-                <h3 className="text-xs font-bold text-teal-400 uppercase tracking-widest mb-3">PIC & Upload Bukti</h3>
+                <h3 className="mb-1 text-xs font-bold uppercase tracking-widest text-teal-400">Tindak Lanjut & Bukti</h3>
+                <p className="mb-3 text-xs text-slate-400">PIC mengirim hasil saat selesai. Auditor memeriksa dan dapat menyetujui atau meminta perbaikan.</p>
                 {user.role !== "PIC" && finding?.status !== "Closed" && (
-                  <form onSubmit={saveNewPlan} className="mb-4 grid grid-cols-1 md:grid-cols-2 gap-2 rounded-xl border border-white/10 bg-black/20 p-3">
+                  <form onSubmit={saveNewPlan} className="mb-4 grid grid-cols-1 gap-2 rounded-xl border border-teal-400/15 bg-teal-400/[0.04] p-4 md:grid-cols-2">
                     <input
                       value={newPlan.tindakan}
                       maxLength={5000}
                       onChange={(e) => setNewPlan({ ...newPlan, tindakan: e.target.value })}
-                      placeholder="Tindakan Action Plan"
+                      placeholder="Jelaskan tindakan yang perlu dilakukan"
                       required
                       className="md:col-span-2 bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"
                     />
-                    <select
-                      value={newPlan.jenis}
-                      onChange={(e) => setNewPlan({ ...newPlan, jenis: e.target.value })}
-                      className="bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"
-                    >
-                      <option value="Korektif">Korektif</option>
-                      <option value="Preventif">Preventif</option>
-                    </select>
                     <select
                       value={newPlan.pic_id}
                       onChange={(e) => setNewPlan({ ...newPlan, pic_id: e.target.value })}
@@ -285,7 +329,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                       className="bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"
                     >
                       <option value="">Pilih PIC</option>
-                      {picOptions.map((pic) => <option key={pic.id} value={pic.id}>{pic.nama}</option>)}
+                      {picOptions.map((pic) => <option key={pic.id} value={pic.id}>{pic.nama} · {pic.email}</option>)}
                     </select>
                     <input
                       type="date"
@@ -297,27 +341,41 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                     <button
                       type="submit"
                       disabled={submitting || picOptions.length === 0}
-                      className="bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold px-4 py-2 rounded-lg disabled:opacity-50"
+                      className="rounded-lg bg-teal-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-teal-500 disabled:opacity-50"
                     >
-                      Tambah Action Plan
+                      Tambahkan tindak lanjut
                     </button>
                   </form>
                 )}
                 <div className="space-y-3">
                   {(!finding?.action_plans || finding.action_plans.length === 0) ? (
-                    <div className="text-sm text-slate-500 italic">Belum ada data PIC.</div>
+                    <div className="rounded-xl border border-dashed border-white/10 p-4 text-sm text-slate-400">Belum ada tindak lanjut aktif untuk temuan ini.</div>
                   ) : (
                     finding.action_plans.map((ap) => (
-                      <div key={ap.id} className="bg-white/5 p-4 rounded-xl border border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <div key={ap.id} className="flex flex-col justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.04] p-4 md:flex-row md:items-start">
                         <div>
-                          <div className="text-sm font-bold text-white mb-1">PIC: {ap.pic_nama}</div>
-                          <div className="text-xs text-slate-400">{ap.tindakan} · {ap.jenis}</div>
-                          <div className="text-xs text-slate-400 mt-1">Target: {ap.target_tanggal} | Status: <span className="text-teal-300">{ap.status}</span></div>
+                          <div className="mb-2 flex flex-wrap items-center gap-2">
+                            <span className="rounded-full border border-teal-300/20 bg-teal-300/10 px-2.5 py-1 text-[10px] font-bold text-teal-200">Tindak Lanjut</span>
+                            <span className={`rounded-full border px-2.5 py-1 text-[10px] font-bold ${PLAN_STATUS[ap.status]?.color || "border-white/10 bg-white/5 text-slate-200"}`}>
+                              {PLAN_STATUS[ap.status]?.label || ap.status}
+                            </span>
+                          </div>
+                          <p className="break-words whitespace-pre-wrap text-sm font-medium leading-6 text-slate-100">{ap.tindakan}</p>
+                          <div className="mt-2 text-xs text-slate-300">PIC: <strong className="text-white">{ap.pic_nama}</strong></div>
+                          {ap.pic_email ? (
+                            <a href={`mailto:${ap.pic_email}`} className="mt-0.5 inline-block text-xs text-teal-300 hover:text-teal-200">{ap.pic_email}</a>
+                          ) : (
+                            <span className="mt-0.5 inline-block text-xs text-slate-500">Akun PIC sudah dihapus</span>
+                          )}
+                          <div className="mt-2 text-xs text-slate-400">Target: {new Date(`${ap.target_tanggal}T00:00:00Z`).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}</div>
+                          <div className="mt-2 max-w-xl text-xs leading-5 text-slate-400">{PLAN_STATUS[ap.status]?.description || "Buka status untuk mengetahui langkah berikutnya."}</div>
                           {ap.verification_note && (
-                            <div className="text-xs text-amber-200 mt-1">Catatan verifikasi: {ap.verification_note}</div>
+                            <div className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] p-3 text-xs leading-5 text-amber-100">
+                              <strong>Catatan auditor:</strong><br />{ap.verification_note}
+                            </div>
                           )}
                         </div>
-                        <div className="flex items-center gap-2 flex-wrap">
+                        <div className="flex shrink-0 flex-wrap items-center gap-2 md:max-w-[440px]">
                           {statusChoices(ap.status).length > 0 && (
                             <div className="flex items-center gap-2 flex-wrap">
                               {statusChoices(ap.status).includes("Perlu Perbaikan") && (
@@ -325,18 +383,18 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                   value={statusNotes[ap.id] || ""}
                                   maxLength={2000}
                                   onChange={(e) => setStatusNotes({ ...statusNotes, [ap.id]: e.target.value })}
-                                  placeholder="Catatan perbaikan"
+                                  placeholder="Jelaskan perbaikan yang dibutuhkan"
                                   aria-label="Catatan verifikasi"
-                                  className="w-40 bg-black/40 border border-white/10 rounded-lg px-2 py-2 text-xs text-white"
+                                  className="w-full bg-black/40 border border-white/10 rounded-lg px-2 py-2 text-xs text-white md:w-48"
                                 />
                               )}
                               {statusChoices(ap.status).map((nextStatus) => (
                                 <button
                                   key={nextStatus}
                                   onClick={() => changePlanStatus(ap.id, nextStatus)}
-                                  className="bg-purple-700 hover:bg-purple-600 text-white text-xs font-bold px-3 py-2 rounded-lg"
+                                  className="rounded-lg bg-violet-700 px-3 py-2 text-xs font-bold text-white transition hover:bg-violet-600"
                                 >
-                                  {nextStatus === "Terverifikasi" ? "Verifikasi" : nextStatus === "Perlu Perbaikan" ? "Minta Perbaikan" : `Ubah ke ${nextStatus}`}
+                                  {transitionLabel(nextStatus)}
                                 </button>
                               ))}
                             </div>
@@ -347,23 +405,31 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                 setEditingPlanId(editingPlanId === ap.id ? null : ap.id);
                                 setEditPlan({
                                   tindakan: ap.tindakan,
-                                  jenis: ap.jenis,
                                   pic_id: ap.pic_id,
                                   target_tanggal: ap.target_tanggal,
                                 });
                               }}
-                              className="bg-white/10 hover:bg-white/20 text-white text-xs font-bold px-3 py-2 rounded-lg"
+                              className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/10"
                             >
-                              {editingPlanId === ap.id ? "Tutup edit" : "Edit"}
+                              {editingPlanId === ap.id ? "Tutup edit" : "Perbaiki data"}
                             </button>
                           )}
                           <button
                             onClick={() => triggerUpload(ap.id)}
                             disabled={uploading === ap.id}
-                            className="bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold px-4 py-2 rounded-lg transition-colors shadow-[0_0_10px_rgba(20,184,166,0.3)] disabled:opacity-50"
+                            className="rounded-lg bg-teal-600 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-teal-500 disabled:opacity-50"
                           >
-                            {uploading === ap.id ? "Mengunggah..." : "📎 Upload Bukti (PDF/Img)"}
+                            {uploading === ap.id ? "Mengunggah…" : "📎 Tambah bukti"}
                           </button>
+                          {user.role !== "PIC" && ap.can_archive === 1 && (
+                            <button
+                              onClick={() => void archivePlan(ap.id)}
+                              disabled={archivingPlanId === ap.id}
+                              className="rounded-lg border border-red-400/20 px-3 py-2 text-xs font-bold text-red-200 transition hover:bg-red-400/10 disabled:opacity-50"
+                            >
+                              {archivingPlanId === ap.id ? "Membatalkan…" : "Batalkan"}
+                            </button>
+                          )}
                         </div>
                         {editingPlanId === ap.id && (
                           <form
@@ -371,30 +437,23 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                               e.preventDefault();
                               void updatePlan(ap.id, editPlan);
                             }}
-                            className="grid grid-cols-1 md:grid-cols-2 gap-2 w-full"
+                            className="grid w-full grid-cols-1 gap-2 md:grid-cols-2"
                           >
                             <input
                               value={editPlan.tindakan}
                               maxLength={5000}
                               onChange={(e) => setEditPlan({ ...editPlan, tindakan: e.target.value })}
                               required
-                              aria-label="Tindakan"
+                              aria-label="Perbaiki deskripsi tindak lanjut"
                               className="md:col-span-2 bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"
                             />
                             <select
-                              value={editPlan.jenis}
-                              onChange={(e) => setEditPlan({ ...editPlan, jenis: e.target.value })}
-                              className="bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"
-                            >
-                              <option value="Korektif">Korektif</option>
-                              <option value="Preventif">Preventif</option>
-                            </select>
-                            <select
                               value={editPlan.pic_id}
                               onChange={(e) => setEditPlan({ ...editPlan, pic_id: e.target.value })}
+                              aria-label="PIC tindak lanjut"
                               className="bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"
                             >
-                              {picOptions.map((pic) => <option key={pic.id} value={pic.id}>{pic.nama}</option>)}
+                              {picOptions.map((pic) => <option key={pic.id} value={pic.id}>{pic.nama} · {pic.email}</option>)}
                             </select>
                             <input
                               type="date"
@@ -403,7 +462,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                               required
                               className="bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"
                             />
-                            <button type="submit" className="bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold px-3 py-2 rounded-lg">
+                            <button type="submit" className="rounded-lg bg-teal-600 px-3 py-2 text-xs font-bold text-white hover:bg-teal-500">
                               Simpan perubahan
                             </button>
                           </form>
@@ -451,7 +510,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                 value={newCommentPlanId}
                 onChange={(e) => setNewCommentPlanId(e.target.value)}
                 className="max-w-48 bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
-                aria-label="Action Plan untuk komentar"
+                aria-label="Tindak lanjut untuk komentar"
               >
                 {user.role !== "PIC" && <option value="">Komentar umum</option>}
                 {finding.action_plans.map((plan) => (

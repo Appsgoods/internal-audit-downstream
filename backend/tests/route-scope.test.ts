@@ -301,3 +301,99 @@ test("non-admin users cannot delete a master company name", async () => {
   assert.equal(response.status, 403);
   assert.equal(calls.some((call) => call.method === "batch"), false);
 });
+
+test("auditors cannot cancel a follow-up that has started or has activity", async () => {
+  const auditor = { ...picUser, id: "auditor-1", role: "Auditor" as const };
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("SELECT id, nama, email, role, departemen FROM users")) return auditor;
+      if (sql.includes("AS can_archive")) return { id: "plan-1", can_archive: 0 };
+      return null;
+    },
+  });
+  const response = await app.request(
+    "/api/action-plans/plan-1",
+    { method: "DELETE", headers: await authHeader(auditor.id) },
+    env
+  );
+  assert.equal(response.status, 409);
+  assert.equal(calls.some((call) => call.method === "batch"), false);
+});
+
+test("auditors can archive an accidental follow-up that has not started", async () => {
+  const auditor = { ...picUser, id: "auditor-1", role: "Auditor" as const };
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("SELECT id, nama, email, role, departemen FROM users")) return auditor;
+      if (sql.includes("AS can_archive")) return { id: "plan-1", can_archive: 1 };
+      return null;
+    },
+  });
+  const response = await app.request(
+    "/api/action-plans/plan-1",
+    { method: "DELETE", headers: await authHeader(auditor.id) },
+    env
+  );
+  assert.equal(response.status, 200);
+  assert.equal(calls.some((call) => call.method === "batch"), true);
+});
+
+test("finding search includes PIC email and returns PIC display details", async () => {
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("FROM users WHERE id = ?")) return picUser;
+      if (sql.includes("SELECT COUNT(*) AS n FROM findings")) return { n: 1 };
+      return null;
+    },
+    all: (sql, values) => {
+      assert.match(sql, /us\.email LIKE \?/);
+      assert.match(sql, /AS pic_summary/);
+      assert.equal(values.filter((value) => value === "%pic@example.test%").length, 5);
+      return {
+        results: [{
+          id: "finding-1",
+          pic_summary: "PIC One · pic@example.test",
+          action_plan_count: 1,
+          verified_action_plan_count: 0,
+        }],
+      };
+    },
+  });
+  const response = await app.request(
+    "/api/findings?q=pic%40example.test",
+    { headers: await authHeader() },
+    env
+  );
+  assert.equal(response.status, 200);
+  const body = await response.json() as { data: Array<{ pic_summary: string }> };
+  assert.equal(body.data[0]?.pic_summary, "PIC One · pic@example.test");
+  assert.equal(calls.filter((call) => call.method === "all").length, 1);
+});
+
+test("auditors can create a follow-up without selecting a corrective/preventive type", async () => {
+  const auditor = { ...picUser, id: "auditor-1", role: "Auditor" as const };
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("SELECT id, nama, email, role, departemen FROM users")) return auditor;
+      if (sql.includes("SELECT id, status FROM findings")) return { id: "finding-1", status: "Open" };
+      if (sql.includes("SELECT id FROM users WHERE id = ? AND role = 'PIC'")) return { id: picUser.id };
+      return null;
+    },
+  });
+  const response = await app.request(
+    "/api/action-plans",
+    {
+      method: "POST",
+      headers: { ...(await authHeader(auditor.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        finding_id: "finding-1",
+        tindakan: "Perbaiki proses pemeriksaan",
+        pic_id: picUser.id,
+        target_tanggal: "2027-01-15",
+      }),
+    },
+    env
+  );
+  assert.equal(response.status, 201);
+  assert.equal(calls.some((call) => call.method === "batch"), true);
+});

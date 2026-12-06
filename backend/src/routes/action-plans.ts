@@ -8,6 +8,8 @@ const app = new Hono<Env>();
 const statuses = ["Belum Jalan", "Jalan", "Selesai", "Terverifikasi", "Perlu Perbaikan"] as const;
 type ActionPlanStatus = typeof statuses[number];
 type ActionPlanRole = Env["Variables"]["user"]["role"];
+// The existing D1 check constraint still uses this legacy value; clients see one unified category.
+const LEGACY_PLAN_TYPE = "Korektif";
 
 export function canTransitionActionPlan(
   role: ActionPlanRole,
@@ -32,7 +34,6 @@ app.post("/", async (c) => {
   const body = await c.req.json<Record<string, unknown>>().catch((): Record<string, unknown> => ({}));
   const findingId = typeof body.finding_id === "string" ? body.finding_id : "";
   const tindakan = typeof body.tindakan === "string" ? body.tindakan.trim() : "";
-  const jenis = body.jenis;
   const picId = typeof body.pic_id === "string" ? body.pic_id : "";
   const targetTanggal = typeof body.target_tanggal === "string" ? body.target_tanggal : "";
 
@@ -40,7 +41,9 @@ app.post("/", async (c) => {
     return c.json({ message: "Temuan, tindakan, PIC, dan target tanggal wajib diisi" }, 400);
   }
   if (tindakan.length > 5000) return c.json({ message: "Tindakan maksimal 5.000 karakter" }, 400);
-  if (jenis !== "Korektif" && jenis !== "Preventif") return c.json({ message: "Jenis Action Plan tidak valid" }, 400);
+  if (body.jenis !== undefined && !["Korektif", "Preventif", "Tindak Lanjut"].includes(String(body.jenis))) {
+    return c.json({ message: "Jenis tindak lanjut tidak valid" }, 400);
+  }
   if (!isValidDate(targetTanggal)) return c.json({ message: "Target tanggal tidak valid" }, 400);
 
   const finding = await c.env.DB.prepare(
@@ -61,7 +64,7 @@ app.post("/", async (c) => {
       `INSERT INTO action_plans
        (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, 'Belum Jalan', ?, ?)`
-    ).bind(id, findingId, tindakan, jenis, picId, targetTanggal, now, now),
+    ).bind(id, findingId, tindakan, LEGACY_PLAN_TYPE, picId, targetTanggal, now, now),
     c.env.DB.prepare(
       `INSERT INTO action_plan_activities
        (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, created_at)
@@ -78,7 +81,7 @@ app.patch("/:id", async (c) => {
   const id = c.req.param("id");
   const body = await c.req.json<Record<string, unknown>>().catch((): Record<string, unknown> => ({}));
   const existing = await c.env.DB.prepare(
-    `SELECT ap.id, ap.finding_id, ap.tindakan, ap.jenis, ap.pic_id, ap.target_tanggal,
+    `SELECT ap.id, ap.finding_id, ap.tindakan, ap.pic_id, ap.target_tanggal,
             ap.status, ap.updated_at
      FROM action_plans ap JOIN findings f ON f.id = ap.finding_id
      WHERE ap.id = ? AND ap.archived_at IS NULL AND f.archived_at IS NULL`
@@ -86,7 +89,6 @@ app.patch("/:id", async (c) => {
     id: string;
     finding_id: string;
     tindakan: string;
-    jenis: string;
     pic_id: string;
     target_tanggal: string;
     status: ActionPlanStatus;
@@ -112,15 +114,8 @@ app.patch("/:id", async (c) => {
         changedFields.push("tindakan");
       }
     }
-    if (body.jenis !== undefined) {
-      if (body.jenis !== "Korektif" && body.jenis !== "Preventif") {
-        return c.json({ message: "Jenis Action Plan tidak valid" }, 400);
-      }
-      if (body.jenis !== existing.jenis) {
-        updates.push("jenis = ?");
-        binds.push(body.jenis);
-        changedFields.push("jenis");
-      }
+    if (body.jenis !== undefined && !["Korektif", "Preventif", "Tindak Lanjut"].includes(String(body.jenis))) {
+      return c.json({ message: "Jenis tindak lanjut tidak valid" }, 400);
     }
     if (body.pic_id !== undefined) {
       if (typeof body.pic_id !== "string" || !body.pic_id) return c.json({ message: "PIC tidak valid" }, 400);
@@ -219,6 +214,64 @@ app.patch("/:id", async (c) => {
   }
 
   return c.json({ message: "Action Plan berhasil diperbarui" });
+});
+
+app.delete("/:id", async (c) => {
+  const user = c.get("user");
+  if (user.role === "PIC") return c.json({ message: "Hanya Admin atau Auditor yang dapat membatalkan tindak lanjut" }, 403);
+
+  const id = c.req.param("id");
+  const existing = await c.env.DB.prepare(
+    `SELECT ap.id,
+            CASE WHEN ap.status = 'Belum Jalan'
+              AND NOT EXISTS (SELECT 1 FROM evidence_files ef WHERE ef.action_plan_id = ap.id)
+              AND NOT EXISTS (SELECT 1 FROM comments cm WHERE cm.action_plan_id = ap.id)
+              AND NOT EXISTS (
+                SELECT 1 FROM action_plan_activities apa
+                WHERE apa.action_plan_id = ap.id AND apa.activity_type != 'CREATED'
+              )
+              THEN 1 ELSE 0 END AS can_archive
+     FROM action_plans ap
+     JOIN findings f ON f.id = ap.finding_id
+     WHERE ap.id = ? AND ap.archived_at IS NULL AND f.archived_at IS NULL`
+  ).bind(id).first<{ id: string; can_archive: number }>();
+  if (!existing) return c.json({ message: "Tindak lanjut tidak ditemukan" }, 404);
+  if (existing.can_archive !== 1) {
+    return c.json({
+      message: "Hanya tindak lanjut yang belum dimulai dan belum memiliki aktivitas, bukti, atau komentar yang dapat dibatalkan.",
+    }, 409);
+  }
+
+  const now = new Date().toISOString();
+  const activityId = crypto.randomUUID();
+  const auditId = crypto.randomUUID();
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE action_plans SET archived_at = ?, updated_at = ?
+       WHERE id = ? AND archived_at IS NULL AND status = 'Belum Jalan'
+         AND NOT EXISTS (SELECT 1 FROM evidence_files ef WHERE ef.action_plan_id = action_plans.id)
+         AND NOT EXISTS (SELECT 1 FROM comments cm WHERE cm.action_plan_id = action_plans.id)
+         AND NOT EXISTS (
+           SELECT 1 FROM action_plan_activities apa
+           WHERE apa.action_plan_id = action_plans.id AND apa.activity_type != 'CREATED'
+         )`
+    ).bind(now, now, id),
+    c.env.DB.prepare(
+      `INSERT INTO action_plan_activities
+       (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, created_at)
+       SELECT ?, ?, ?, ?, 'ARCHIVED', ?, ? WHERE changes() = 1`
+    ).bind(activityId, id, user.id, user.role, JSON.stringify({ reason: "Dibatalkan sebelum mulai" }), now),
+    c.env.DB.prepare(
+      `INSERT INTO audit_logs (id, user_id, user_nama, user_role, action, details, created_at)
+       SELECT ?, ?, ?, ?, 'ARCHIVE_ACTION_PLAN', ?, ?
+       WHERE EXISTS (SELECT 1 FROM action_plan_activities WHERE id = ?)`
+    ).bind(auditId, user.id, user.nama, user.role, `Membatalkan tindak lanjut ${id}`, now, activityId),
+  ]);
+  if ((results[0]?.meta.changes ?? 0) === 0) {
+    return c.json({ message: "Tindak lanjut berubah bersamaan; muat ulang lalu coba lagi." }, 409);
+  }
+
+  return c.json({ message: "Tindak lanjut dibatalkan. Histori audit tetap tersimpan." });
 });
 
 app.get("/:id/activities", async (c) => {

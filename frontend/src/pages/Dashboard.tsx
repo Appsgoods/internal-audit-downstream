@@ -13,6 +13,14 @@ const COLOR_MAP: Record<ColorKey, { icon: string }> = {
   green: { icon: "text-emerald-400" },
 };
 
+const ACTION_PLAN_STATUS_UI: Record<string, { label: string; description: string }> = {
+  "Belum Jalan": { label: "Belum dimulai", description: "PIC belum memulai pekerjaan" },
+  Jalan: { label: "Sedang dikerjakan", description: "PIC sedang menindaklanjuti" },
+  Selesai: { label: "Menunggu pemeriksaan", description: "Menunggu auditor memeriksa" },
+  "Perlu Perbaikan": { label: "Perlu perbaikan", description: "PIC perlu mengikuti catatan auditor" },
+  Terverifikasi: { label: "Selesai diverifikasi", description: "Auditor sudah menyetujui" },
+};
+
 const KPI_CARDS: {
   key: "total" | "open" | "overdue" | "waiting" | "closed";
   label: string;
@@ -22,10 +30,10 @@ const KPI_CARDS: {
   filter: string;
 }[] = [
   { key: "total", label: "Total Temuan", icon: "◎", color: "blue", hint: "Semua temuan aktif", filter: "" },
-  { key: "open", label: "Belum Closed", icon: "◔", color: "red", hint: "Masih dalam proses", filter: "open" },
-  { key: "overdue", label: "Overdue", icon: "!", color: "amber", hint: "Lewat target tanggal", filter: "overdue" },
-  { key: "waiting", label: "Menunggu Verifikasi", icon: "◈", color: "purple", hint: "Menunggu auditor", filter: "Menunggu Verifikasi" },
-  { key: "closed", label: "Closed", icon: "✓", color: "green", hint: "Selesai diverifikasi", filter: "Closed" },
+  { key: "open", label: "Belum selesai", icon: "◔", color: "red", hint: "Masih ada tindak lanjut", filter: "open" },
+  { key: "overdue", label: "Lewat tenggat", icon: "!", color: "amber", hint: "Melewati tanggal target", filter: "overdue" },
+  { key: "waiting", label: "Menunggu pemeriksaan", icon: "◈", color: "purple", hint: "Menunggu auditor memeriksa", filter: "Menunggu Verifikasi" },
+  { key: "closed", label: "Selesai diperiksa", icon: "✓", color: "green", hint: "Sudah diverifikasi auditor", filter: "Closed" },
 ];
 
 export default function Dashboard({ user }: { user: User }) {
@@ -125,7 +133,7 @@ export default function Dashboard({ user }: { user: User }) {
         <div className="rounded-2xl bg-amber-500/10 backdrop-blur-md border border-amber-500/30 px-5 py-4 flex items-center gap-4 text-sm shadow-lg">
           <span className="text-amber-400 text-2xl drop-shadow-[0_0_8px_rgba(251,191,36,0.8)]">⚠</span>
           <div className="flex-1 text-amber-100">
-            <strong className="text-amber-300 font-bold">{data.overdue_count} action plan</strong> melewati target tanggal dan belum terverifikasi.
+            <strong className="text-amber-300 font-bold">{data.overdue_count} tindak lanjut</strong> melewati tanggal target dan belum disetujui auditor.
           </div>
           <button
             onClick={() => navigate("/findings?status=overdue")}
@@ -181,11 +189,11 @@ export default function Dashboard({ user }: { user: User }) {
           <DistributionBars
             total={data.total_findings}
             items={[
-              { label: "Open", value: data.findings.Open || 0, color: "bg-blue-500 shadow-[0_0_10px_rgba(59,130,246,0.5)]" },
-              { label: "In Progress", value: data.findings["In Progress"] || 0, color: "bg-cyan-500 shadow-[0_0_10px_rgba(6,182,212,0.5)]" },
-              { label: "Menunggu Verifikasi", value: data.findings["Menunggu Verifikasi"] || 0, color: "bg-purple-500 shadow-[0_0_10px_rgba(168,85,247,0.5)]" },
-              { label: "Perlu Perbaikan", value: data.findings["Perlu Perbaikan"] || 0, color: "bg-amber-500 shadow-[0_0_10px_rgba(245,158,11,0.5)]" },
-              { label: "Closed", value: data.findings.Closed || 0, color: "bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.5)]" },
+              { label: "Menunggu PIC", value: data.findings.Open || 0, color: "bg-blue-500 shadow-[0_0_10px_rgba(59,130,246,0.5)]" },
+              { label: "Sedang dikerjakan", value: data.findings["In Progress"] || 0, color: "bg-cyan-500 shadow-[0_0_10px_rgba(6,182,212,0.5)]" },
+              { label: "Menunggu pemeriksaan", value: data.findings["Menunggu Verifikasi"] || 0, color: "bg-purple-500 shadow-[0_0_10px_rgba(168,85,247,0.5)]" },
+              { label: "Perlu perbaikan", value: data.findings["Perlu Perbaikan"] || 0, color: "bg-amber-500 shadow-[0_0_10px_rgba(245,158,11,0.5)]" },
+              { label: "Selesai diperiksa", value: data.findings.Closed || 0, color: "bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.5)]" },
             ]}
           />
         </Panel>
@@ -212,7 +220,7 @@ export default function Dashboard({ user }: { user: User }) {
                     <span className="text-sm font-black text-white">{pct}%</span>
                   </div>
                   <span className="text-[10px] text-slate-400">
-                    <strong className="text-white">{m.closed}</strong> / {m.total} Closed saat ini
+                    <strong className="text-white">{m.closed}</strong> dari {m.total} temuan selesai diperiksa
                   </span>
                 </div>
               );
@@ -220,23 +228,23 @@ export default function Dashboard({ user }: { user: User }) {
           </div>
         )}
       </Panel>
-      <Panel title="Snapshot cut-off bulanan">
-        <p className="text-xs text-slate-500 mb-4">
-          Status dan aktivitas Action Plan pada akhir bulan; snapshot dibuat otomatis tanggal 1 UTC.
+      <Panel title="Ringkasan tindak lanjut bulanan">
+        <p className="mb-4 text-xs leading-5 text-slate-400">
+          Snapshot menunjukkan kondisi akhir bulan. “Ada kabar dari PIC” berarti PIC memberi komentar, mengunggah bukti, atau mengubah status selama bulan tersebut.
         </p>
         {monthlyCutoffs.length === 0 ? (
           <div className="text-center py-6 text-slate-500 text-sm">Belum ada snapshot bulanan.</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left text-xs">
+            <table className="w-full min-w-[760px] text-left text-xs">
               <thead className="text-slate-400 border-b border-white/10">
                 <tr>
                   <th className="py-2 pr-3">Periode</th>
-                  <th className="py-2 px-3">Action Plan</th>
-                  <th className="py-2 px-3">Ada follow-up</th>
-                  <th className="py-2 px-3">Tanpa follow-up</th>
-                  <th className="py-2 px-3">Sedang berjalan</th>
-                  <th className="py-2 px-3">Terverifikasi</th>
+                  <th className="py-2 px-3">Tindak lanjut</th>
+                  <th className="py-2 px-3">Ada kabar dari PIC</th>
+                  <th className="py-2 px-3">Belum ada kabar</th>
+                  <th className="py-2 px-3">Masih dikerjakan</th>
+                  <th className="py-2 px-3">Disetujui auditor</th>
                   <th className="py-2 pl-3">Temuan</th>
                 </tr>
               </thead>
@@ -259,7 +267,7 @@ export default function Dashboard({ user }: { user: User }) {
       </Panel>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <Panel
-          title="Status Action Plan"
+          title="Status tindak lanjut"
           action={
             <Link to="/findings" className="text-xs text-teal-400 hover:text-teal-300 hover:underline font-semibold transition-colors">
               Lihat semua →
@@ -267,14 +275,16 @@ export default function Dashboard({ user }: { user: User }) {
           }
         >
           <div className="grid grid-cols-2 gap-3">
-            {Object.entries(data.action_plans).map(([status, count]) => (
-              <div key={status} className="rounded-xl border border-white/5 p-4 bg-white/5 hover:bg-white/10 transition-colors">
-                <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
-                  {status}
+            {Object.entries(data.action_plans).map(([status, count]) => {
+              const info = ACTION_PLAN_STATUS_UI[status] || { label: status, description: "Status tindak lanjut" };
+              return (
+                <div key={status} className="rounded-xl border border-white/5 bg-white/5 p-4 transition-colors hover:bg-white/10">
+                  <div className="text-xs font-bold text-slate-200">{info.label}</div>
+                  <div className="mt-1 text-[10px] leading-4 text-slate-500">{info.description}</div>
+                  <div className="mt-2 text-2xl font-black text-white drop-shadow-sm">{count}</div>
                 </div>
-                <div className="text-2xl font-black text-white mt-1 drop-shadow-sm">{count}</div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </Panel>
 
@@ -387,11 +397,18 @@ function PillBadge({ text, kind }: { text: string; kind: "prioritas" | "status" 
     "Perlu Perbaikan": "bg-amber-500/20 text-amber-300 border-amber-500/30",
     Closed: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
   };
+  const STATUS_LABEL: Record<string, string> = {
+    Open: "Menunggu PIC",
+    "In Progress": "Sedang dikerjakan",
+    "Menunggu Verifikasi": "Menunggu pemeriksaan",
+    "Perlu Perbaikan": "Perlu perbaikan",
+    Closed: "Selesai diperiksa",
+  };
   const cls =
     kind === "prioritas" ? PRIO[text] ?? "bg-slate-500/20 text-slate-300 border-slate-500/30" : STATUS[text] ?? "bg-slate-500/20 text-slate-300 border-slate-500/30";
   return (
     <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full border whitespace-nowrap backdrop-blur-sm ${cls}`}>
-      {text}
+      {kind === "status" ? STATUS_LABEL[text] ?? text : text}
     </span>
   );
 }

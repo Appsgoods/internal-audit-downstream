@@ -12,12 +12,14 @@ export type ActionPlan = {
   id: string;
   finding_id: string;
   tindakan: string;
-  jenis: string;
+  jenis: "Tindak Lanjut";
   pic_id: string;
   pic_nama: string;
+  pic_email?: string | null;
   target_tanggal: string;
   status: string;
   verification_note?: string | null;
+  can_archive: number;
 };
 
 export type Comment = {
@@ -50,6 +52,9 @@ export type Finding = {
   nilai_temuan: number;
   prioritas: "Tinggi" | "Sedang" | "Rendah";
   status: string;
+  pic_summary?: string;
+  action_plan_count?: number;
+  verified_action_plan_count?: number;
   created_at: string;
   action_plans?: ActionPlan[];
   evidence_files?: EvidenceFile[];
