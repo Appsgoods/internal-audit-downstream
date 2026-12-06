@@ -32,6 +32,9 @@ app.use("*", cors({
 }));
 
 app.get("/health", async (c) => {
+  if (!c.env.JWT_SECRET || c.env.JWT_SECRET.length < 32) {
+    return c.json({ status: "degraded", app: "IA-DS", configuration: "JWT_SECRET missing or too short" }, 503);
+  }
   try {
     await c.env.DB.prepare("SELECT 1 AS ok").first();
     return c.json({ status: "ok", app: "IA-DS", database: "connected" });
