@@ -281,6 +281,7 @@ app.patch("/:id/action-plans/:planId", async (c) => {
     if (plan.pic_id !== user.id) return c.json({ message: "Anda bukan PIC untuk Action Plan ini" }, 403);
     if (!["Jalan", "Selesai"].includes(nextStatus)) return c.json({ message: "PIC hanya dapat mengubah status menjadi Jalan atau Selesai" }, 400);
     if (plan.status === "Terverifikasi") return c.json({ message: "Action Plan yang sudah diverifikasi tidak dapat diubah PIC" }, 409);
+    if (plan.status === "Selesai" && nextStatus === "Jalan") return c.json({ message: "Action Plan sudah dikirim dan sedang menunggu verifikasi auditor" }, 409);
     if (nextStatus === "Selesai") {
       const evidence = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM evidence_files WHERE action_plan_id = ?")
         .bind(planId).first<{ n: number }>();
