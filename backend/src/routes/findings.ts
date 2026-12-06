@@ -145,6 +145,18 @@ app.patch("/:id", async (c) => {
   };
   const updates: string[] = [];
   const values: unknown[] = [];
+  let picId: string | undefined;
+  let targetDate: string | undefined;
+  if (b.pic_id !== undefined) {
+    picId = String(b.pic_id || "");
+    const pic = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1")
+      .bind(picId).first();
+    if (!pic) return c.json({ message: "PIC tidak ditemukan atau tidak aktif" }, 400);
+  }
+  if (b.target_tanggal !== undefined) {
+    targetDate = String(b.target_tanggal || "");
+    if (!isValidDate(targetDate)) return c.json({ message: "Tanggal target tidak valid" }, 400);
+  }
   for (const [key, column] of Object.entries(allowed)) {
     if (b[key] === undefined) continue;
     let value: unknown = b[key];
@@ -174,9 +186,17 @@ app.patch("/:id", async (c) => {
   if (!updates.length) return c.json({ message: "Tidak ada data untuk diubah" }, 400);
   updates.push("updated_at = ?"); values.push(new Date().toISOString()); values.push(id);
   await c.env.DB.prepare(`UPDATE findings SET ${updates.join(", ")} WHERE id = ?`).bind(...values).run();
-  if (b.action_plan !== undefined) {
-    const plan = await c.env.DB.prepare("SELECT id FROM action_plans WHERE finding_id = ? AND archived_at IS NULL ORDER BY created_at ASC LIMIT 1").bind(id).first<{id:string}>();
-    if (plan) await c.env.DB.prepare("UPDATE action_plans SET tindakan = ?, updated_at = ? WHERE id = ?").bind(String(b.action_plan).trim(), new Date().toISOString(), plan.id).run();
+  if (picId !== undefined || targetDate !== undefined || b.action_plan !== undefined) {
+    const plan = await c.env.DB.prepare("SELECT id FROM action_plans WHERE finding_id = ? AND archived_at IS NULL ORDER BY created_at ASC LIMIT 1")
+      .bind(id).first<{ id: string }>();
+    if (!plan) return c.json({ message: "Action Plan aktif tidak ditemukan; perubahan PIC/target tidak dapat diterapkan" }, 409);
+    const planUpdates: string[] = [];
+    const planValues: unknown[] = [];
+    if (picId !== undefined) { planUpdates.push("pic_id = ?"); planValues.push(picId); }
+    if (targetDate !== undefined) { planUpdates.push("target_tanggal = ?"); planValues.push(targetDate); }
+    if (b.action_plan !== undefined) { planUpdates.push("tindakan = ?"); planValues.push(String(b.action_plan).trim()); }
+    planUpdates.push("updated_at = ?"); planValues.push(new Date().toISOString()); planValues.push(plan.id);
+    await c.env.DB.prepare(`UPDATE action_plans SET ${planUpdates.join(", ")} WHERE id = ?`).bind(...planValues).run();
   }
   await writeLog(c.env.DB, user, "EDIT_FINDING", `Mengedit temuan ID: ${id}`);
   return c.json({ message: "Temuan diupdate" });
