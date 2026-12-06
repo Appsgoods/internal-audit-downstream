@@ -57,6 +57,17 @@ export default function FindingsList({ user }: { user: User }) {
     setAppliedQ(q.trim());
   }
 
+  async function handleEdit(findingId: string) {
+    try {
+      const detail = await api<{ data: Finding }>(`/api/findings/${findingId}`);
+      setEditData(detail.data);
+      setShowForm(false);
+      window.scrollTo(0, 0);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Gagal memuat data temuan untuk diedit");
+    }
+  }
+
   async function handleDelete(id: string) {
     if (!confirm("Yakin ingin menghapus temuan ini? Data akan diarsipkan.")) return;
     try {
@@ -159,7 +170,7 @@ export default function FindingsList({ user }: { user: User }) {
                       <button onClick={() => setSelectedId(f.id)} className="text-teal-400 hover:text-teal-300 font-bold text-xs">Detail</button>
                       {canCreate && (
                         <>
-                          <button onClick={() => { setEditData(f); setShowForm(false); window.scrollTo(0,0); }} className="text-amber-400 hover:text-amber-300 font-bold text-xs">Edit</button>
+                          <button onClick={() => handleEdit(f.id)} className="text-amber-400 hover:text-amber-300 font-bold text-xs">Edit</button>
                           {canDelete && <button onClick={() => handleDelete(f.id)} className="text-red-400 hover:text-red-300 font-bold text-xs">Arsipkan</button>}
                         </>
                       )}
