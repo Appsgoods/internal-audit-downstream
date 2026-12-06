@@ -23,6 +23,9 @@ export type Env = {
 
 // Middleware: wajib login, lalu re-fetch user dari DB agar akun nonaktif langsung ditolak
 export async function auth(c: Context<Env>, next: Next) {
+  if (!c.env.JWT_SECRET || c.env.JWT_SECRET.length < 32) {
+    return c.json({ message: "Konfigurasi keamanan server belum lengkap" }, 503);
+  }
   const header = c.req.header("Authorization");
   if (!header?.startsWith("Bearer ")) {
     return c.json({ message: "Silakan login" }, 401);
