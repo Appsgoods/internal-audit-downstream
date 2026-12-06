@@ -23,8 +23,7 @@ app.use("*", cors({
       "https://friendly-engine-xr5g9jj75757fjvp-5173.app.github.dev",
       "https://internal-audit-downstream.pages.dev",
     ];
-    if (builtIn.includes(origin) || configured.includes(origin) ||
-        /^https:\/\/[a-z0-9-]+\.pages\.dev$/.test(origin)) return origin;
+    if (builtIn.includes(origin) || configured.includes(origin)) return origin;
     return "";
   },
   allowHeaders: ["Content-Type", "Authorization"],
