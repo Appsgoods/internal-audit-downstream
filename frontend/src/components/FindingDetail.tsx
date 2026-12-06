@@ -18,6 +18,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   const [activePlanId, setActivePlanId] = useState<string | null>(null);
 
   async function loadData() {
+    setLoading(true);
     try {
       const [fRes, cRes] = await Promise.all([
         api<{ data: Finding }>(`/api/findings/${findingId}`),
@@ -165,7 +166,13 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                               if (!res.ok) throw new Error("Gagal mengunduh file");
                               const blob = await res.blob();
                               const url = window.URL.createObjectURL(blob);
-                              window.open(url, "_blank");
+                              const anchor = document.createElement("a");
+                              anchor.href = url;
+                              anchor.download = ev.file_name || "evidence";
+                              document.body.appendChild(anchor);
+                              anchor.click();
+                              anchor.remove();
+                              window.setTimeout(() => window.URL.revokeObjectURL(url), 30000);
                             } catch (err) {
                               alert("Gagal membuka file. Pastikan Anda memiliki akses.");
                             }
@@ -258,12 +265,13 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
         {/* Input Komentar (Selalu di Bawah) */}
         <div className="p-4 border-t border-white/10 bg-[#0a111a] flex-shrink-0">
           <form onSubmit={submitComment} className="flex gap-2">
-            <input
-              type="text"
+            <textarea
+              rows={2}
+              maxLength={5000}
               placeholder={editingCommentId ? "Edit komentar..." : "Tulis instruksi atau balasan..."}
               value={newComment}
               onChange={(e) => setNewComment(e.target.value)}
-              className="flex-1 bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-teal-400"
+              className="flex-1 resize-y bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-teal-400"
             />
             <button type="submit" disabled={submitting || !newComment.trim()} className="bg-teal-600 hover:bg-teal-500 text-white font-bold px-6 py-3 rounded-xl disabled:opacity-50">
               {editingCommentId ? "Simpan Edit" : "Kirim"}
