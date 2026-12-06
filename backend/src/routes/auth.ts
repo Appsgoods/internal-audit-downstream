@@ -10,6 +10,7 @@ const MAX_FAILED = 5;
 const LOCK_MINUTES = 5;
 
 app.post("/login", async (c) => {
+  if (!c.env.JWT_SECRET || c.env.JWT_SECRET.length < 32) return c.json({ message: "Konfigurasi keamanan server belum lengkap" }, 503);
   const body: { email?: string; password?: string } =
     await c.req.json<{ email?: string; password?: string }>().catch(() => ({} as { email?: string; password?: string }));
   const email = String(body.email || "").trim().toLowerCase();
