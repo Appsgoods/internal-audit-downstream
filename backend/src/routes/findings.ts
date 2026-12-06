@@ -121,6 +121,9 @@ app.post("/", async (c) => {
   const amount = Number(b.nilai_temuan ?? 0);
   if (!judul || !deskripsi || !actionPlan || !picId || !target || !noLaporan || !periode || !namaPt)
     return c.json({ message: "Semua field wajib harus diisi" }, 400);
+  if (judul.length > 250 || deskripsi.length > 10000 || actionPlan.length > 10000 ||
+      noLaporan.length > 100 || periode.length > 50 || namaPt.length > 150)
+    return c.json({ message: "Panjang salah satu field melebihi batas yang diizinkan" }, 400);
   if (!isValidDate(target)) return c.json({ message: "Tanggal target tidak valid" }, 400);
   if (!PRIORITIES.includes(priority) || !RISK_TYPES.includes(risk))
     return c.json({ message: "Prioritas atau tipe risiko tidak valid" }, 400);
@@ -182,6 +185,8 @@ app.patch("/:id", async (c) => {
     if (["judul","deskripsi","action_plan","no_laporan","periode","nama_pt"].includes(key)) {
       value = String(value).trim();
       if (!value) return c.json({ message: `${key} tidak boleh kosong` }, 400);
+      const maxLengths: Record<string, number> = { judul: 250, deskripsi: 10000, action_plan: 10000, no_laporan: 100, periode: 50, nama_pt: 150 };
+      if (String(value).length > maxLengths[key]) return c.json({ message: `${key} melebihi batas karakter` }, 400);
     }
     if (key === "prioritas" && !PRIORITIES.includes(String(value))) return c.json({ message: "Prioritas tidak valid" }, 400);
     if (key === "tipe_risiko" && !RISK_TYPES.includes(String(value))) return c.json({ message: "Tipe risiko tidak valid" }, 400);
@@ -209,9 +214,14 @@ app.patch("/:id", async (c) => {
   let plan: { id: string; status: string } | null = null;
   const now = new Date().toISOString();
   if (needsPlanUpdate) {
-    plan = await c.env.DB.prepare("SELECT id, status FROM action_plans WHERE finding_id = ? AND archived_at IS NULL ORDER BY created_at ASC LIMIT 1")
-      .bind(id).first<{ id: string; status: string }>();
-    if (!plan) return c.json({ message: "Action Plan aktif tidak ditemukan; perubahan tidak dapat diterapkan" }, 409);
+    const activePlans = await c.env.DB.prepare(
+      "SELECT id, status FROM action_plans WHERE finding_id = ? AND archived_at IS NULL ORDER BY created_at ASC"
+    ).bind(id).all<{ id: string; status: string }>();
+    if (!activePlans.results?.length) return c.json({ message: "Action Plan aktif tidak ditemukan; perubahan tidak dapat diterapkan" }, 409);
+    if (activePlans.results.length !== 1) {
+      return c.json({ message: "Temuan memiliki lebih dari satu Action Plan. Ubah PIC, target, dan uraian melalui pengelolaan masing-masing Action Plan agar penugasan lain tidak ikut berubah." }, 409);
+    }
+    plan = activePlans.results[0];
     if (plan.status === "Terverifikasi") return c.json({ message: "Action Plan yang sudah diverifikasi tidak dapat diubah" }, 409);
   }
 
@@ -281,7 +291,8 @@ app.patch("/:id/action-plans/:planId", async (c) => {
     if (plan.pic_id !== user.id) return c.json({ message: "Anda bukan PIC untuk Action Plan ini" }, 403);
     if (!["Jalan", "Selesai"].includes(nextStatus)) return c.json({ message: "PIC hanya dapat mengubah status menjadi Jalan atau Selesai" }, 400);
     if (plan.status === "Terverifikasi") return c.json({ message: "Action Plan yang sudah diverifikasi tidak dapat diubah PIC" }, 409);
-    if (plan.status === "Selesai" && nextStatus === "Jalan") return c.json({ message: "Action Plan sudah dikirim dan sedang menunggu verifikasi auditor" }, 409);
+    if (plan.status === "Selesai") return c.json({ message: "Action Plan sudah dikirim dan sedang menunggu verifikasi auditor" }, 409);
+    if (plan.status === nextStatus) return c.json({ message: "Status Action Plan tidak berubah" }, 409);
     if (nextStatus === "Selesai") {
       const evidence = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM evidence_files WHERE action_plan_id = ?")
         .bind(planId).first<{ n: number }>();
@@ -290,6 +301,7 @@ app.patch("/:id/action-plans/:planId", async (c) => {
   } else if (user.role === "Auditor" || user.role === "Admin") {
     if (!["Terverifikasi", "Perlu Perbaikan"].includes(nextStatus)) return c.json({ message: "Auditor hanya dapat memverifikasi atau mengembalikan Action Plan" }, 400);
     if (nextStatus === "Perlu Perbaikan" && !note) return c.json({ message: "Catatan perbaikan wajib diisi" }, 400);
+    if (plan.pic_id === user.id) return c.json({ message: "Pemisahan tugas: pengguna yang menjadi PIC tidak boleh memverifikasi Action Plan miliknya sendiri." }, 403);
     if (plan.status !== "Selesai") return c.json({ message: "Action Plan harus dikirim ulang oleh PIC sebelum diverifikasi auditor" }, 409);
   } else {
     return c.json({ message: "Akses ditolak" }, 403);
