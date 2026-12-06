@@ -231,10 +231,23 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
   
   const [newPt, setNewPt] = useState("");
   const [isAddingPt, setIsAddingPt] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [masterError, setMasterError] = useState<string | null>(null);
 
   useEffect(() => {
-    api<{ data: PIC[] }>("/api/findings/pics").then((r) => setPics(r.data));
-    api<{ data: PT[] }>("/api/master/pt").then((r) => setPts(r.data));
+    let active = true;
+    Promise.all([
+      api<{ data: PIC[] }>("/api/findings/pics"),
+      api<{ data: PT[] }>("/api/master/pt"),
+    ]).then(([picRes, ptRes]) => {
+      if (!active) return;
+      setPics(picRes.data || []);
+      setPts(ptRes.data || []);
+      setMasterError(null);
+    }).catch((e) => {
+      if (active) setMasterError(e instanceof Error ? e.message : "Gagal memuat data PIC dan PT");
+    });
+    return () => { active = false; };
   }, []);
 
   async function handleAddPt() {
@@ -251,14 +264,37 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (saving) return;
+    if (!form.no_laporan.trim() || !form.periode.trim() || !form.nama_pt.trim() ||
+        !form.judul.trim() || !form.deskripsi.trim() || !form.action_plan.trim() ||
+        !form.pic_id || !form.target_tanggal) {
+      alert("Lengkapi seluruh field wajib sebelum menyimpan.");
+      return;
+    }
+    if (!Number.isFinite(form.nilai_temuan) || form.nilai_temuan < 0) {
+      alert("Nilai temuan harus berupa angka nol atau lebih.");
+      return;
+    }
+    const planPayload: Record<string, unknown> = { ...form };
+    if (initialData) {
+      const oldPlan = initialData.action_plans?.[0];
+      if (oldPlan && form.pic_id === oldPlan.pic_id) delete planPayload.pic_id;
+      if (oldPlan && form.target_tanggal === oldPlan.target_tanggal) delete planPayload.target_tanggal;
+      if (form.action_plan === initialData.action_plan) delete planPayload.action_plan;
+    }
+    setSaving(true);
     try {
       if (initialData) {
-        await api(`/api/findings/${initialData.id}`, { method: "PATCH", body: JSON.stringify(form) });
+        await api(`/api/findings/${initialData.id}`, { method: "PATCH", body: JSON.stringify(planPayload) });
       } else {
         await api("/api/findings", { method: "POST", body: JSON.stringify(form) });
       }
       onSaved();
-    } catch (e) { alert(e instanceof Error ? e.message : "Gagal menyimpan"); }
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Gagal menyimpan");
+    } finally {
+      setSaving(false);
+    }
   }
 
   const inputClass = "w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:border-teal-400 focus:outline-none transition-all";
@@ -268,15 +304,17 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
     <form onSubmit={submit} className="glass-panel p-6 rounded-2xl grid md:grid-cols-2 gap-4 animate-fadeIn border-teal-500/30">
       <div className="md:col-span-2">
         <h3 className="text-white font-bold text-lg">{initialData ? "Edit Temuan" : "Tambah Temuan Baru"}</h3>
+        {masterError && <p role="alert" className="mt-2 text-sm text-red-300">{masterError}. Periksa koneksi atau hak akses data master.</p>}
+        {initialData?.action_plans && initialData.action_plans.length > 1 && <p className="mt-2 text-xs text-amber-300">Temuan ini memiliki beberapa Action Plan. Perubahan PIC, target, atau uraian Action Plan harus dilakukan pada pengelolaan masing-masing Action Plan.</p>}
       </div>
       
       <div>
         <label className={labelClass}>No. Laporan Audit</label>
-        <input required value={form.no_laporan} onChange={e => setForm({...form, no_laporan: e.target.value})} className={inputClass} placeholder="Contoh: 001/IA/2026" />
+        <input required value={form.no_laporan} maxLength={100} onChange={e => setForm({...form, no_laporan: e.target.value})} className={inputClass} placeholder="Contoh: 001/IA/2026" />
       </div>
       <div>
         <label className={labelClass}>Audit Periode</label>
-        <input required value={form.periode} onChange={e => setForm({...form, periode: e.target.value})} className={inputClass} placeholder="Contoh: Q1 2026" />
+        <input required value={form.periode} maxLength={50} onChange={e => setForm({...form, periode: e.target.value})} className={inputClass} placeholder="Contoh: Q1 2026" />
       </div>
       
       <div className="md:col-span-2">
@@ -291,7 +329,7 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
           </div>
         ) : (
           <div className="flex gap-2">
-            <input value={newPt} onChange={e => setNewPt(e.target.value)} className={inputClass} placeholder="Ketik Nama PT Baru" />
+            <input value={newPt} maxLength={150} onChange={e => setNewPt(e.target.value)} className={inputClass} placeholder="Ketik Nama PT Baru" />
             <button type="button" onClick={handleAddPt} className="bg-teal-600 hover:bg-teal-500 px-4 rounded-xl text-white text-sm font-bold transition-colors">Simpan</button>
             <button type="button" onClick={() => setIsAddingPt(false)} className="bg-red-500/20 hover:bg-red-500/40 px-4 rounded-xl text-red-300 text-sm font-bold transition-colors">Batal</button>
           </div>
@@ -300,17 +338,17 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
 
       <div className="md:col-span-2">
         <label className={labelClass}>Judul Temuan</label>
-        <input required value={form.judul} onChange={e => setForm({...form, judul: e.target.value})} className={inputClass} placeholder="Judul singkat temuan" />
+        <input required value={form.judul} maxLength={250} onChange={e => setForm({...form, judul: e.target.value})} className={inputClass} placeholder="Judul singkat temuan" />
       </div>
       
       <div className="md:col-span-2">
         <label className={labelClass}>Deskripsi / Temuan</label>
-        <textarea required rows={3} value={form.deskripsi} onChange={e => setForm({...form, deskripsi: e.target.value})} className={inputClass} placeholder="Jelaskan detail temuan..." />
+        <textarea required rows={3} value={form.deskripsi} maxLength={10000} onChange={e => setForm({...form, deskripsi: e.target.value})} className={inputClass} placeholder="Jelaskan detail temuan..." />
       </div>
       
       <div className="md:col-span-2">
         <label className={labelClass}>Action Plan / Rekomendasi</label>
-        <textarea required rows={3} value={form.action_plan} onChange={e => setForm({...form, action_plan: e.target.value})} className={inputClass} placeholder="Rekomendasi tindakan perbaikan..." />
+        <textarea required rows={3} value={form.action_plan} maxLength={10000} onChange={e => setForm({...form, action_plan: e.target.value})} className={inputClass} placeholder="Rekomendasi tindakan perbaikan..." />
       </div>
 
       <div>
@@ -322,7 +360,7 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
       
       <div>
         <label className={labelClass}>Nilai Temuan (Rp) - Opsional</label>
-        <input type="number" value={form.nilai_temuan} onChange={e => setForm({...form, nilai_temuan: Number(e.target.value)})} className={inputClass} placeholder="0" />
+        <input type="number" min="0" step="any" value={form.nilai_temuan} onChange={e => setForm({...form, nilai_temuan: Number(e.target.value)})} className={inputClass} placeholder="0" />
       </div>
 
       <div>
@@ -347,14 +385,12 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
       </div>
 
       <div className="md:col-span-2 flex gap-3 mt-4">
-        <button type="submit" className="flex-1 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold rounded-xl py-3 shadow-[0_0_15px_rgba(20,184,166,0.3)] transition-all">
-          Simpan Data
+        <button type="submit" disabled={saving || !!masterError} className="flex-1 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold rounded-xl py-3 shadow-[0_0_15px_rgba(20,184,166,0.3)] transition-all">
+          {saving ? "Menyimpan..." : "Simpan Data"}
         </button>
-        {initialData && (
-          <button type="button" onClick={onCancel} className="bg-white/10 hover:bg-white/20 px-8 rounded-xl text-white font-bold transition-all">
+        <button type="button" onClick={onCancel} className="bg-white/10 hover:bg-white/20 px-8 rounded-xl text-white font-bold transition-all">
             Batal
-          </button>
-        )}
+        </button>
       </div>
     </form>
   );
