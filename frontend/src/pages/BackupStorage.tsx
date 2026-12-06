@@ -1,22 +1,37 @@
 import { useEffect, useState } from "react";
-import { api, downloadFile } from "../lib/api";
+import { api, downloadBlob, downloadFile } from "../lib/api";
+import { createXlsx, type WorkbookSheet } from "../lib/xlsx";
 
 type Summary = {
-  database: { record_count: number; estimated_bytes: number };
+  findings: number;
+  action_plans: number;
   evidence: { file_count: number; tracked_bytes: number };
 };
 
-type Evidence = {
+type Finding = {
   id: string;
-  file_name: string;
-  content_type: string | null;
-  size_bytes: number | null;
+  nomor: string;
+  judul: string;
+  nama_pt: string | null;
+  status: string;
   created_at: string;
-  finding_number: string | null;
-  finding_title: string | null;
+  archived_at: string | null;
+  evidence_count: number;
+  evidence_bytes: number;
 };
 
-const pageSize = 25;
+type FindingExport = {
+  findings: Array<Record<string, unknown>>;
+  action_plans: Array<Record<string, unknown>>;
+  comments: Array<Record<string, unknown>>;
+  activities: Array<Record<string, unknown>>;
+  monthly_snapshots: Array<Record<string, unknown>>;
+  evidence: Array<Record<string, unknown>>;
+};
+
+type PageResponse = { data: Finding[]; page: number; total: number; total_pages: number };
+const maxExportFindings = 50;
+const pageSize = 50;
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -30,70 +45,202 @@ function formatBytes(bytes: number): string {
   return `${new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 }).format(value)} ${units[unitIndex]}`;
 }
 
-function safeFilename(filename: string): string {
-  return filename.replace(/[\\/:*?"<>|]/g, "_").trim() || "evidence";
+function dateSuffix(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function sheetsForFindings(data: FindingExport): WorkbookSheet[] {
+  return [
+    { name: "Temuan", headers: [
+      "ID Temuan", "Nomor Temuan", "Nomor Laporan", "Periode", "Nama PT", "Judul", "Deskripsi",
+      "Faktor Penyebab", "Indikasi Risiko", "Rekomendasi", "Rencana Tindakan", "Tipe Risiko",
+      "Nilai Temuan", "Prioritas", "Status", "Dibuat Oleh", "Dibuat Pada", "Diperbarui Pada",
+      "Diarsipkan Pada",
+    ], rows: data.findings },
+    { name: "Tindak Lanjut", headers: [
+      "Nomor Temuan", "ID Tindak Lanjut", "Tindak Lanjut", "Kategori", "PIC", "Email PIC",
+      "Tanggal Target", "Status", "Catatan Verifikasi", "Dibuat Pada", "Diperbarui Pada",
+      "Diarsipkan Pada",
+    ], rows: data.action_plans },
+    { name: "Komentar", headers: [
+      "Nomor Temuan", "ID Tindak Lanjut", "Pengguna", "Role", "Komentar", "Dibuat Pada",
+    ], rows: data.comments },
+    { name: "Aktivitas", headers: [
+      "Nomor Temuan", "ID Tindak Lanjut", "Pengguna", "Role", "Aktivitas", "Rincian", "Dibuat Pada",
+    ], rows: data.activities },
+    { name: "Snapshot Bulanan", headers: [
+      "Periode Laporan", "Nomor Temuan", "Follow-up PIC", "Status Saat Snapshot", "Dalam Proses",
+      "Aktivitas PIC Terakhir", "Diverifikasi Pada",
+    ], rows: data.monthly_snapshots },
+    { name: "Metadata Evidence", headers: [
+      "Nomor Temuan", "ID Evidence", "Nama File", "Jenis File", "Ukuran (byte)", "Diunggah Pada",
+    ], rows: data.evidence },
+  ];
 }
 
 export default function BackupStorage() {
   const [summary, setSummary] = useState<Summary | null>(null);
-  const [evidence, setEvidence] = useState<Evidence[]>([]);
+  const [findings, setFindings] = useState<Finding[]>([]);
   const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [downloading, setDownloading] = useState(false);
-  const [downloadingEvidence, setDownloadingEvidence] = useState<string | null>(null);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [excelBackupIds, setExcelBackupIds] = useState<string[]>([]);
+  const [excelBackupDownloaded, setExcelBackupDownloaded] = useState(false);
+  const [zipBackupDownloaded, setZipBackupDownloaded] = useState(false);
+  const [backupStored, setBackupStored] = useState(false);
+  const [loadingSummary, setLoadingSummary] = useState(true);
+  const [loadingFindings, setLoadingFindings] = useState(true);
+  const [downloadingExcel, setDownloadingExcel] = useState(false);
+  const [downloadingZip, setDownloadingZip] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const hasBothBackups = excelBackupDownloaded && zipBackupDownloaded;
 
   useEffect(() => {
+    setLoadingSummary(true);
     api<{ data: Summary }>("/api/admin/backup/summary")
       .then((response) => setSummary(response.data))
-      .catch((e) => setError(e instanceof Error ? e.message : "Gagal memuat ringkasan"))
-      .finally(() => setLoading(false));
-  }, []);
+      .catch((e) => setError(e instanceof Error ? e.message : "Gagal memuat ringkasan backup"))
+      .finally(() => setLoadingSummary(false));
+  }, [refreshKey]);
 
   useEffect(() => {
-    setLoading(true);
-    api<{ data: Evidence[] }>("/api/admin/backup/evidence?page=" + page)
-      .then((response) => setEvidence(response.data))
-      .catch((e) => setError(e instanceof Error ? e.message : "Gagal memuat daftar bukti"))
-      .finally(() => setLoading(false));
-  }, [page]);
+    setLoadingFindings(true);
+    api<PageResponse>(`/api/admin/backup/findings?page=${page}`)
+      .then((response) => {
+        setFindings(response.data);
+        setTotal(response.total);
+        setTotalPages(response.total_pages);
+        if (response.page !== page) setPage(response.page);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "Gagal memuat daftar temuan"))
+      .finally(() => setLoadingFindings(false));
+  }, [page, refreshKey]);
 
-  async function downloadDatabase() {
+  function toggleFinding(id: string) {
+    setSelectedIds((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id]
+    );
     setError(null);
-    setDownloading(true);
+    setNotice(null);
+  }
+
+  async function downloadExcel() {
+    setError(null);
+    setNotice(null);
+    setDownloadingExcel(true);
+    setExcelBackupDownloaded(false);
+    setExcelBackupIds([]);
+    setBackupStored(false);
     try {
-      const date = new Date().toISOString().slice(0, 10);
-      await downloadFile("/api/admin/backup/database.json", `ia-ds-database-backup-${date}.json`);
+      const firstPage = await api<PageResponse>("/api/admin/backup/findings?page=1");
+      const findingIds = firstPage.data.map((finding) => finding.id);
+      for (let currentPage = 2; currentPage <= firstPage.total_pages; currentPage += 1) {
+        const response = await api<PageResponse>(`/api/admin/backup/findings?page=${currentPage}`);
+        findingIds.push(...response.data.map((finding) => finding.id));
+      }
+
+      const exported: FindingExport = {
+        findings: [],
+        action_plans: [],
+        comments: [],
+        activities: [],
+        monthly_snapshots: [],
+        evidence: [],
+      };
+      for (let offset = 0; offset < findingIds.length; offset += maxExportFindings) {
+        const response = await api<{ data: FindingExport }>("/api/admin/backup/findings/export-data", {
+          method: "POST",
+          body: JSON.stringify({ finding_ids: findingIds.slice(offset, offset + maxExportFindings) }),
+        });
+        for (const key of Object.keys(exported) as Array<keyof FindingExport>) {
+          exported[key].push(...response.data[key]);
+        }
+      }
+
+      const workbook = createXlsx(sheetsForFindings(exported));
+      const workbookBuffer = new ArrayBuffer(workbook.byteLength);
+      new Uint8Array(workbookBuffer).set(workbook);
+      const blob = new Blob([workbookBuffer], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+      downloadBlob(blob, `ia-ds-backup-temuan-${dateSuffix()}.xlsx`);
+      setExcelBackupIds(findingIds);
+      setExcelBackupDownloaded(true);
+      setNotice(`Excel seluruh data berhasil dibuat (${findingIds.length} temuan). Simpan di luar Cloudflare.`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Gagal mengunduh backup database");
+      setError(e instanceof Error ? e.message : "Gagal membuat Excel backup");
     } finally {
-      setDownloading(false);
+      setDownloadingExcel(false);
     }
   }
 
-  async function downloadEvidence(file: Evidence) {
+  async function downloadEvidenceZip() {
     setError(null);
-    setDownloadingEvidence(file.id);
+    setNotice(null);
+    setDownloadingZip(true);
+    setZipBackupDownloaded(false);
+    setBackupStored(false);
     try {
       await downloadFile(
-        `/api/admin/backup/evidence/${encodeURIComponent(file.id)}`,
-        safeFilename(file.file_name)
+        "/api/admin/backup/evidence.zip",
+        `ia-ds-backup-evidence-${dateSuffix()}.zip`,
+        {
+          method: "POST",
+          body: JSON.stringify({ all: true }),
+        }
       );
+      setZipBackupDownloaded(true);
+      setNotice("ZIP seluruh evidence berhasil dibuat. Periksa dan simpan di luar Cloudflare sebelum menghapus data.");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Gagal mengunduh file bukti");
+      setError(e instanceof Error ? e.message : "Gagal membuat ZIP evidence");
     } finally {
-      setDownloadingEvidence(null);
+      setDownloadingZip(false);
     }
   }
 
-  const pageCount = summary ? Math.max(1, Math.ceil(summary.evidence.file_count / pageSize)) : 1;
+  async function purgeFinding(finding: Finding) {
+    if (!hasBothBackups || !backupStored || !excelBackupIds.includes(finding.id)) {
+      setError("Unduh Excel dan ZIP, lalu konfirmasi bahwa kedua backup sudah disimpan terlebih dahulu.");
+      return;
+    }
+    if (!window.confirm(
+      `Hapus permanen temuan ${finding.nomor}, semua tindak lanjut, komentar, snapshot terkait, dan object evidence R2 terkait? Data ini tidak bisa dipulihkan dari aplikasi.`
+    )) return;
+
+    const confirmNumber = window.prompt(`Ketik nomor temuan ${finding.nomor} untuk melanjutkan penghapusan permanen.`);
+    if (confirmNumber === null) return;
+    setError(null);
+    setNotice(null);
+    setDeletingId(finding.id);
+    try {
+      const response = await api<{ message: string; affected_snapshots: number }>(
+        `/api/admin/backup/findings/${encodeURIComponent(finding.id)}`,
+        {
+          method: "DELETE",
+          body: JSON.stringify({ backup_confirmed: true, confirm_number: confirmNumber }),
+        }
+      );
+      setSelectedIds((current) => current.filter((id) => id !== finding.id));
+      setNotice(`${response.message} ${response.affected_snapshots} snapshot bulanan diperbarui.`);
+      setRefreshKey((current) => current + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal menghapus temuan");
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   return (
     <div className="space-y-6 animate-fadeIn">
       <div>
         <h2 className="text-xl font-black tracking-wide text-white">Backup &amp; Storage</h2>
         <p className="mt-1 text-sm text-slate-400">
-          Unduh salinan data IA-DS dan file bukti secara manual.
+          Buat Excel temuan dan ZIP evidence untuk disimpan sebelum membersihkan data Cloudflare.
         </p>
       </div>
 
@@ -102,102 +249,154 @@ export default function BackupStorage() {
           {error}
         </div>
       )}
+      {notice && (
+        <div role="status" className="rounded-xl border border-teal-500/30 bg-teal-500/10 p-4 text-teal-100">
+          {notice}
+        </div>
+      )}
 
       <div className="grid gap-4 md:grid-cols-2">
         <section className="glass-panel rounded-2xl p-5">
-          <div className="text-xs font-bold uppercase tracking-wider text-teal-300">Data D1</div>
+          <div className="text-xs font-bold uppercase tracking-wider text-teal-300">Data yang tersimpan</div>
           <div className="mt-3 text-2xl font-black text-white">
-            {loading && !summary ? "Memuat…" : summary ? formatBytes(summary.database.estimated_bytes) : "—"}
+            {loadingSummary && !summary ? "Memuat…" : summary ? `${summary.findings.toLocaleString("id-ID")} temuan` : "—"}
           </div>
           <p className="mt-2 text-sm text-slate-400">
-            Estimasi ukuran isi field database · {summary?.database.record_count.toLocaleString("id-ID") ?? "—"} record
+            {summary?.action_plans.toLocaleString("id-ID") ?? "—"} tindak lanjut tercatat
           </p>
         </section>
         <section className="glass-panel rounded-2xl p-5">
-          <div className="text-xs font-bold uppercase tracking-wider text-teal-300">File bukti R2</div>
+          <div className="text-xs font-bold uppercase tracking-wider text-teal-300">File evidence R2</div>
           <div className="mt-3 text-2xl font-black text-white">
-            {loading && !summary ? "Memuat…" : summary ? formatBytes(summary.evidence.tracked_bytes) : "—"}
+            {loadingSummary && !summary ? "Memuat…" : summary ? formatBytes(summary.evidence.tracked_bytes) : "—"}
           </div>
           <p className="mt-2 text-sm text-slate-400">
-            {summary?.evidence.file_count.toLocaleString("id-ID") ?? "—"} file tercatat di database
+            {summary?.evidence.file_count.toLocaleString("id-ID") ?? "—"} file tercatat di database; ZIP juga
+            memasukkan object R2 tanpa metadata.
           </p>
         </section>
       </div>
 
       <section className="glass-panel rounded-2xl p-5">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-4">
           <div>
-            <h3 className="font-bold text-white">Backup database</h3>
+            <h3 className="font-bold text-white">1. Buat backup seluruh data</h3>
             <p className="mt-1 text-sm text-slate-400">
-              Mengunduh JSON berisi data temuan, tindak lanjut, pengguna, audit log, dan metadata lainnya.
+              Excel memuat semua temuan dan data terkait. ZIP berisi semua file evidence yang tersimpan di R2.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={downloadDatabase}
-            disabled={downloading}
-            className="shrink-0 rounded-xl bg-teal-600 px-4 py-3 text-sm font-bold text-white transition-colors hover:bg-teal-500 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {downloading ? "Menyiapkan…" : "Unduh database JSON"}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={downloadExcel}
+              disabled={downloadingExcel || downloadingZip || loadingFindings}
+              className="rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-teal-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {downloadingExcel ? "Membuat Excel seluruh temuan…" : "Unduh Excel Semua Temuan"}
+            </button>
+            <button
+              type="button"
+              onClick={downloadEvidenceZip}
+              disabled={downloadingExcel || downloadingZip}
+              className="rounded-xl border border-teal-400/40 px-4 py-2.5 text-sm font-bold text-teal-200 hover:bg-teal-400/10 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {downloadingZip ? "Membuat ZIP semua evidence…" : "Unduh ZIP Semua Evidence"}
+            </button>
+          </div>
+          <div className="text-xs text-slate-400">
+            Backup siap: Excel {excelBackupDownloaded ? "✓" : "—"} · ZIP {zipBackupDownloaded ? "✓" : "—"}
+          </div>
+          <label className="flex items-start gap-3 rounded-xl border border-amber-400/20 bg-amber-400/5 p-4 text-sm text-amber-100/90">
+            <input
+              type="checkbox"
+              checked={backupStored}
+              onChange={(event) => setBackupStored(event.target.checked)}
+              disabled={!hasBothBackups}
+              className="mt-0.5 h-4 w-4 accent-teal-500"
+            />
+            <span>
+              Saya sudah mengunduh dan memeriksa Excel serta ZIP, lalu menyimpan keduanya di perangkat atau penyimpanan
+              aman di luar Cloudflare. File tidak disimpan otomatis di aplikasi.
+            </span>
+          </label>
         </div>
-        <p className="mt-3 text-xs leading-relaxed text-amber-200/80">
-          Password hash dan catatan percobaan login tidak disertakan. File bukti R2 diunduh terpisah di bawah.
-          Simpan hasil unduhan di perangkat atau penyimpanan lain yang aman, bukan hanya di bucket yang sama.
-        </p>
       </section>
 
       <section className="glass-panel overflow-hidden rounded-2xl">
         <div className="flex flex-col gap-3 border-b border-white/10 bg-white/5 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h3 className="font-bold text-white">File bukti</h3>
-            <p className="mt-1 text-xs text-slate-400">Unduh setiap file yang ingin disertakan dalam salinan R2.</p>
+            <h3 className="font-bold text-white">Temuan yang dapat dibersihkan</h3>
+            <p className="mt-1 text-xs text-slate-400">
+              Pilih satu atau beberapa temuan untuk dihapus. Penghapusan dilakukan satu per satu dan menghapus file R2 terkait.
+            </p>
           </div>
           <div className="text-xs text-slate-400">
-            Halaman {page} dari {pageCount}
+            Halaman {page} dari {totalPages} · {total.toLocaleString("id-ID")} temuan
           </div>
         </div>
-        {loading ? (
-          <div className="p-8 text-center text-slate-400">Memuat daftar file…</div>
-        ) : evidence.length === 0 ? (
-          <div className="p-8 text-center text-slate-400">Belum ada file bukti.</div>
+        {loadingFindings ? (
+          <div className="p-8 text-center text-slate-400">Memuat daftar temuan…</div>
+        ) : findings.length === 0 ? (
+          <div className="p-8 text-center text-slate-400">Belum ada data temuan.</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-white/10 bg-black/20 text-xs uppercase tracking-wider text-slate-400">
                 <tr>
-                  <th className="p-4">File</th>
+                  <th className="p-4" aria-label="Pilih" />
                   <th className="p-4">Temuan</th>
-                  <th className="p-4">Ukuran</th>
-                  <th className="p-4">Tanggal</th>
+                  <th className="p-4">Status</th>
+                  <th className="p-4">Evidence</th>
                   <th className="p-4 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
-                {evidence.map((file) => (
-                  <tr key={file.id} className="hover:bg-white/5">
-                    <td className="max-w-64 break-words p-4 text-slate-200">{file.file_name}</td>
-                    <td className="p-4 text-slate-400">
-                      {file.finding_number ? `${file.finding_number} · ${file.finding_title ?? ""}` : "—"}
-                    </td>
-                    <td className="whitespace-nowrap p-4 text-slate-400">
-                      {formatBytes(Number(file.size_bytes || 0))}
-                    </td>
-                    <td className="whitespace-nowrap p-4 text-slate-400">
-                      {new Date(file.created_at).toLocaleDateString("id-ID")}
-                    </td>
-                    <td className="p-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => downloadEvidence(file)}
-                        disabled={downloadingEvidence !== null}
-                        className="font-bold text-teal-300 hover:text-teal-200 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {downloadingEvidence === file.id ? "Mengunduh…" : "Unduh"}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {findings.map((finding) => {
+                  const backedUp = hasBothBackups && excelBackupIds.includes(finding.id);
+                  return (
+                    <tr key={finding.id} className="hover:bg-white/5">
+                      <td className="p-4">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(finding.id)}
+                          onChange={() => toggleFinding(finding.id)}
+                          aria-label={`Pilih temuan ${finding.nomor}`}
+                          className="h-4 w-4 accent-teal-500"
+                        />
+                      </td>
+                      <td className="min-w-64 p-4">
+                        <div className="font-bold text-slate-200">{finding.nomor}</div>
+                        <div className="mt-1 text-slate-300">{finding.judul}</div>
+                        <div className="mt-1 text-xs text-slate-500">{finding.nama_pt || "—"}</div>
+                        {finding.archived_at && (
+                          <span className="mt-2 inline-block rounded-full border border-amber-400/20 bg-amber-400/10 px-2 py-1 text-[10px] font-bold text-amber-200">
+                            Diarsipkan
+                          </span>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap p-4 text-slate-300">{finding.status}</td>
+                      <td className="whitespace-nowrap p-4 text-slate-400">
+                        {finding.evidence_count} file · {formatBytes(Number(finding.evidence_bytes || 0))}
+                      </td>
+                      <td className="p-4 text-right">
+                        {selectedIds.includes(finding.id) && backedUp ? (
+                          <button
+                            type="button"
+                            onClick={() => purgeFinding(finding)}
+                            disabled={!backupStored || deletingId !== null}
+                            className="whitespace-nowrap font-bold text-red-300 hover:text-red-200 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            {deletingId === finding.id ? "Menghapus…" : "Hapus permanen"}
+                          </button>
+                        ) : (
+                          <span className="whitespace-nowrap text-xs text-slate-500">
+                            {selectedIds.includes(finding.id) ? "Backup dulu" : "Pilih temuan"}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -206,15 +405,15 @@ export default function BackupStorage() {
           <button
             type="button"
             onClick={() => setPage((current) => Math.max(1, current - 1))}
-            disabled={page <= 1 || loading}
+            disabled={page <= 1 || loadingFindings}
             className="rounded-lg border border-white/10 px-3 py-2 text-xs font-bold text-slate-300 disabled:opacity-40"
           >
             Sebelumnya
           </button>
           <button
             type="button"
-            onClick={() => setPage((current) => Math.min(pageCount, current + 1))}
-            disabled={page >= pageCount || loading}
+            onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+            disabled={page >= totalPages || loadingFindings}
             className="rounded-lg border border-white/10 px-3 py-2 text-xs font-bold text-slate-300 disabled:opacity-40"
           >
             Berikutnya
@@ -223,12 +422,16 @@ export default function BackupStorage() {
       </section>
 
       <aside className="rounded-2xl border border-amber-400/20 bg-amber-400/5 p-5 text-sm leading-relaxed text-amber-100/80">
-        <h3 className="font-bold text-amber-200">Catatan kapasitas Cloudflare</h3>
+        <h3 className="font-bold text-amber-200">Penting untuk Free Tier</h3>
         <p className="mt-2">
-          Angka di atas adalah estimasi isi field D1 dan ukuran file bukti yang tercatat—bukan pemakaian disk atau
-          persentase kuota Cloudflare. Indeks D1 dan file R2 yang tidak tercatat tidak dihitung, jadi halaman ini
-          tidak dapat memastikan apakah akun hampir mencapai batas. Untuk pemakaian dan backup bawaan, periksa
-          dashboard Cloudflare pada Workers &amp; Pages → D1 serta R2.
+          Menghapus temuan menghapus tindak lanjut, komentar, aktivitas, detail snapshot bulanan terkait, metadata
+          evidence D1, dan file evidence R2. Ringkasan snapshot bulanan dihitung ulang; koreksi dan audit log tetap
+          disimpan. Ini permanen dan tidak dapat dibatalkan. Ekspor bukan fitur restore otomatis.
+        </p>
+        <p className="mt-2">
+          Penghapusan R2 mengurangi file yang tersimpan, tetapi penghapusan data D1 tidak menjamin ukuran fisik database
+          langsung mengecil atau kuota Cloudflare “reset”. Pantau penggunaan aktual di dashboard Cloudflare sebelum
+          mengandalkan penghapusan sebagai cara memperpanjang Free Tier.
         </p>
       </aside>
     </div>

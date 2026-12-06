@@ -64,11 +64,13 @@ The scheduler runs only after the Worker is deployed with the D1 migration appli
 
 Admins can remove company names from the master list; existing findings keep their saved company name. Deleting a user revokes access and anonymizes their account while preserving linked findings and audit history. The signed-in Admin and the last active Admin cannot be deleted. Apply migration `0008_admin_deletions.sql` before deploying this functionality.
 
-## Admin backup and storage estimates
+## Admin backup and storage cleanup
 
-The Admin-only **Backup & Storage** page downloads a JSON export of application records and provides individual downloads for R2 evidence files. Download both the JSON and every evidence file needed for a complete manual copy, and store them outside the production database/bucket. The JSON omits password hashes and temporary login-attempt records; there is no in-app restore operation.
+The Admin-only **Backup & Storage** page exports selected findings to an Excel workbook with related action plans, comments, activities, monthly snapshots, and evidence metadata. It also creates a ZIP of the selected findings' R2 evidence. Download and verify both files, then store them outside Cloudflare before using the per-finding permanent-delete action. The export is for manual records; the application does not restore from it.
 
-The D1 figure is the estimated byte length of stored field values, not the database's physical size or quota usage. The R2 figure sums the sizes recorded for evidence rows and can omit untracked objects. These estimates cannot determine whether a Cloudflare account is close to a limit. Check actual usage and D1 Time Travel/R2 backup settings in the Cloudflare dashboard. The page does not create an automatic or off-site backup.
+Permanent deletion removes the finding, its plans, comments, activities, monthly snapshot details, evidence metadata, and R2 objects. Affected monthly snapshot totals are recalculated and recorded in `monthly_cutoff_corrections`; global audit logs are retained. The deletion requires the Admin to confirm the exact finding number after both exports have been downloaded and explicitly confirmed as saved. Migration `0009_admin_finding_purge.sql` restricts snapshot update/delete trigger exceptions to the audited purge batch by using a temporary D1 scope table.
+
+R2 object deletion can free R2 storage, but deleting D1 rows does not guarantee that the physical D1 database shrinks or that Cloudflare quota usage resets immediately. Check actual Cloudflare usage and backup/Time Travel settings; do not treat these exports as an automatic restore mechanism.
 
 ## Checks
 

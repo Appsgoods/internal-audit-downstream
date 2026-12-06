@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { sign } from "hono/jwt";
+import { unzipSync } from "fflate";
 import { app } from "../src/index";
 
 const jwtSecret = "route-test-secret";
@@ -21,6 +22,7 @@ function testEnv(behavior: {
     prepare(sql: string) {
       let values: unknown[] = [];
       const statement = {
+        sql,
         bind(...bound: unknown[]) {
           values = bound;
           return statement;
@@ -40,8 +42,12 @@ function testEnv(behavior: {
       };
       return statement;
     },
-    async batch() {
-      calls.push({ method: "batch", sql: "", values: [] });
+    async batch(statements: Array<{ sql?: string; values?: unknown[] }> = []) {
+      calls.push({
+        method: "batch",
+        sql: statements.map((statement) => statement.sql || "").join("\n"),
+        values: [],
+      });
       return [{ meta: { changes: 1 } }];
     },
   };
@@ -411,51 +417,15 @@ test("backup endpoints are restricted to Admin users", async () => {
   assert.equal(calls.length, 1);
 });
 
-test("database backup excludes password hashes and temporary login attempts", async () => {
+test("Admin backup summary reports record totals without scanning every table's data", async () => {
   const admin = { ...picUser, id: "admin-1", role: "Admin" as const };
   const { env, calls } = testEnv({
-    first: (sql) => sql.includes("FROM users WHERE id = ?") ? admin : null,
-  });
-  const response = await app.request(
-    "/api/admin/backup/database.json",
-    { headers: await authHeader(admin.id) },
-    env
-  );
-  assert.equal(response.status, 200);
-  assert.match(response.headers.get("content-disposition") ?? "", /ia-ds-database-backup-/);
-
-  const backup = await response.json() as {
-    format: string;
-    tables: Record<string, unknown[]>;
-    notes: string[];
-  };
-  assert.equal(backup.format, "ia-ds-database-backup");
-  assert.ok(backup.tables.users);
-  assert.equal("login_attempts" in backup.tables, false);
-  assert.equal("login_ip_attempts" in backup.tables, false);
-  assert.ok(backup.notes.some((note) => note.includes("Password hash")));
-
-  const usersQuery = calls.find((call) => call.method === "all" && call.sql.includes("FROM users"));
-  assert.ok(usersQuery);
-  assert.doesNotMatch(usersQuery.sql, /password_hash/);
-});
-
-test("backup summary reports logical D1 bytes and recorded evidence sizes", async () => {
-  const admin = { ...picUser, id: "admin-1", role: "Admin" as const };
-  const { env } = testEnv({
     first: (sql) => {
       if (sql.includes("FROM users WHERE id = ?")) return admin;
+      if (sql.includes("FROM findings")) return { count: 4 };
+      if (sql.includes("FROM action_plans")) return { count: 6 };
       if (sql.includes("FROM evidence_files")) return { file_count: 2, tracked_bytes: 4096 };
       return null;
-    },
-    all: (sql) => {
-      assert.match(sql, /estimated_bytes/);
-      return {
-        results: [
-          { table_name: "users", record_count: 3, estimated_bytes: 240 },
-          { table_name: "findings", record_count: 2, estimated_bytes: 560 },
-        ],
-      };
     },
   });
   const response = await app.request(
@@ -464,45 +434,212 @@ test("backup summary reports logical D1 bytes and recorded evidence sizes", asyn
     env
   );
   assert.equal(response.status, 200);
-  const body = await response.json() as {
-    data: {
-      database: { record_count: number; estimated_bytes: number };
-      evidence: { file_count: number; tracked_bytes: number };
-    };
-  };
+  const body = await response.json() as { data: unknown };
   assert.deepEqual(body.data, {
-    database: { record_count: 5, estimated_bytes: 800 },
+    findings: 4,
+    action_plans: 6,
     evidence: { file_count: 2, tracked_bytes: 4096 },
   });
+  assert.equal(calls.filter((call) => call.method === "first").length, 4);
 });
 
-test("Admin can download an evidence object as a file", async () => {
+test("finding export returns related records and rejects unknown finding ids", async () => {
+  const admin = { ...picUser, id: "admin-1", role: "Admin" as const };
+  const findingId = "finding-1";
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("FROM users WHERE id = ?")) return admin;
+      return null;
+    },
+    all: (sql, values) => sql.includes('f.id AS "ID Temuan"') && values.includes(findingId)
+      ? { results: [{ "ID Temuan": findingId, "Nomor Temuan": "IA-DS-2026-1" }] }
+      : { results: [] },
+  });
+
+  const response = await app.request(
+    "/api/admin/backup/findings/export-data",
+    {
+      method: "POST",
+      headers: { ...(await authHeader(admin.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({ finding_ids: [findingId] }),
+    },
+    env
+  );
+  assert.equal(response.status, 200);
+  const body = await response.json() as { data: { findings: Array<Record<string, unknown>> } };
+  assert.equal(body.data.findings[0]?.["Nomor Temuan"], "IA-DS-2026-1");
+  assert.ok(calls.some((call) => call.sql.includes("monthly_cutoff_items")));
+
+  const notFound = await app.request(
+    "/api/admin/backup/findings/export-data",
+    {
+      method: "POST",
+      headers: { ...(await authHeader(admin.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({ finding_ids: ["missing"] }),
+    },
+    env
+  );
+  assert.equal(notFound.status, 404);
+});
+
+test("evidence ZIP streams selected R2 evidence with finding folders", async () => {
   const admin = { ...picUser, id: "admin-1", role: "Admin" as const };
   const { env } = testEnv({
     first: (sql) => {
       if (sql.includes("FROM users WHERE id = ?")) return admin;
-      if (sql.includes("FROM evidence_files WHERE id = ?")) {
-        return {
-          id: "evidence-1",
-          r2_key: "evidence/finding/plan/file.pdf",
-          file_name: "bukti.pdf",
-          content_type: "application/pdf",
-        };
-      }
+      if (sql.includes("SELECT COUNT(*) AS count")) return { count: 1 };
       return null;
     },
+    all: (sql) => sql.includes("FROM evidence_files ef JOIN findings")
+      ? {
+          results: [{
+            id: "evidence-1",
+            r2_key: "evidence/finding/plan/file.pdf",
+            file_name: "bukti.pdf",
+            nomor: "IA-DS-2026-1",
+          }],
+        }
+      : { results: [] },
   });
   env.EVIDENCE_BUCKET = {
     get: async () => ({ body: new Blob(["proof"]).stream() }),
   } as unknown as R2Bucket;
 
   const response = await app.request(
-    "/api/admin/backup/evidence/evidence-1",
-    { headers: await authHeader(admin.id) },
+    "/api/admin/backup/evidence.zip",
+    {
+      method: "POST",
+      headers: { ...(await authHeader(admin.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({ finding_ids: ["finding-1"] }),
+    },
     env
   );
   assert.equal(response.status, 200);
-  assert.equal(response.headers.get("content-type"), "application/pdf");
-  assert.match(response.headers.get("content-disposition") ?? "", /attachment/);
-  assert.equal(await response.text(), "proof");
+  assert.equal(response.headers.get("content-type"), "application/zip");
+  const zip = unzipSync(new Uint8Array(await response.arrayBuffer()));
+  assert.equal(new TextDecoder().decode(zip["IA-DS-2026-1/evidence-1_bukti.pdf"]), "proof");
+  assert.ok(zip["README.txt"]);
+});
+
+test("full evidence ZIP includes untracked objects in the R2 evidence prefix", async () => {
+  const admin = { ...picUser, id: "admin-1", role: "Admin" as const };
+  const { env } = testEnv({
+    first: (sql) => sql.includes("FROM users WHERE id = ?") ? admin : null,
+    all: () => ({ results: [] }),
+  });
+  env.EVIDENCE_BUCKET = {
+    list: async () => ({
+      objects: [{ key: "evidence/orphan/plan/unknown.bin" }],
+      truncated: false,
+      delimitedPrefixes: [],
+    }),
+    get: async () => ({ body: new Blob(["orphan"]).stream() }),
+  } as unknown as R2Bucket;
+
+  const response = await app.request(
+    "/api/admin/backup/evidence.zip",
+    {
+      method: "POST",
+      headers: { ...(await authHeader(admin.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({ all: true }),
+    },
+    env
+  );
+  assert.equal(response.status, 200);
+  const zip = unzipSync(new Uint8Array(await response.arrayBuffer()));
+  assert.equal(new TextDecoder().decode(zip["untracked/unknown_unknown.bin"]), "orphan");
+});
+
+test("finding purge requires matching backup confirmation before deleting R2 or D1", async () => {
+  const admin = { ...picUser, id: "admin-1", role: "Admin" as const };
+  let r2Deletes = 0;
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("FROM users WHERE id = ?")) return admin;
+      if (sql.includes("FROM findings WHERE id = ?")) {
+        return { id: "finding-1", nomor: "IA-DS-2026-1" };
+      }
+      return null;
+    },
+  });
+  env.EVIDENCE_BUCKET = {
+    delete: async () => { r2Deletes += 1; },
+  } as unknown as R2Bucket;
+  const response = await app.request(
+    "/api/admin/backup/findings/finding-1",
+    {
+      method: "DELETE",
+      headers: { ...(await authHeader(admin.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({ backup_confirmed: true, confirm_number: "wrong" }),
+    },
+    env
+  );
+  assert.equal(response.status, 400);
+  assert.equal(r2Deletes, 0);
+  assert.equal(calls.some((call) => call.method === "batch"), false);
+});
+
+test("finding purge removes dependent data and recalculates snapshot totals", async () => {
+  const admin = { ...picUser, id: "admin-1", role: "Admin" as const };
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("FROM users WHERE id = ?")) return admin;
+      if (sql.includes("FROM findings WHERE id = ?")) {
+        return { id: "finding-1", nomor: "IA-DS-2026-1" };
+      }
+      return null;
+    },
+    all: (sql) => {
+      if (sql.includes("SELECT r2_key FROM evidence_files")) {
+        return { results: [{ r2_key: "evidence/finding/plan/file.pdf" }] };
+      }
+      if (sql.includes("FROM monthly_cutoffs mc")) {
+        return {
+          results: [{
+            id: "cutoff-1",
+            period: "2026-11",
+            total_action_plans: 2,
+            followed_up_count: 1,
+            not_followed_up_count: 1,
+            on_progress_count: 1,
+            verified_in_period_count: 0,
+            total_findings: 2,
+            after_action_plans: 1,
+            after_followed_up: 1,
+            after_not_followed_up: 0,
+            after_on_progress: 0,
+            after_verified: 0,
+            after_findings: 1,
+          }],
+        };
+      }
+      return { results: [] };
+    },
+  });
+  let deletedKey = "";
+  env.EVIDENCE_BUCKET = {
+    list: async () => ({
+      objects: [{ key: "evidence/finding-1/plan/file.pdf" }],
+      truncated: false,
+      delimitedPrefixes: [],
+    }),
+    delete: async (key: string) => { deletedKey = key; },
+  } as unknown as R2Bucket;
+
+  const response = await app.request(
+    "/api/admin/backup/findings/finding-1",
+    {
+      method: "DELETE",
+      headers: { ...(await authHeader(admin.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({ backup_confirmed: true, confirm_number: "IA-DS-2026-1" }),
+    },
+    env
+  );
+  assert.equal(response.status, 200);
+  assert.equal(deletedKey, "evidence/finding-1/plan/file.pdf");
+  assert.match(calls.filter((call) => call.method === "batch").map((call) => call.sql).join("\n"), /DELETE FROM monthly_cutoff_items/);
+  assert.match(calls.filter((call) => call.method === "batch").map((call) => call.sql).join("\n"), /UPDATE monthly_cutoffs SET total_action_plans/);
+  assert.match(calls.filter((call) => call.method === "batch").map((call) => call.sql).join("\n"), /INSERT INTO monthly_cutoff_corrections/);
+  assert.match(calls.filter((call) => call.method === "batch").map((call) => call.sql).join("\n"), /INSERT INTO finding_purge_snapshot_scope/);
+  assert.match(calls.filter((call) => call.method === "batch").map((call) => call.sql).join("\n"), /DELETE FROM finding_purge_snapshot_scope/);
 });

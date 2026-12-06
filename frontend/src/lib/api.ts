@@ -32,12 +32,19 @@ export async function api<T = unknown>(
   return data as T;
 }
 
-export async function downloadFile(path: string, filename: string): Promise<void> {
-  const headers = new Headers();
+export async function downloadFile(
+  path: string,
+  filename: string,
+  init: RequestInit = {}
+): Promise<void> {
+  const headers = new Headers(init.headers);
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (init.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
 
-  const res = await fetch(`${API_BASE}${path}`, { headers });
+  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     const message =
@@ -46,6 +53,17 @@ export async function downloadFile(path: string, filename: string): Promise<void
   }
 
   const objectUrl = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
+export function downloadBlob(blob: Blob, filename: string): void {
+  const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = objectUrl;
   link.download = filename;
