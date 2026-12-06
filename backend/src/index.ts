@@ -77,7 +77,7 @@ async function generateMonthlyCutoff(db: D1Database, period: string) {
   const periodStart = `${period}-01`;
   const periodEnd = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
   // Asia/Jakarta is UTC+7; freeze at the final instant of the reporting month.
-  const cutoffEnd = new Date(Date.parse(`${periodEnd}T00:00:00.000Z`) + 24 * 60 * 60 * 1000 + 7 * 60 * 60 * 1000 - 1).toISOString();
+  const cutoffEnd = new Date(Date.parse(`${periodEnd}T00:00:00.000Z`) + 24 * 60 * 60 * 1000 - 7 * 60 * 60 * 1000 - 1).toISOString();
   const now = new Date().toISOString();
   const existing = await db.prepare("SELECT id, generation_status FROM monthly_cutoffs WHERE period = ?")
     .bind(period).first<{ id: string; generation_status: string }>();
