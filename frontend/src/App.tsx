@@ -36,8 +36,18 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-slate-600">
-        Memuat…
+      <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#08121b] px-5 text-white">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_45%,rgba(13,148,136,0.12),transparent_38%),linear-gradient(135deg,#08121b_0%,#0b1722_55%,#0a1e27_100%)]" />
+        <div role="status" aria-live="polite" className="relative flex w-full max-w-sm items-center gap-5 rounded-2xl border border-white/[0.08] bg-[#101b27]/85 p-6 shadow-[0_24px_70px_rgba(0,0,0,0.3)] backdrop-blur-xl">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-teal-200/15 bg-teal-200/[0.06]">
+            <span aria-hidden="true" className="h-5 w-5 animate-spin rounded-full border-2 border-teal-100/20 border-t-teal-200" />
+          </div>
+          <div>
+            <p className="text-[9px] font-semibold uppercase tracking-[0.2em] text-teal-200/70">IA-DS · Internal Audit</p>
+            <p className="mt-1.5 text-sm font-semibold text-slate-100">Memverifikasi sesi Anda</p>
+            <p className="mt-1 text-xs text-slate-400">Menyiapkan ruang kerja audit.</p>
+          </div>
+        </div>
       </div>
     );
   }
