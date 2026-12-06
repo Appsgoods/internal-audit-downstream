@@ -28,6 +28,8 @@ export type Comment = {
   role: Role;
   content: string;
   created_at: string;
+  edited_at?: string | null;
+  action_plan_name?: string | null;
 };
 
 export type EvidenceFile = {
