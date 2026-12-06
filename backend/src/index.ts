@@ -76,6 +76,8 @@ async function generateMonthlyCutoff(db: D1Database, period: string) {
   const [year, month] = period.split("-").map(Number);
   const periodStart = `${period}-01`;
   const periodEnd = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+  // Asia/Jakarta is UTC+7; freeze at the final instant of the reporting month.
+  const cutoffEnd = new Date(Date.parse(`${periodEnd}T00:00:00.000Z`) + 24 * 60 * 60 * 1000 + 7 * 60 * 60 * 1000 - 1).toISOString();
   const now = new Date().toISOString();
   const existing = await db.prepare("SELECT id, generation_status FROM monthly_cutoffs WHERE period = ?")
     .bind(period).first<{ id: string; generation_status: string }>();
@@ -93,15 +95,52 @@ async function generateMonthlyCutoff(db: D1Database, period: string) {
       (id, monthly_cutoff_id, action_plan_id, finding_id, pic_id, followup_flag,
        status_at_cutoff, is_on_progress, latest_pic_activity_at, verified_at)
       SELECT lower(hex(randomblob(16))), ?, ap.id, ap.finding_id, ap.pic_id,
-        CASE WHEN ap.status = 'Belum Jalan' THEN 'Belum' ELSE 'Sudah' END,
-        ap.status,
-        CASE WHEN ap.status IN ('Jalan', 'Selesai', 'Perlu Perbaikan') THEN 1 ELSE 0 END,
+        CASE WHEN COALESCE((
+          SELECT CASE
+            WHEN a.activity_type = 'PIC_SUBMIT' AND a.detail LIKE '%menjadi Jalan%' THEN 'Jalan'
+            WHEN a.activity_type = 'PIC_SUBMIT' THEN 'Selesai'
+            WHEN a.activity_type = 'AUDITOR_VERIFY' THEN 'Terverifikasi'
+            WHEN a.activity_type = 'AUDITOR_RETURN' THEN 'Perlu Perbaikan'
+          END
+          FROM action_plan_activities a WHERE a.action_plan_id = ap.id AND a.created_at <= ?
+            AND a.activity_type IN ('PIC_SUBMIT','AUDITOR_VERIFY','AUDITOR_RETURN')
+          ORDER BY a.created_at DESC LIMIT 1
+        ), ap.status) = 'Belum Jalan' THEN 'Belum' ELSE 'Sudah' END,
+        COALESCE((
+          SELECT CASE
+            WHEN a.activity_type = 'PIC_SUBMIT' AND a.detail LIKE '%menjadi Jalan%' THEN 'Jalan'
+            WHEN a.activity_type = 'PIC_SUBMIT' THEN 'Selesai'
+            WHEN a.activity_type = 'AUDITOR_VERIFY' THEN 'Terverifikasi'
+            WHEN a.activity_type = 'AUDITOR_RETURN' THEN 'Perlu Perbaikan'
+          END
+          FROM action_plan_activities a WHERE a.action_plan_id = ap.id AND a.created_at <= ?
+            AND a.activity_type IN ('PIC_SUBMIT','AUDITOR_VERIFY','AUDITOR_RETURN')
+          ORDER BY a.created_at DESC LIMIT 1
+        ), ap.status),
+        CASE WHEN COALESCE((
+          SELECT CASE
+            WHEN a.activity_type = 'PIC_SUBMIT' AND a.detail LIKE '%menjadi Jalan%' THEN 'Jalan'
+            WHEN a.activity_type = 'PIC_SUBMIT' THEN 'Selesai'
+            WHEN a.activity_type = 'AUDITOR_VERIFY' THEN 'Terverifikasi'
+            WHEN a.activity_type = 'AUDITOR_RETURN' THEN 'Perlu Perbaikan'
+          END
+          FROM action_plan_activities a WHERE a.action_plan_id = ap.id AND a.created_at <= ?
+            AND a.activity_type IN ('PIC_SUBMIT','AUDITOR_VERIFY','AUDITOR_RETURN')
+          ORDER BY a.created_at DESC LIMIT 1
+        ), ap.status) IN ('Jalan','Selesai','Perlu Perbaikan') THEN 1 ELSE 0 END,
         (SELECT MAX(a.created_at) FROM action_plan_activities a
-          WHERE a.action_plan_id = ap.id AND a.actor_role = 'PIC'),
-        ap.verified_at
+          WHERE a.action_plan_id = ap.id AND a.actor_role = 'PIC' AND a.created_at <= ?),
+        (SELECT MAX(a.created_at) FROM action_plan_activities a
+          WHERE a.action_plan_id = ap.id AND a.activity_type = 'AUDITOR_VERIFY' AND a.created_at <= ?)
       FROM action_plans ap
       JOIN findings f ON f.id = ap.finding_id
-      WHERE ap.archived_at IS NULL AND f.archived_at IS NULL`).bind(cutoffId),
+      WHERE ap.created_at <= ?
+        AND (ap.archived_at IS NULL OR ap.archived_at > ?)
+        AND f.created_at <= ?
+        AND (f.archived_at IS NULL OR f.archived_at > ?)`).bind(
+          cutoffId, cutoffEnd, cutoffEnd, cutoffEnd, cutoffEnd, cutoffEnd,
+          cutoffEnd, cutoffEnd, cutoffEnd, cutoffEnd
+        ),
   ]);
 
   const counts = await db.prepare(`SELECT COUNT(*) AS total,
@@ -116,7 +155,7 @@ async function generateMonthlyCutoff(db: D1Database, period: string) {
     followed_up_count = ?, not_followed_up_count = ?, on_progress_count = ?,
     verified_in_period_count = ?, total_findings = ?, generated_at = ?,
     generation_status = 'Selesai' WHERE id = ?`)
-    .bind(now, counts?.total ?? 0, counts?.followed ?? 0, counts?.not_followed ?? 0,
+    .bind(cutoffEnd, counts?.total ?? 0, counts?.followed ?? 0, counts?.not_followed ?? 0,
       counts?.on_progress ?? 0, counts?.verified ?? 0, counts?.findings ?? 0, now, cutoffId).run();
 }
 
