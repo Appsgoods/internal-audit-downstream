@@ -61,6 +61,17 @@ app.patch("/users/:id", async (c) => {
     .bind(id).first<{ id: string; role: string; is_active: number; nama: string }>();
   if (!target) return c.json({ message: "Pengguna tidak ditemukan" }, 404);
 
+  const removesPicResponsibility = target.role === "PIC" &&
+    (willDeactivate || (body.role !== undefined && body.role !== "PIC"));
+  if (removesPicResponsibility) {
+    const assigned = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM action_plans
+      WHERE pic_id = ? AND archived_at IS NULL AND status != 'Terverifikasi'`)
+      .bind(id).first<{ n: number }>();
+    if ((assigned?.n ?? 0) > 0) {
+      return c.json({ message: `PIC masih memiliki ${assigned?.n ?? 0} Action Plan yang belum terverifikasi. Alihkan penanggung jawab terlebih dahulu.` }, 409);
+    }
+  }
+
   // Proteksi jumlah Admin aktif juga diterapkan di klausa UPDATE agar aman dari dua perubahan bersamaan.
   const removesAdminAccess = target.role === "Admin" &&
     ((body.role !== undefined && body.role !== "Admin") || willDeactivate);
