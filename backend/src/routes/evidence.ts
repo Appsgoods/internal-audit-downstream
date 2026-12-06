@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
 import { validateUpload } from "../lib/validation";
+import { writeLog } from "../lib/audit";
 
 const app = new Hono<Env>();
 
@@ -34,13 +35,24 @@ app.post("/upload", async (c) => {
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   try {
-    await c.env.DB.prepare(`INSERT INTO evidence_files
-      (id, action_plan_id, finding_id, uploaded_by, r2_key, file_name, content_type, size_bytes, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .bind(id, actionPlanId, findingId, user.id, r2Key, file.name.slice(0,255), file.type, file.size, now).run();
+    await c.env.DB.batch([
+      c.env.DB.prepare(`INSERT INTO evidence_files
+        (id, action_plan_id, finding_id, uploaded_by, r2_key, file_name, content_type, size_bytes, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(id, actionPlanId, findingId, user.id, r2Key, file.name.slice(0,255), file.type, file.size, now),
+      c.env.DB.prepare(`INSERT INTO action_plan_activities
+        (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, created_at)
+        VALUES (?, ?, ?, ?, 'EVIDENCE_UPLOAD', ?, ?)`)
+        .bind(crypto.randomUUID(), actionPlanId, user.id, user.role, `Mengunggah bukti: ${file.name.slice(0, 200)}`, now),
+    ]);
   } catch (error) {
     await c.env.EVIDENCE_BUCKET.delete(r2Key);
     throw error;
+  }
+  try {
+    await writeLog(c.env.DB, user, "UPLOAD_EVIDENCE", `Mengunggah bukti untuk Action Plan ${actionPlanId}: ${file.name.slice(0, 200)}`);
+  } catch (error) {
+    console.error("Audit log evidence upload failed:", error);
   }
   return c.json({ id, file_name: file.name }, 201);
 });
