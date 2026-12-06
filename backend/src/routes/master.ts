@@ -29,4 +29,20 @@ app.post("/pt", async (c) => {
   return c.json({ id }, 201);
 });
 
+app.delete("/pt/:id", async (c) => {
+  const user = c.get("user");
+  if (user.role !== "Admin") return c.json({ message: "Hanya Admin yang dapat mengubah master data" }, 403);
+
+  const id = c.req.param("id");
+  const pt = await c.env.DB.prepare("SELECT nama FROM master_pt WHERE id = ?")
+    .bind(id).first<{ nama: string }>();
+  if (!pt) return c.json({ message: "Nama PT tidak ditemukan" }, 404);
+
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM master_pt WHERE id = ?").bind(id),
+    auditLogStatement(c.env.DB, user, "MASTER_PT_DELETE", `Menghapus PT dari master: ${pt.nama}`),
+  ]);
+  return c.json({ message: "Nama PT dihapus dari master. Histori temuan tidak berubah." });
+});
+
 export default app;

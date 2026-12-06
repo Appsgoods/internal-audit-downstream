@@ -9,7 +9,7 @@ const app = new Hono<Env>();
 // GET /api/admin/users
 app.get("/users", async (c) => {
   const rows = await c.env.DB.prepare(
-    "SELECT id, nama, email, role, departemen, is_active, created_at FROM users ORDER BY created_at DESC"
+    "SELECT id, nama, email, role, departemen, is_active, created_at FROM users WHERE is_deleted = 0 ORDER BY created_at DESC"
   ).all();
   return c.json({ data: rows.results });
 });
@@ -56,7 +56,7 @@ app.patch("/users/:id", async (c) => {
   const body = await c.req.json<any>().catch(() => ({}));
 
   const current = await c.env.DB.prepare(
-    "SELECT id, nama, email, role, departemen, is_active FROM users WHERE id = ?"
+    "SELECT id, nama, email, role, departemen, is_active FROM users WHERE id = ? AND is_deleted = 0"
   ).bind(id).first<{ id: string; nama: string; email: string; role: string; departemen: string | null; is_active: number }>();
   if (!current) return c.json({ message: "User tidak ditemukan" }, 404);
 
@@ -126,6 +126,39 @@ app.patch("/users/:id", async (c) => {
   ]);
 
   return c.json({ message: "User diperbarui" });
+});
+
+// DELETE /api/admin/users/:id - revoke access while retaining audit references
+app.delete("/users/:id", async (c) => {
+  const self = c.get("user");
+  const id = c.req.param("id");
+  if (self.id === id) {
+    return c.json({ message: "Anda tidak bisa menghapus akun sendiri" }, 400);
+  }
+
+  const current = await c.env.DB.prepare(
+    "SELECT id, email, role, is_active FROM users WHERE id = ? AND is_deleted = 0"
+  ).bind(id).first<{ id: string; email: string; role: string; is_active: number }>();
+  if (!current) return c.json({ message: "User tidak ditemukan" }, 404);
+
+  if (current.role === "Admin" && current.is_active === 1) {
+    const admins = await c.env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM users WHERE role = 'Admin' AND is_active = 1 AND is_deleted = 0"
+    ).first<{ n: number }>();
+    if ((admins?.n ?? 0) <= 1) {
+      return c.json({ message: "Tidak dapat menghapus Admin aktif terakhir" }, 409);
+    }
+  }
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      "UPDATE users SET nama = 'Akun Dihapus', email = ?, password_hash = ?, departemen = NULL, is_active = 0, is_deleted = 1 WHERE id = ? AND is_deleted = 0"
+    ).bind(`deleted-${crypto.randomUUID()}@deleted.invalid`, crypto.randomUUID(), id),
+    c.env.DB.prepare("DELETE FROM login_attempts WHERE email = ?").bind(current.email),
+    auditLogStatement(c.env.DB, self, "DELETE_USER", `Menghapus akses dan menyamarkan akun ${id}`),
+  ]);
+
+  return c.json({ message: "Akun dihapus dan aksesnya dicabut. Histori temuan tetap dipertahankan." });
 });
 
 export default app;

@@ -171,7 +171,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
       <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[100] transition-opacity" onClick={onClose}></div>
       
       {/* Panel Drawer (Full Height, Responsive Width) */}
-      <div className="fixed inset-y-0 right-0 w-full md:w-[600px] lg:w-[700px] bg-[#0d1f2d] border-l border-white/10 shadow-2xl z-[110] flex flex-col animate-slideIn">
+      <div className="fixed inset-y-0 right-0 w-full md:w-[min(90vw,1100px)] bg-[#0d1f2d] border-l border-white/10 shadow-2xl z-[110] flex flex-col animate-slideIn">
         
         {/* Header Drawer */}
         <div className="p-5 border-b border-white/10 bg-white/5 flex justify-between items-start flex-shrink-0">
@@ -208,8 +208,8 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
               <div>
                 <h3 className="text-xs font-bold text-teal-400 uppercase tracking-widest mb-2">Deskripsi & Rekomendasi</h3>
                 <div className="bg-black/30 p-4 rounded-xl border border-white/5 text-sm text-slate-300 space-y-3">
-                  <p><strong className="text-white">Temuan:</strong><br/>{finding?.deskripsi}</p>
-                  <p><strong className="text-white">Action Plan:</strong><br/>{finding?.action_plan}</p>
+                  <p className="break-words whitespace-pre-wrap"><strong className="text-white">Temuan:</strong><br/>{finding?.deskripsi}</p>
+                  <p className="break-words whitespace-pre-wrap"><strong className="text-white">Action Plan:</strong><br/>{finding?.action_plan}</p>
                   <div className="flex gap-4 text-xs mt-3 pt-3 border-t border-white/10 text-slate-400">
                     <span>Tipe: <strong className="text-slate-200">{finding?.tipe_risiko}</strong></span>
                     <span>Nilai: <strong className="text-slate-200">Rp {(finding?.nilai_temuan || 0).toLocaleString("id-ID")}</strong></span>

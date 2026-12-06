@@ -39,7 +39,7 @@ The Worker uses the `DB` D1 binding and `EVIDENCE_BUCKET` R2 binding defined in 
 - `BOOTSTRAP_ADMIN_EMAIL`
 - `BOOTSTRAP_ADMIN_PASSWORD`
 
-The bootstrap credentials are used only while the `users` table is empty. After the first Admin is created, add accounts through Admin Settings. Public registration is disabled.
+The bootstrap credentials are used only while no undeleted account exists. After the first Admin is created, add accounts through Admin Settings. Public registration is disabled.
 
 ## Database changes
 
@@ -59,6 +59,10 @@ Admin and Auditor users can create and edit Action Plans and assign active PICs.
 The Worker generates the previous calendar month's cut-off at 00:00 UTC on the first day of each month. A PIC follow-up is a comment, evidence upload, or status change by the PIC assigned to that plan at snapshot time during that month. The snapshot records the plan status at generation, active plans/findings at period end, and verifications timestamped during the month. Final snapshots are immutable; the API exposes reports with PIC records scoped to the signed-in PIC.
 
 The scheduler runs only after the Worker is deployed with the D1 migration applied. Deployments do not backfill older periods; existing periods without snapshots remain unavailable through the report API.
+
+## Admin data management
+
+Admins can remove company names from the master list; existing findings keep their saved company name. Deleting a user revokes access and anonymizes their account while preserving linked findings and audit history. The signed-in Admin and the last active Admin cannot be deleted. Apply migration `0008_admin_deletions.sql` before deploying this functionality.
 
 ## Checks
 

@@ -39,7 +39,7 @@ export async function auth(c: Context<Env>, next: Next) {
   }
 
   const user = await c.env.DB.prepare(
-    "SELECT id, nama, email, role, departemen FROM users WHERE id = ? AND is_active = 1"
+    "SELECT id, nama, email, role, departemen FROM users WHERE id = ? AND is_active = 1 AND is_deleted = 0"
   ).bind(payload.id).first<Env["Variables"]["user"]>();
 
   if (!user) {

@@ -220,3 +220,84 @@ test("PIC monthly report query is constrained to that PIC's items", async () => 
   assert.deepEqual(body.data.items.map((item) => item.pic_id), [picUser.id]);
   assert.equal(calls.filter((call) => call.method === "all").length, 1);
 });
+
+test("admin cannot delete their own account", async () => {
+  const adminUser = { ...picUser, id: "admin-1", role: "Admin" as const };
+  const { env, calls } = testEnv({
+    first: (sql) => sql.includes("FROM users WHERE id = ?") ? adminUser : null,
+  });
+  const response = await app.request(
+    `/api/admin/users/${adminUser.id}`,
+    { method: "DELETE", headers: await authHeader(adminUser.id) },
+    env
+  );
+  assert.equal(response.status, 400);
+  assert.equal(calls.some((call) => call.method === "batch"), false);
+});
+
+test("admin cannot delete the last active admin", async () => {
+  const adminUser = { ...picUser, id: "admin-1", role: "Admin" as const, is_active: 1 };
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("SELECT id, nama, email, role, departemen FROM users")) return adminUser;
+      if (sql.includes("SELECT id, email, role, is_active FROM users")) return adminUser;
+      if (sql.includes("COUNT(*) AS n FROM users WHERE role = 'Admin'")) return { n: 1 };
+      return null;
+    },
+  });
+  const response = await app.request(
+    "/api/admin/users/another-admin",
+    { method: "DELETE", headers: await authHeader(adminUser.id) },
+    env
+  );
+  assert.equal(response.status, 409);
+  assert.equal(calls.some((call) => call.method === "batch"), false);
+});
+
+test("admin can delete another account while preserving its historical records", async () => {
+  const adminUser = { ...picUser, id: "admin-1", role: "Admin" as const };
+  const targetUser = { id: "pic-2", email: "pic2@example.test", role: "PIC", is_active: 1 };
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("SELECT id, nama, email, role, departemen FROM users")) return adminUser;
+      if (sql.includes("SELECT id, email, role, is_active FROM users")) return targetUser;
+      return null;
+    },
+  });
+  const response = await app.request(
+    `/api/admin/users/${targetUser.id}`,
+    { method: "DELETE", headers: await authHeader(adminUser.id) },
+    env
+  );
+  assert.equal(response.status, 200);
+  assert.equal(calls.some((call) => call.method === "batch"), true);
+});
+
+test("deleted accounts cannot continue using existing sessions", async () => {
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      assert.match(sql, /is_active = 1 AND is_deleted = 0/);
+      return null;
+    },
+  });
+  const response = await app.request(
+    "/api/findings",
+    { headers: await authHeader() },
+    env
+  );
+  assert.equal(response.status, 401);
+  assert.equal(calls.length, 1);
+});
+
+test("non-admin users cannot delete a master company name", async () => {
+  const { env, calls } = testEnv({
+    first: (sql) => sql.includes("FROM users WHERE id = ?") ? picUser : null,
+  });
+  const response = await app.request(
+    "/api/master/pt/pt-1",
+    { method: "DELETE", headers: await authHeader() },
+    env
+  );
+  assert.equal(response.status, 403);
+  assert.equal(calls.some((call) => call.method === "batch"), false);
+});

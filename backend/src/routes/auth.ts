@@ -63,8 +63,8 @@ app.post("/login", async (c) => {
     }
   }
 
-  // Bootstrap admin: jika belum ada user sama sekali, buat admin dari env
-  const userCount = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users")
+  // Bootstrap admin only when no undeleted account remains.
+  const userCount = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE is_deleted = 0")
     .first<{ n: number }>();
   if ((userCount?.n ?? 0) === 0) {
     const bootEmail = c.env.BOOTSTRAP_ADMIN_EMAIL?.toLowerCase().trim();
@@ -84,7 +84,7 @@ app.post("/login", async (c) => {
 
   // Cari user
   const user = await c.env.DB.prepare(
-    "SELECT id, nama, email, password_hash, role, departemen, is_active FROM users WHERE email = ?"
+    "SELECT id, nama, email, password_hash, role, departemen, is_active FROM users WHERE email = ? AND is_deleted = 0"
   ).bind(email).first<any>();
 
   let passwordOk = false;

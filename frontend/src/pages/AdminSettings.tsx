@@ -3,9 +3,11 @@ import { api } from "../lib/api";
 import type { Role, User } from "../types";
 
 type AdminUser = User & { is_active: number; created_at: string };
+type MasterPt = { id: string; nama: string };
 
 export default function AdminSettings({ user }: { user: User }) {
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [pts, setPts] = useState<MasterPt[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -20,8 +22,12 @@ export default function AdminSettings({ user }: { user: User }) {
     setLoading(true);
     setError(null);
     try {
-      const res = await api<{ data: AdminUser[] }>("/api/admin/users");
+      const [res, ptResponse] = await Promise.all([
+        api<{ data: AdminUser[] }>("/api/admin/users"),
+        api<{ data: MasterPt[] }>("/api/master/pt"),
+      ]);
       setUsers(res.data);
+      setPts(ptResponse.data);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal memuat");
     } finally {
@@ -65,6 +71,28 @@ export default function AdminSettings({ user }: { user: User }) {
       load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal mengubah status");
+    }
+  }
+
+  async function deleteUser(u: AdminUser) {
+    if (!confirm(`Hapus akun ${u.nama} (${u.email})? Akses akan dicabut dan histori temuan tetap disimpan.`)) return;
+    setError(null);
+    try {
+      await api(`/api/admin/users/${u.id}`, { method: "DELETE" });
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal menghapus akun");
+    }
+  }
+
+  async function deletePt(pt: MasterPt) {
+    if (!confirm(`Hapus "${pt.nama}" dari master Nama PT? Nama pada temuan yang sudah ada tidak berubah.`)) return;
+    setError(null);
+    try {
+      await api(`/api/master/pt/${pt.id}`, { method: "DELETE" });
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal menghapus Nama PT");
     }
   }
 
@@ -124,7 +152,7 @@ export default function AdminSettings({ user }: { user: User }) {
       {/* Tabel User (Kaca) */}
       <div className="glass-panel rounded-2xl overflow-hidden mt-6">
         <div className="p-5 border-b border-white/10 bg-white/5">
-          <h3 className="text-white font-bold">Daftar Pengguna Aktif</h3>
+          <h3 className="text-white font-bold">Daftar Pengguna</h3>
         </div>
         {loading ? (
           <div className="p-10 text-center text-slate-400 font-medium">Memuat data user…</div>
@@ -140,7 +168,7 @@ export default function AdminSettings({ user }: { user: User }) {
                   <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold text-right">Aksi</th>
                 </tr>
               </thead>
-                            <tbody className="divide-y divide-white/5">
+              <tbody className="divide-y divide-white/5">
                 {users.map((u) => (
                   <tr key={u.id} className="hover:bg-white/5 transition-colors">
                     <td className="p-4 text-slate-200 font-medium">{u.nama}</td>
@@ -156,27 +184,62 @@ export default function AdminSettings({ user }: { user: User }) {
                           ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' 
                           : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
                       }`}>
-                        {u.is_active === 1 ? "Aktif" : "Pending (Belum Disetujui)"}
+                        {u.is_active === 1 ? "Aktif" : "Nonaktif"}
                       </span>
                     </td>
                     <td className="p-4 text-right">
-                      <button
-                        onClick={() => toggleActive(u)}
-                        disabled={u.id === user.id}
-                        className={`font-bold text-xs uppercase tracking-wider transition-colors ${
-                          u.is_active === 1 
-                            ? 'text-red-400 hover:text-red-300 disabled:text-slate-600' 
-                            : 'text-teal-400 hover:text-teal-300'
-                        }`}
-                      >
-                        {u.is_active === 1 ? "Nonaktifkan" : "Aktifkan Akun"}
-                      </button>
+                      <div className="flex justify-end gap-4">
+                        <button
+                          onClick={() => toggleActive(u)}
+                          disabled={u.id === user.id}
+                          className={`font-bold text-xs uppercase tracking-wider transition-colors ${
+                            u.is_active === 1
+                              ? "text-amber-400 hover:text-amber-300 disabled:text-slate-600"
+                              : "text-teal-400 hover:text-teal-300"
+                          }`}
+                        >
+                          {u.is_active === 1 ? "Nonaktifkan" : "Aktifkan Akun"}
+                        </button>
+                        <button
+                          onClick={() => deleteUser(u)}
+                          disabled={u.id === user.id}
+                          className="font-bold text-xs uppercase tracking-wider text-red-400 hover:text-red-300 disabled:text-slate-600"
+                        >
+                          Hapus
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+        )}
+      </div>
+
+      <div className="glass-panel rounded-2xl overflow-hidden">
+        <div className="p-5 border-b border-white/10 bg-white/5">
+          <h3 className="text-white font-bold">Master Nama PT</h3>
+          <p className="mt-1 text-xs text-slate-400">Menghapus nama hanya menghilangkannya dari pilihan baru; histori temuan tetap utuh.</p>
+        </div>
+        {loading ? (
+          <div className="p-6 text-center text-slate-400">Memuat daftar PT…</div>
+        ) : pts.length === 0 ? (
+          <div className="p-6 text-center text-slate-400">Belum ada Nama PT.</div>
+        ) : (
+          <ul className="divide-y divide-white/5">
+            {pts.map((pt) => (
+              <li key={pt.id} className="flex items-center justify-between gap-4 p-4">
+                <span className="text-sm text-slate-200">{pt.nama}</span>
+                <button
+                  onClick={() => deletePt(pt)}
+                  className="font-bold text-xs uppercase tracking-wider text-red-400 hover:text-red-300"
+                >
+                  Hapus
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
     </div>
