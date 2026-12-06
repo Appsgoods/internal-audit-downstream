@@ -103,27 +103,32 @@ export default function Dashboard({ user }: { user: User }) {
           </button>
         </div>
       )}
-      {/* HERO SECTION */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0d1f2d]/90 via-[#0f4c5c]/80 to-[#0f766e]/60 border border-white/10 backdrop-blur-xl p-6 lg:p-8 text-white shadow-[0_8px_32px_0_rgba(0,0,0,0.4)]">
-        <div
-          className="absolute inset-0 opacity-30 pointer-events-none"
-          style={{ backgroundImage: "radial-gradient(circle at 85% 15%, #2dd4bf 0, transparent 45%)" }}
-        ></div>
-        <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-          <div className="max-w-xl">
-            <div className="text-[10px] uppercase tracking-[.2em] text-teal-300 font-bold mb-2">
-              Audit Control Center
+      <section className="relative isolate overflow-hidden rounded-[1.75rem] border border-teal-200/[0.12] bg-[#0c1924] p-6 text-white shadow-[0_20px_60px_rgba(0,0,0,0.22)] sm:p-8 lg:p-9">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_88%_15%,rgba(45,212,191,0.12),transparent_34%),linear-gradient(120deg,rgba(15,76,92,0.22),transparent_58%)]" />
+        <div className="pointer-events-none absolute -right-20 -top-32 h-80 w-80 rounded-full border border-teal-100/[0.06]" />
+        <div className="pointer-events-none absolute -right-6 -top-20 h-52 w-52 rounded-full border border-teal-100/[0.05]" />
+        <div className="relative z-10 flex flex-col gap-8 xl:flex-row xl:items-end xl:justify-between">
+          <div className="max-w-2xl">
+            <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-teal-200/15 bg-teal-200/[0.06] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-teal-100/80">
+              <span className="h-1.5 w-1.5 rounded-full bg-teal-300" />
+              Pusat kendali audit <span className="text-teal-100/35">/</span> {user.role}
             </div>
-            <h2 className="text-2xl lg:text-3xl font-black leading-tight drop-shadow-md">
-              Selamat datang, {user.nama.split(" ")[0]}
+            <h2 className="text-3xl font-semibold leading-tight tracking-tight text-white sm:text-4xl">
+              Selamat datang, {user.nama.split(" ")[0]}.
             </h2>
-            <p className="mt-2 text-sm text-teal-50/80 font-medium">
-              Ringkasan real-time kondisi tindak lanjut audit. Klik kartu untuk langsung membuka data terkait.
+            <p className="mt-3 max-w-xl text-sm leading-6 text-slate-300/75">
+              Pantau kondisi temuan dan tindak lanjut dalam satu ruang kerja. Pilih ringkasan di bawah untuk membuka data terkait.
             </p>
+            <button
+              onClick={() => navigate("/findings")}
+              className="mt-6 inline-flex items-center gap-2 rounded-lg border border-white/[0.12] bg-white/[0.04] px-4 py-2.5 text-xs font-semibold text-slate-100 transition hover:border-teal-200/30 hover:bg-teal-200/[0.07] hover:text-teal-100"
+            >
+              Buka daftar temuan <span aria-hidden="true">→</span>
+            </button>
           </div>
-          <div className="flex gap-3 flex-wrap">
-            <HeroChip label="Total Temuan" value={String(data.total_findings)} />
-            <HeroChip label="Tingkat Penyelesaian" value={`${data.progress_percent}%`} />
+          <div className="grid grid-cols-2 gap-3 sm:max-w-sm xl:w-[340px]">
+            <HeroChip label="Total temuan" value={String(data.total_findings)} />
+            <HeroChip label="Penyelesaian" value={`${data.progress_percent}%`} />
           </div>
         </div>
       </section>
@@ -131,7 +136,7 @@ export default function Dashboard({ user }: { user: User }) {
       {/* OVERDUE ALERT */}
       {data.overdue_count > 0 && (
         <div className="rounded-2xl bg-amber-500/10 backdrop-blur-md border border-amber-500/30 px-5 py-4 flex items-center gap-4 text-sm shadow-lg">
-          <span className="text-amber-400 text-2xl drop-shadow-[0_0_8px_rgba(251,191,36,0.8)]">⚠</span>
+          <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-300/15 bg-amber-300/[0.08] text-sm font-bold text-amber-200">!</span>
           <div className="flex-1 text-amber-100">
             <strong className="text-amber-300 font-bold">{data.overdue_count} tindak lanjut</strong> melewati tanggal target dan belum disetujui auditor.
             {data.high_priority_overdue_count > 0 && (
@@ -140,7 +145,7 @@ export default function Dashboard({ user }: { user: User }) {
           </div>
           <button
             onClick={() => navigate("/findings?status=overdue")}
-            className="text-amber-300 font-bold hover:text-amber-100 hover:underline text-xs uppercase tracking-wider whitespace-nowrap transition-colors"
+            className="shrink-0 rounded-lg border border-amber-200/15 px-3 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-200/[0.08] hover:text-amber-100"
           >
             Lihat →
           </button>
@@ -148,28 +153,24 @@ export default function Dashboard({ user }: { user: User }) {
       )}
 
       {/* KPI GRID */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
         {KPI_CARDS.map((kpi) => {
           const c = COLOR_MAP[kpi.color];
           return (
             <button
               key={kpi.key}
               onClick={() => navigate(`/findings${kpi.filter ? `?status=${encodeURIComponent(kpi.filter)}` : ""}`)}
-              className="text-left glass-panel rounded-2xl p-5 hover:-translate-y-1 hover:bg-white/10 hover:shadow-[0_10px_40px_rgba(20,184,166,0.2)] transition-all duration-300 group relative"
+              className="group relative rounded-2xl border border-white/[0.08] bg-[#101b27]/90 p-5 text-left transition duration-200 hover:border-teal-200/20 hover:bg-[#142331] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-200"
             >
-              <div className={`w-10 h-10 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center mb-4 ${c.icon} text-xl font-bold shadow-inner`}>
+              <div className={`mb-5 flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.035] ${c.icon} text-lg font-semibold`}>
                 {kpi.icon}
               </div>
-              <div className="text-[10px] uppercase tracking-[0.15em] text-slate-400 font-bold">
+              <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
                 {kpi.label}
               </div>
-              <div className="text-4xl font-black mt-1 text-white drop-shadow-md">
-  {kpiValue(kpi.key) || 0} 
-</div>
-              <div className="text-[11px] text-slate-500 mt-2 font-medium">{kpi.hint}</div>
-              <span className="absolute top-4 right-4 text-teal-500/0 group-hover:text-teal-400 transition-colors duration-300 text-lg">
-                ↗
-              </span>
+              <div className="mt-1 text-3xl font-semibold tracking-tight text-white">{kpiValue(kpi.key) || 0}</div>
+              <div className="mt-2 text-[11px] font-medium text-slate-500">{kpi.hint}</div>
+              <span aria-hidden="true" className="absolute right-5 top-5 text-sm text-slate-600 transition group-hover:text-teal-200">↗</span>
             </button>
           );
         })}
@@ -181,9 +182,9 @@ export default function Dashboard({ user }: { user: User }) {
           <DistributionBars
             total={data.total_findings}
             items={[
-              { label: "Tinggi", value: data.prioritas.Tinggi || 0, color: "bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.5)]" },
-              { label: "Sedang", value: data.prioritas.Sedang || 0, color: "bg-amber-500 shadow-[0_0_10px_rgba(245,158,11,0.5)]" },
-              { label: "Rendah", value: data.prioritas.Rendah || 0, color: "bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.5)]" },
+              { label: "Tinggi", value: data.prioritas.Tinggi || 0, color: "bg-rose-400" },
+              { label: "Sedang", value: data.prioritas.Sedang || 0, color: "bg-amber-300" },
+              { label: "Rendah", value: data.prioritas.Rendah || 0, color: "bg-emerald-300" },
             ]}
           />
         </Panel>
@@ -192,11 +193,11 @@ export default function Dashboard({ user }: { user: User }) {
           <DistributionBars
             total={data.total_findings}
             items={[
-              { label: "Menunggu PIC", value: data.findings.Open || 0, color: "bg-blue-500 shadow-[0_0_10px_rgba(59,130,246,0.5)]" },
-              { label: "Sedang dikerjakan", value: data.findings["In Progress"] || 0, color: "bg-cyan-500 shadow-[0_0_10px_rgba(6,182,212,0.5)]" },
-              { label: "Menunggu pemeriksaan", value: data.findings["Menunggu Verifikasi"] || 0, color: "bg-purple-500 shadow-[0_0_10px_rgba(168,85,247,0.5)]" },
-              { label: "Perlu perbaikan", value: data.findings["Perlu Perbaikan"] || 0, color: "bg-amber-500 shadow-[0_0_10px_rgba(245,158,11,0.5)]" },
-              { label: "Selesai diperiksa", value: data.findings.Closed || 0, color: "bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.5)]" },
+              { label: "Menunggu PIC", value: data.findings.Open || 0, color: "bg-blue-300" },
+              { label: "Sedang dikerjakan", value: data.findings["In Progress"] || 0, color: "bg-cyan-300" },
+              { label: "Menunggu pemeriksaan", value: data.findings["Menunggu Verifikasi"] || 0, color: "bg-violet-300" },
+              { label: "Perlu perbaikan", value: data.findings["Perlu Perbaikan"] || 0, color: "bg-amber-300" },
+              { label: "Selesai diperiksa", value: data.findings.Closed || 0, color: "bg-emerald-300" },
             ]}
           />
         </Panel>
@@ -355,9 +356,9 @@ export default function Dashboard({ user }: { user: User }) {
 
 function HeroChip({ label, value }: { label: string; value: string }) {
   return (
-    <div className="min-w-[140px] rounded-2xl border border-white/20 bg-white/10 backdrop-blur-md px-4 py-3 shadow-lg">
-      <div className="text-[9px] uppercase tracking-widest text-teal-200 font-bold">{label}</div>
-      <div className="text-xl font-black mt-1 text-white drop-shadow-md">{value}</div>
+    <div className="min-w-0 rounded-xl border border-white/[0.1] bg-[#07141d]/45 px-4 py-3.5">
+      <div className="text-[9px] font-semibold uppercase tracking-[0.15em] text-teal-100/65">{label}</div>
+      <div className="mt-1 text-xl font-semibold tracking-tight text-white">{value}</div>
     </div>
   );
 }
@@ -372,9 +373,9 @@ function Panel({
   children: ReactNode;
 }) {
   return (
-    <div className="glass-panel rounded-2xl overflow-hidden flex flex-col">
-      <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between bg-white/5">
-        <h3 className="font-bold text-sm text-white tracking-wide">{title}</h3>
+    <div className="flex flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-[#101b27]/90">
+      <div className="flex items-center justify-between border-b border-white/[0.07] px-5 py-4">
+        <h3 className="text-sm font-semibold tracking-tight text-slate-100">{title}</h3>
         {action}
       </div>
       <div className="p-5 flex-1">{children}</div>
@@ -402,9 +403,9 @@ function DistributionBars({
                 <span className="text-[10px] opacity-70">({pct}%)</span>
               </span>
             </div>
-            <div className="h-2.5 bg-black/40 rounded-full overflow-hidden border border-white/5">
+            <div className="h-2 rounded-full bg-white/[0.06]">
               <div
-                className={`h-full ${item.color} rounded-full transition-all duration-1000 ease-out`}
+                className={`h-full rounded-full transition-all duration-700 ease-out ${item.color}`}
                 style={{ width: `${pct}%` }}
               ></div>
             </div>
