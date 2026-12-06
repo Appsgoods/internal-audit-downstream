@@ -190,6 +190,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                         <div>
                           <div className="text-sm font-bold text-white mb-1">PIC: {ap.pic_nama}</div>
                           <div className="text-xs text-slate-400">Target: {ap.target_tanggal} | Status: <span className="text-teal-300">{ap.status}</span></div>
+                          {ap.verification_note && <div className="text-xs text-amber-300 mt-1">Catatan auditor: {ap.verification_note}</div>}
                         </div>
                         <div className="flex items-center gap-2 flex-wrap">
                           {(user.role === "PIC" && ap.pic_id === user.id && ap.status !== "Terverifikasi") && (
@@ -204,7 +205,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                               <button type="button" onClick={() => { const note = window.prompt("Tuliskan catatan perbaikan untuk PIC:"); if (note?.trim()) updateActionPlan(ap.id, "Perlu Perbaikan", note); }} className="bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold px-3 py-2 rounded-lg">Kembalikan</button>
                             </>
                           )}
-                          {user.role !== "PIC" || ap.pic_id === user.id ? (
+                          {ap.status !== "Terverifikasi" && (user.role !== "PIC" || ap.pic_id === user.id) ? (
                             <button
                               onClick={() => triggerUpload(ap.id)}
                               disabled={uploading === ap.id}
