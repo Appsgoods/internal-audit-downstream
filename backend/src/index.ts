@@ -30,10 +30,15 @@ app.use("*", cors({
 app.get("/health", (c) => c.json({ status: "ok", app: "IA-DS" }));
 app.route("/api/auth", authRoutes);
 
+// Lindungi endpoint root dan seluruh subpath; beberapa router memakai GET "/" tanpa segmen tambahan.
+app.use("/api/findings", auth);
 app.use("/api/findings/*", auth);
+app.use("/api/dashboard", auth);
 app.use("/api/dashboard/*", auth);
+app.use("/api/admin", auth, allow("Admin"));
 app.use("/api/admin/*", auth, allow("Admin"));
 app.use("/api/master/*", auth);
+app.use("/api/audit-logs", auth);
 app.use("/api/audit-logs/*", auth);
 app.use("/api/comments/*", auth);
 app.use("/api/evidence/*", auth);
