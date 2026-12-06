@@ -238,7 +238,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                         <div className="flex flex-wrap items-center gap-2 text-[10px]">
                           <strong className="text-slate-200">{activity.actor_nama}</strong>
                           <span className="text-slate-500">{activity.actor_role}</span>
-                          <span className="text-teal-300">{activity.activity_type.replaceAll("_", " ")}</span>
+                          <span className="text-teal-300">{activity.activity_type.replace(/_/g, " ")}</span>
                           <time className="ml-auto text-slate-500">{new Date(activity.created_at).toLocaleString("id-ID")}</time>
                         </div>
                         <p className="text-xs text-slate-300 mt-1">{activity.detail || activity.action_plan_name}</p>
