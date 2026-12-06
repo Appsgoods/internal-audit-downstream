@@ -107,12 +107,15 @@ async function generateMonthlyCutoff(db: D1Database, period: string) {
 const worker = {
   fetch: app.fetch,
   async scheduled(controller: ScheduledController, env: Env["Bindings"], ctx: ExecutionContext) {
-    const localDate = new Intl.DateTimeFormat("en-CA", {
+    const dateParts = new Intl.DateTimeFormat("en-US", {
       timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
-    }).format(new Date(controller.scheduledTime));
-    const parts = localDate.split("-");
-    if (parts.length !== 3 || parts[2] !== "01") return;
-    const date = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 2, 1));
+    }).formatToParts(new Date(controller.scheduledTime));
+    const part = (type: string) => dateParts.find((item) => item.type === type)?.value || "";
+    const year = Number(part("year"));
+    const month = Number(part("month"));
+    const day = part("day");
+    if (!year || !month || day !== "01") return;
+    const date = new Date(Date.UTC(year, month - 2, 1));
     const period = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
     ctx.waitUntil(generateMonthlyCutoff(env.DB, period));
   },
