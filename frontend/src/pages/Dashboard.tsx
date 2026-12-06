@@ -123,8 +123,8 @@ export default function Dashboard({ user }: { user: User }) {
                 {kpi.label}
               </div>
               <div className="text-4xl font-black mt-1 text-white drop-shadow-md">
-                {kpiValue(kpi.key)}
-              </div>
+  {kpiValue(kpi.key) || 0} 
+</div>
               <div className="text-[11px] text-slate-500 mt-2 font-medium">{kpi.hint}</div>
               <span className="absolute top-4 right-4 text-teal-500/0 group-hover:text-teal-400 transition-colors duration-300 text-lg">
                 ↗

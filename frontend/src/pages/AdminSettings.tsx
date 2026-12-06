@@ -140,7 +140,7 @@ export default function AdminSettings({ user }: { user: User }) {
                   <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold text-right">Aksi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/5">
+                            <tbody className="divide-y divide-white/5">
                 {users.map((u) => (
                   <tr key={u.id} className="hover:bg-white/5 transition-colors">
                     <td className="p-4 text-slate-200 font-medium">{u.nama}</td>
@@ -151,17 +151,25 @@ export default function AdminSettings({ user }: { user: User }) {
                       </span>
                     </td>
                     <td className="p-4">
-                      <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${u.is_active === 1 ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' : 'bg-red-500/20 text-red-300 border-red-500/30'}`}>
-                        {u.is_active === 1 ? "Aktif" : "Nonaktif"}
+                      <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
+                        u.is_active === 1 
+                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' 
+                          : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                      }`}>
+                        {u.is_active === 1 ? "Aktif" : "Pending (Belum Disetujui)"}
                       </span>
                     </td>
                     <td className="p-4 text-right">
                       <button
                         onClick={() => toggleActive(u)}
                         disabled={u.id === user.id}
-                        className="text-teal-400 hover:text-teal-300 hover:underline disabled:text-slate-600 disabled:no-underline font-bold text-xs uppercase tracking-wider transition-colors"
+                        className={`font-bold text-xs uppercase tracking-wider transition-colors ${
+                          u.is_active === 1 
+                            ? 'text-red-400 hover:text-red-300 disabled:text-slate-600' 
+                            : 'text-teal-400 hover:text-teal-300'
+                        }`}
                       >
-                        {u.is_active === 1 ? "Nonaktifkan" : "Aktifkan"}
+                        {u.is_active === 1 ? "Nonaktifkan" : "Aktifkan Akun"}
                       </button>
                     </td>
                   </tr>
