@@ -12,6 +12,7 @@ export function validateUpload(contentType: string | null, size: number): string
   if (!ALLOWED_MIME.includes(contentType)) {
     return "Hanya file PDF, Excel, Word, PPT, atau Gambar yang diizinkan";
   }
+  if (!Number.isFinite(size) || size <= 0) return "File kosong atau ukuran file tidak valid";
   if (size > MAX_UPLOAD_BYTES) return "Ukuran file maksimal 10MB";
   return null;
 }
