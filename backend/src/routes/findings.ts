@@ -183,7 +183,7 @@ app.patch("/:id", async (c) => {
     }
     updates.push(`${column} = ?`); values.push(value);
   }
-  if (!updates.length) return c.json({ message: "Tidak ada data untuk diubah" }, 400);
+  if (!updates.length && picId === undefined && targetDate === undefined) return c.json({ message: "Tidak ada data untuk diubah" }, 400);
   updates.push("updated_at = ?"); values.push(new Date().toISOString()); values.push(id);
   await c.env.DB.prepare(`UPDATE findings SET ${updates.join(", ")} WHERE id = ?`).bind(...values).run();
   if (picId !== undefined || targetDate !== undefined || b.action_plan !== undefined) {
