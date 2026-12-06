@@ -2,14 +2,19 @@ import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
 import { hashPassword } from "../lib/password";
 import { isValidEmail } from "../lib/validation";
-import { auditLogStatement } from "../lib/audit";
+import { auditLogStatement, auditLogStatementAfterChange } from "../lib/audit";
 
 const app = new Hono<Env>();
 
 // GET /api/admin/users
 app.get("/users", async (c) => {
   const rows = await c.env.DB.prepare(
-    "SELECT id, nama, email, role, departemen, is_active, created_at FROM users WHERE is_deleted = 0 ORDER BY created_at DESC"
+    `SELECT u.id, u.nama, u.email, u.role, u.departemen, u.is_active, u.created_at,
+            (SELECT COUNT(*) FROM action_plans ap
+             JOIN findings f ON f.id = ap.finding_id
+             WHERE ap.pic_id = u.id AND ap.archived_at IS NULL
+               AND ap.status != 'Terverifikasi' AND f.archived_at IS NULL) AS assigned_plan_count
+     FROM users u WHERE u.is_deleted = 0 ORDER BY u.created_at DESC`
   ).all();
   return c.json({ data: rows.results });
 });
@@ -113,6 +118,20 @@ app.patch("/users/:id", async (c) => {
   }
 
   if (updates.length === 0) return c.json({ message: "Tidak ada data untuk diubah" }, 400);
+  const accessChange = (body.role !== undefined && body.role !== current.role) ||
+    (body.is_active === false && current.is_active === 1);
+  if (accessChange) {
+    const assigned = await c.env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM action_plans ap
+       JOIN findings f ON f.id = ap.finding_id
+       WHERE ap.pic_id = ? AND ap.archived_at IS NULL
+         AND ap.status != 'Terverifikasi' AND f.archived_at IS NULL`
+    ).bind(id).first<{ n: number }>();
+    if ((assigned?.n ?? 0) > 0) {
+      return c.json({ message: "Alihkan semua tindak lanjut yang belum diverifikasi ke PIC aktif sebelum mengubah role atau menonaktifkan akun." }, 409);
+    }
+  }
+
   if (current.role === "Admin" &&
       ((body.role !== undefined && body.role !== "Admin") || body.is_active === false)) {
     const admins = await c.env.DB.prepare(
@@ -124,10 +143,20 @@ app.patch("/users/:id", async (c) => {
   }
 
   binds.push(id);
-  await c.env.DB.batch([
-    c.env.DB.prepare(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`).bind(...binds),
-    auditLogStatement(c.env.DB, self, "UPDATE_USER", `Memperbarui user ${current.email}: ${changed.join(", ")}`),
+  const accessGuard = accessChange
+    ? ` AND NOT EXISTS (
+         SELECT 1 FROM action_plans ap JOIN findings f ON f.id = ap.finding_id
+         WHERE ap.pic_id = users.id AND ap.archived_at IS NULL
+           AND ap.status != 'Terverifikasi' AND f.archived_at IS NULL
+       )`
+    : "";
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE users SET ${updates.join(", ")} WHERE id = ? AND is_deleted = 0${accessGuard}`).bind(...binds),
+    auditLogStatementAfterChange(c.env.DB, self, "UPDATE_USER", `Memperbarui user ${current.email}: ${changed.join(", ")}`),
   ]);
+  if ((results[0]?.meta.changes ?? 0) === 0) {
+    return c.json({ message: "Alihkan semua tindak lanjut yang belum diverifikasi ke PIC aktif sebelum mengubah akun." }, 409);
+  }
 
   return c.json({ message: "User diperbarui" });
 });
@@ -145,6 +174,16 @@ app.delete("/users/:id", async (c) => {
   ).bind(id).first<{ id: string; email: string; role: string; is_active: number }>();
   if (!current) return c.json({ message: "User tidak ditemukan" }, 404);
 
+  const assigned = await c.env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM action_plans ap
+     JOIN findings f ON f.id = ap.finding_id
+     WHERE ap.pic_id = ? AND ap.archived_at IS NULL
+       AND ap.status != 'Terverifikasi' AND f.archived_at IS NULL`
+  ).bind(id).first<{ n: number }>();
+  if ((assigned?.n ?? 0) > 0) {
+    return c.json({ message: "Alihkan semua tindak lanjut yang belum diverifikasi ke PIC aktif sebelum menghapus akun." }, 409);
+  }
+
   if (current.role === "Admin" && current.is_active === 1) {
     const admins = await c.env.DB.prepare(
       "SELECT COUNT(*) AS n FROM users WHERE role = 'Admin' AND is_active = 1 AND is_deleted = 0"
@@ -154,13 +193,23 @@ app.delete("/users/:id", async (c) => {
     }
   }
 
-  await c.env.DB.batch([
+  const results = await c.env.DB.batch([
     c.env.DB.prepare(
-      "UPDATE users SET nama = 'Akun Dihapus', email = ?, password_hash = ?, departemen = NULL, is_active = 0, is_deleted = 1 WHERE id = ? AND is_deleted = 0"
+      `UPDATE users SET nama = 'Akun Dihapus', email = ?, password_hash = ?,
+              departemen = NULL, is_active = 0, is_deleted = 1
+       WHERE id = ? AND is_deleted = 0
+         AND NOT EXISTS (
+           SELECT 1 FROM action_plans ap JOIN findings f ON f.id = ap.finding_id
+           WHERE ap.pic_id = users.id AND ap.archived_at IS NULL
+             AND ap.status != 'Terverifikasi' AND f.archived_at IS NULL
+         )`
     ).bind(`deleted-${crypto.randomUUID()}@deleted.invalid`, crypto.randomUUID(), id),
-    c.env.DB.prepare("DELETE FROM login_attempts WHERE email = ?").bind(current.email),
-    auditLogStatement(c.env.DB, self, "DELETE_USER", `Menghapus akses dan menyamarkan akun ${id}`),
+    auditLogStatementAfterChange(c.env.DB, self, "DELETE_USER", `Menghapus akses dan menyamarkan akun ${id}`),
+    c.env.DB.prepare("DELETE FROM login_attempts WHERE email = ? AND changes() = 1").bind(current.email),
   ]);
+  if ((results[0]?.meta.changes ?? 0) === 0) {
+    return c.json({ message: "Alihkan semua tindak lanjut yang belum diverifikasi ke PIC aktif sebelum menghapus akun." }, 409);
+  }
 
   return c.json({ message: "Akun dihapus dan aksesnya dicabut. Histori temuan tetap dipertahankan." });
 });

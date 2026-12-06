@@ -214,6 +214,37 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     }
   }
 
+  async function openEvidenceFile(evidenceId: string) {
+    const preview = window.open("about:blank", "_blank");
+    if (!preview) {
+      setOperationNotice({ type: "error", message: "Browser memblokir tab baru. Izinkan pop-up lalu coba lagi." });
+      return;
+    }
+
+    preview.opener = null;
+    try {
+      const token = localStorage.getItem("ia_ds_token");
+      const baseUrl = import.meta.env.VITE_API_URL || "";
+      const response = await fetch(`${baseUrl}/api/evidence/${evidenceId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error((body as { message?: string }).message || "Gagal mengunduh file");
+      }
+
+      const objectUrl = URL.createObjectURL(await response.blob());
+      preview.location.replace(objectUrl);
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+    } catch (e) {
+      preview.close();
+      setOperationNotice({
+        type: "error",
+        message: e instanceof Error ? e.message : "Gagal membuka file",
+      });
+    }
+  }
+
   // Menggunakan createPortal agar panel melayang di atas segalanya (tidak terpotong sidebar)
   return createPortal(
     <>
@@ -281,25 +312,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                           <span className="text-sm text-slate-200">{ev.file_name}</span>
                         </div>
                         <button
-                          onClick={async () => {
-                            try {
-                              const token = localStorage.getItem("ia_ds_token");
-                              const baseUrl = import.meta.env.VITE_API_URL || "";
-                              const res = await fetch(`${baseUrl}/api/evidence/${ev.id}`, {
-                                headers: { Authorization: `Bearer ${token}` }
-                              });
-                              if (!res.ok) throw new Error("Gagal mengunduh file");
-                              const blob = await res.blob();
-                              const url = window.URL.createObjectURL(blob);
-                              const opened = window.open(url, "_blank");
-                              if (!opened) throw new Error("Browser memblokir pembukaan file");
-                            } catch (err) {
-                              setOperationNotice({
-                                type: "error",
-                                message: err instanceof Error ? err.message : "Gagal membuka file",
-                              });
-                            }
-                          }}
+                          onClick={() => void openEvidenceFile(ev.id)}
                           className="text-xs bg-teal-600 hover:bg-teal-500 text-white px-3 py-1.5 rounded-lg transition-colors font-bold"
                         >
                           Buka File

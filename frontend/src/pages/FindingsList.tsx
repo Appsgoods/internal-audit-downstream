@@ -290,7 +290,6 @@ function FindingForm({ initialData, canManagePt, onSaved, onCancel }: { initialD
     tipe_risiko: initialData?.tipe_risiko || "Risiko Operasional",
     nilai_temuan: initialData?.nilai_temuan || 0,
     prioritas: initialData?.prioritas || "Sedang",
-    status: initialData?.status || "Open", // <--- Field Status
     pic_id: initialData?.action_plans?.[0]?.pic_id || "",
     target_tanggal: initialData?.action_plans?.[0]?.target_tanggal || "",
   });
@@ -409,19 +408,6 @@ function FindingForm({ initialData, canManagePt, onSaved, onCancel }: { initialD
         <label className={labelClass}>Nilai Temuan (Rp) - Opsional</label>
         <input type="number" value={form.nilai_temuan} onChange={e => setForm({...form, nilai_temuan: Number(e.target.value)})} className={inputClass} placeholder="0" />
       </div>
-
-      {initialData && (
-        <div>
-          <label className={labelClass}>Status Temuan</label>
-          <select value={form.status} onChange={e => setForm({...form, status: e.target.value})} className={`${inputClass} appearance-none text-teal-300 font-bold`}>
-            <option value="Open">Menunggu PIC</option>
-            <option value="In Progress">Sedang dikerjakan</option>
-            <option value="Menunggu Verifikasi">Menunggu pemeriksaan auditor</option>
-            <option value="Perlu Perbaikan">Perlu perbaikan dari PIC</option>
-            <option value="Closed">Selesai diperiksa</option>
-          </select>
-        </div>
-      )}
 
       <div>
         <label className={labelClass}>Prioritas</label>

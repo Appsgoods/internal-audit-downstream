@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
 import { auditLogStatement } from "../lib/audit";
+import { syncFindingStatusStatement } from "../lib/finding-status";
 import { isValidDate } from "../lib/validation";
 
 const app = new Hono<Env>();
@@ -65,6 +66,7 @@ app.post("/", async (c) => {
        (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, 'Belum Jalan', ?, ?)`
     ).bind(id, findingId, tindakan, LEGACY_PLAN_TYPE, picId, targetTanggal, now, now),
+    syncFindingStatusStatement(c.env.DB, findingId, now),
     c.env.DB.prepare(
       `INSERT INTO action_plan_activities
        (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, created_at)
@@ -208,6 +210,7 @@ app.patch("/:id", async (c) => {
        SELECT ?, ?, ?, ?, 'UPDATE_ACTION_PLAN', ?, ?
        WHERE EXISTS (SELECT 1 FROM action_plan_activities WHERE id = ?)`
     ).bind(auditId, user.id, user.nama, user.role, `Memperbarui Action Plan ${id}: ${activityType}`, now, activityId),
+    syncFindingStatusStatement(c.env.DB, existing.finding_id, now),
   ]);
   if ((results[0]?.meta.changes ?? 0) === 0) {
     return c.json({ message: "Action Plan berubah bersamaan; muat ulang lalu coba lagi" }, 409);
@@ -222,7 +225,7 @@ app.delete("/:id", async (c) => {
 
   const id = c.req.param("id");
   const existing = await c.env.DB.prepare(
-    `SELECT ap.id,
+    `SELECT ap.id, ap.finding_id,
             CASE WHEN ap.status = 'Belum Jalan'
               AND NOT EXISTS (SELECT 1 FROM evidence_files ef WHERE ef.action_plan_id = ap.id)
               AND NOT EXISTS (SELECT 1 FROM comments cm WHERE cm.action_plan_id = ap.id)
@@ -234,7 +237,7 @@ app.delete("/:id", async (c) => {
      FROM action_plans ap
      JOIN findings f ON f.id = ap.finding_id
      WHERE ap.id = ? AND ap.archived_at IS NULL AND f.archived_at IS NULL`
-  ).bind(id).first<{ id: string; can_archive: number }>();
+  ).bind(id).first<{ id: string; finding_id: string; can_archive: number }>();
   if (!existing) return c.json({ message: "Tindak lanjut tidak ditemukan" }, 404);
   if (existing.can_archive !== 1) {
     return c.json({
@@ -266,6 +269,7 @@ app.delete("/:id", async (c) => {
        SELECT ?, ?, ?, ?, 'ARCHIVE_ACTION_PLAN', ?, ?
        WHERE EXISTS (SELECT 1 FROM action_plan_activities WHERE id = ?)`
     ).bind(auditId, user.id, user.nama, user.role, `Membatalkan tindak lanjut ${id}`, now, activityId),
+    syncFindingStatusStatement(c.env.DB, existing.finding_id, now),
   ]);
   if ((results[0]?.meta.changes ?? 0) === 0) {
     return c.json({ message: "Tindak lanjut berubah bersamaan; muat ulang lalu coba lagi." }, 409);

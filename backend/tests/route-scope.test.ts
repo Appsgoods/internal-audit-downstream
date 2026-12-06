@@ -134,6 +134,7 @@ test("PIC can transition an owned Action Plan to its next allowed status", async
   );
   assert.equal(response.status, 200);
   assert.equal(calls.some((call) => call.method === "batch"), true);
+  assert.match(calls.find((call) => call.method === "batch")?.sql ?? "", /WITH plan_counts AS/);
 });
 
 test("repair requests require a verification note before writing", async () => {
@@ -227,6 +228,38 @@ test("PIC monthly report query is constrained to that PIC's items", async () => 
   assert.equal(calls.filter((call) => call.method === "all").length, 1);
 });
 
+test("login expires old failure windows and prunes old IP rate-limit windows", async () => {
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("SELECT failed_count, locked_until FROM login_attempts")) return null;
+      if (sql.includes("SELECT failed_count FROM login_ip_attempts")) return null;
+      if (sql.includes("SELECT COUNT(*) AS n FROM users WHERE is_deleted = 0")) return { n: 1 };
+      if (sql.includes("SELECT id, nama, email, password_hash")) return null;
+      if (sql.includes("RETURNING failed_count, locked_until")) {
+        assert.match(sql, /login_attempts\.locked_until IS NULL OR login_attempts\.locked_until <= \?/);
+        assert.match(sql, /ELSE \?/);
+        return {
+          failed_count: 1,
+          locked_until: new Date(Date.now() + 15 * 60_000).toISOString(),
+        };
+      }
+      return null;
+    },
+  });
+  const response = await app.request(
+    "/api/auth/login",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "192.0.2.1" },
+      body: JSON.stringify({ email: "missing@example.test", password: "wrong-password" }),
+    },
+    env
+  );
+  assert.equal(response.status, 401);
+  assert.equal(calls.some((call) => call.sql.includes("DELETE FROM login_attempts WHERE locked_until IS NULL OR locked_until <= ?")), true);
+  assert.equal(calls.some((call) => call.sql.includes("DELETE FROM login_ip_attempts WHERE window_start < ?")), true);
+});
+
 test("admin cannot delete their own account", async () => {
   const adminUser = { ...picUser, id: "admin-1", role: "Admin" as const };
   const { env, calls } = testEnv({
@@ -256,6 +289,56 @@ test("admin cannot change their own role", async () => {
     env
   );
   assert.equal(response.status, 400);
+  assert.equal(calls.some((call) => call.method === "batch"), false);
+});
+
+test("admin cannot change the role of a user with unfinished action plans", async () => {
+  const adminUser = { ...picUser, id: "admin-1", role: "Admin" as const };
+  const targetUser = {
+    ...picUser,
+    id: "pic-2",
+    role: "PIC",
+    departemen: null,
+    is_active: 1,
+  };
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("SELECT id, nama, email, role, departemen FROM users")) return adminUser;
+      if (sql.includes("SELECT id, nama, email, role, departemen, is_active FROM users")) return targetUser;
+      if (sql.includes("SELECT COUNT(*) AS n FROM action_plans ap")) return { n: 1 };
+      return null;
+    },
+  });
+  const response = await app.request(
+    `/api/admin/users/${targetUser.id}`,
+    {
+      method: "PATCH",
+      headers: { ...(await authHeader(adminUser.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({ role: "Auditor" }),
+    },
+    env
+  );
+  assert.equal(response.status, 409);
+  assert.equal(calls.some((call) => call.method === "batch"), false);
+});
+
+test("admin cannot delete a user with unfinished action plans", async () => {
+  const adminUser = { ...picUser, id: "admin-1", role: "Admin" as const };
+  const targetUser = { id: "pic-2", email: "pic2@example.test", role: "PIC", is_active: 1 };
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("SELECT id, nama, email, role, departemen FROM users")) return adminUser;
+      if (sql.includes("SELECT id, email, role, is_active FROM users")) return targetUser;
+      if (sql.includes("SELECT COUNT(*) AS n FROM action_plans ap")) return { n: 1 };
+      return null;
+    },
+  });
+  const response = await app.request(
+    `/api/admin/users/${targetUser.id}`,
+    { method: "DELETE", headers: await authHeader(adminUser.id) },
+    env
+  );
+  assert.equal(response.status, 409);
   assert.equal(calls.some((call) => call.method === "batch"), false);
 });
 
@@ -394,6 +477,61 @@ test("finding search includes PIC email and returns PIC display details", async 
   assert.equal(calls.filter((call) => call.method === "all").length, 1);
 });
 
+test("PICs cannot access the organization-wide PIC directory", async () => {
+  const { env, calls } = testEnv({
+    first: (sql) => sql.includes("FROM users WHERE id = ?") ? picUser : null,
+  });
+  const response = await app.request("/api/findings/pics", { headers: await authHeader() }, env);
+  assert.equal(response.status, 403);
+  assert.equal(calls.some((call) => call.method === "all"), false);
+});
+
+test("PIC finding lists scope plan counts, names, and PIC search to the signed-in PIC", async () => {
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("FROM users WHERE id = ?")) return picUser;
+      if (sql.includes("SELECT COUNT(*) AS n FROM findings")) return { n: 1 };
+      return null;
+    },
+    all: (sql, values) => {
+      assert.equal((sql.match(/ap2?\.pic_id = \?/g) ?? []).length, 4);
+      assert.match(sql, /aps\.archived_at IS NULL\s+AND aps\.pic_id = \? AND \(us\.nama LIKE \? OR us\.email LIKE \?\)/);
+      assert.deepEqual(values, [
+        picUser.id, picUser.id, picUser.id,
+        "%peer@example.test%", "%peer@example.test%", "%peer@example.test%",
+        picUser.id, "%peer@example.test%", "%peer@example.test%",
+        picUser.id, 20, 0,
+      ]);
+      return { results: [{ id: "finding-1", pic_summary: "PIC One · pic@example.test" }] };
+    },
+  });
+  const response = await app.request(
+    "/api/findings?q=peer%40example.test&page=1",
+    { headers: await authHeader() },
+    env
+  );
+  assert.equal(response.status, 200);
+  assert.equal(calls.some((call) => call.method === "all"), true);
+});
+
+test("finding status cannot be set manually", async () => {
+  const auditor = { ...picUser, id: "auditor-1", role: "Auditor" as const };
+  const { env, calls } = testEnv({
+    first: (sql) => sql.includes("FROM users WHERE id = ?") ? auditor : null,
+  });
+  const response = await app.request(
+    "/api/findings/finding-1",
+    {
+      method: "PATCH",
+      headers: { ...(await authHeader(auditor.id)), "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "Closed" }),
+    },
+    env
+  );
+  assert.equal(response.status, 400);
+  assert.equal(calls.some((call) => call.method === "batch"), false);
+});
+
 test("auditors can create a follow-up without selecting a corrective/preventive type", async () => {
   const auditor = { ...picUser, id: "auditor-1", role: "Auditor" as const };
   const { env, calls } = testEnv({
@@ -420,6 +558,7 @@ test("auditors can create a follow-up without selecting a corrective/preventive 
   );
   assert.equal(response.status, 201);
   assert.equal(calls.some((call) => call.method === "batch"), true);
+  assert.match(calls.find((call) => call.method === "batch")?.sql ?? "", /WITH plan_counts AS/);
 });
 
 test("backup endpoints are restricted to Admin users", async () => {

@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { api } from "../lib/api";
 import type { Role, User } from "../types";
 
-type AdminUser = User & { is_active: number; created_at: string };
+type AdminUser = User & { is_active: number; created_at: string; assigned_plan_count: number };
 type MasterPt = { id: string; nama: string };
 
 export default function AdminSettings({ user }: { user: User }) {
@@ -318,6 +318,11 @@ export default function AdminSettings({ user }: { user: User }) {
                     <td className="p-4 text-slate-100 font-medium">
                       <div>{u.nama}</div>
                       <div className="mt-1 text-xs text-slate-300">{u.departemen || "Belum ada departemen"}</div>
+                      {u.assigned_plan_count > 0 && (
+                        <div className="mt-1 text-xs text-amber-200">
+                          {u.assigned_plan_count} tindak lanjut perlu dialihkan
+                        </div>
+                      )}
                     </td>
                     <td className="p-4 text-slate-300">{u.email}</td>
                     <td className="p-4">
@@ -344,7 +349,8 @@ export default function AdminSettings({ user }: { user: User }) {
                         </button>
                         <button
                           onClick={() => toggleActive(u)}
-                          disabled={u.id === user.id}
+                          disabled={u.id === user.id || u.assigned_plan_count > 0}
+                          title={u.assigned_plan_count > 0 ? "Alihkan tindak lanjut yang belum diverifikasi terlebih dahulu" : undefined}
                           className={`font-bold text-xs uppercase tracking-wider transition-colors ${
                             u.is_active === 1
                               ? "text-amber-400 hover:text-amber-300 disabled:text-slate-600"
@@ -355,7 +361,8 @@ export default function AdminSettings({ user }: { user: User }) {
                         </button>
                         <button
                           onClick={() => deleteUser(u)}
-                          disabled={u.id === user.id}
+                          disabled={u.id === user.id || u.assigned_plan_count > 0}
+                          title={u.assigned_plan_count > 0 ? "Alihkan tindak lanjut yang belum diverifikasi terlebih dahulu" : undefined}
                           className="font-bold text-xs uppercase tracking-wider text-red-400 hover:text-red-300 disabled:text-slate-600"
                         >
                           Hapus
@@ -398,7 +405,7 @@ export default function AdminSettings({ user }: { user: User }) {
               <select
                 id="edit-user-role"
                 value={editRole}
-                disabled={editingUser.id === user.id}
+                disabled={editingUser.id === user.id || editingUser.assigned_plan_count > 0}
                 onChange={(e) => setEditRole(e.target.value as Role)}
                 className={`${inputClass} appearance-none disabled:cursor-not-allowed disabled:opacity-60`}
               >
@@ -407,6 +414,7 @@ export default function AdminSettings({ user }: { user: User }) {
                 <option value="Admin">Administrator</option>
               </select>
               {editingUser.id === user.id && <p className="mt-1 text-xs text-slate-300">Role akun yang sedang digunakan tidak dapat diubah.</p>}
+              {editingUser.assigned_plan_count > 0 && <p className="mt-1 text-xs text-amber-200">Alihkan tindak lanjut yang belum diverifikasi sebelum mengganti role.</p>}
             </div>
             <div>
               <label htmlFor="edit-user-department" className="mb-1 block text-xs font-bold text-slate-200">Departemen</label>

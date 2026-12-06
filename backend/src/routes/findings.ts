@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
 import { auditLogStatement } from "../lib/audit";
+import { syncFindingStatusStatement } from "../lib/finding-status";
 import { isValidDate } from "../lib/validation";
 
 const app = new Hono<Env>();
@@ -11,6 +12,9 @@ function runQuery(db: D1Database, sql: string, binds: unknown[]) {
 }
 
 app.get("/pics", async (c) => {
+  if (c.get("user").role === "PIC") {
+    return c.json({ message: "Direktori PIC hanya tersedia untuk Admin dan Auditor" }, 403);
+  }
   const rows = await c.env.DB.prepare("SELECT id, nama, email, departemen FROM users WHERE role = 'PIC' AND is_active = 1 AND is_deleted = 0 ORDER BY nama LIMIT 200").all();
   return c.json({ data: rows.results });
 });
@@ -92,12 +96,15 @@ app.get("/", async (c) => {
   const binds: unknown[] = [];
 
   if (q) {
+    const picSearchFilter = user.role === "PIC" ? "AND aps.pic_id = ?" : "";
     where.push(`(f.judul LIKE ? OR f.no_laporan LIKE ? OR f.nama_pt LIKE ? OR EXISTS (
       SELECT 1 FROM action_plans aps JOIN users us ON us.id = aps.pic_id
       WHERE aps.finding_id = f.id AND aps.archived_at IS NULL
-        AND (us.nama LIKE ? OR us.email LIKE ?)
+        ${picSearchFilter} AND (us.nama LIKE ? OR us.email LIKE ?)
     ))`);
-    binds.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+    binds.push(`%${q}%`, `%${q}%`, `%${q}%`);
+    if (user.role === "PIC") binds.push(user.id);
+    binds.push(`%${q}%`, `%${q}%`);
   }
   if (status === "open") { where.push("f.status != 'Closed'"); }
   else if (status === "overdue") { where.push("EXISTS (SELECT 1 FROM action_plans ap3 WHERE ap3.finding_id = f.id AND ap3.archived_at IS NULL AND ap3.status != 'Terverifikasi' AND ap3.target_tanggal < date('now'))"); }
@@ -110,6 +117,8 @@ app.get("/", async (c) => {
   }
 
   const whereSql = "WHERE " + where.join(" AND ");
+  const picPlanFilter = user.role === "PIC" ? "AND ap.pic_id = ?" : "";
+  const picPlanBinds = user.role === "PIC" ? [user.id] : [];
   const totalRow = await runQuery(c.env.DB, `SELECT COUNT(*) AS n FROM findings f ${whereSql}`, binds).first<{ n: number }>();
   const total = totalRow?.n ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / limit));
@@ -119,10 +128,10 @@ app.get("/", async (c) => {
     c.env.DB,
     `SELECT f.*,
             (SELECT COUNT(*) FROM action_plans ap
-             WHERE ap.finding_id = f.id AND ap.archived_at IS NULL) AS action_plan_count,
+             WHERE ap.finding_id = f.id AND ap.archived_at IS NULL ${picPlanFilter}) AS action_plan_count,
             (SELECT COUNT(*) FROM action_plans ap
              WHERE ap.finding_id = f.id AND ap.archived_at IS NULL
-               AND ap.status = 'Terverifikasi') AS verified_action_plan_count,
+               AND ap.status = 'Terverifikasi' ${picPlanFilter}) AS verified_action_plan_count,
             COALESCE((
               SELECT GROUP_CONCAT(pic.label, char(10))
               FROM (
@@ -133,12 +142,20 @@ app.get("/", async (c) => {
                 FROM action_plans ap
                 JOIN users u ON u.id = ap.pic_id
                 WHERE ap.finding_id = f.id AND ap.archived_at IS NULL
+                  ${picPlanFilter}
                 ORDER BY u.nama
               ) pic
             ), 'Belum ditugaskan') AS pic_summary
      FROM findings f ${whereSql}
      ORDER BY f.created_at DESC LIMIT ? OFFSET ?`,
-    [...binds, limit, offset]
+    [
+      ...picPlanBinds,
+      ...picPlanBinds,
+      ...picPlanBinds,
+      ...binds,
+      limit,
+      offset,
+    ]
   ).all();
 
   return c.json({ data: rows.results, page, total, total_pages: totalPages });
@@ -155,16 +172,12 @@ app.post("/", async (c) => {
   const actionPlan = String(b.action_plan || "").trim();
   const picId = String(b.pic_id || "");
   const target = String(b.target_tanggal || "");
-  const findingStatus = String(b.status || "Open"); 
-
   const noLaporan = String(b.no_laporan || "").trim();
   const periode = String(b.periode || "").trim();
   const namaPt = String(b.nama_pt || "").trim();
   const prioritas = String(b.prioritas || "Sedang");
   const tipeRisiko = String(b.tipe_risiko || "Operasional").trim();
   const nilaiTemuan = Number(b.nilai_temuan || 0);
-  const validStatuses = ["Open", "In Progress", "Menunggu Verifikasi", "Perlu Perbaikan"];
-
   if (!judul || !deskripsi || !actionPlan || !picId || !target || !noLaporan || !periode || !namaPt) {
     return c.json({ message: "Semua field wajib harus diisi" }, 400);
   }
@@ -181,10 +194,6 @@ app.post("/", async (c) => {
   if (!Number.isFinite(nilaiTemuan) || nilaiTemuan < 0) {
     return c.json({ message: "Nilai temuan harus berupa angka nol atau lebih" }, 400);
   }
-  if (!validStatuses.includes(findingStatus)) {
-    return c.json({ message: "Status temuan tidak valid saat dibuat" }, 400);
-  }
-
   const pic = await c.env.DB.prepare(
     "SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1"
   ).bind(picId).first();
@@ -199,12 +208,13 @@ app.post("/", async (c) => {
     c.env.DB.prepare(
       `INSERT INTO findings (id, nomor, no_laporan, periode, nama_pt, judul, deskripsi, action_plan, prioritas, tipe_risiko, nilai_temuan, status, created_by, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(findingId, nomor, noLaporan, periode, namaPt, judul, deskripsi, actionPlan, prioritas, tipeRisiko, nilaiTemuan, findingStatus, user.id, now),
+    ).bind(findingId, nomor, noLaporan, periode, namaPt, judul, deskripsi, actionPlan, prioritas, tipeRisiko, nilaiTemuan, "Open", user.id, now),
     c.env.DB.prepare(
       `INSERT INTO action_plans (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, created_at)
        -- Keep the legacy D1 constraint while presenting one category to users.
        VALUES (?, ?, 'Tindak lanjut', 'Korektif', ?, ?, 'Belum Jalan', ?)`
     ).bind(planId, findingId, picId, target, now),
+    syncFindingStatusStatement(c.env.DB, findingId, now),
     auditLogStatement(c.env.DB, user, "CREATE_FINDING", `Membuat temuan: ${judul} (${nomor})`),
   ]);
 
@@ -218,6 +228,9 @@ app.patch("/:id", async (c) => {
 
   const id = c.req.param("id");
   const b = await c.req.json<any>().catch(() => ({}));
+  if (b.status !== undefined) {
+    return c.json({ message: "Status temuan mengikuti status tindak lanjut dan tidak dapat diubah manual" }, 400);
+  }
 
   const existing = await c.env.DB.prepare(
     "SELECT id FROM findings WHERE id = ? AND archived_at IS NULL"
@@ -256,22 +269,6 @@ app.patch("/:id", async (c) => {
     }
     updates.push("nilai_temuan = ?");
     binds.push(nilaiTemuan);
-  }
-  if (b.status !== undefined) {
-    const statuses = ["Open", "In Progress", "Menunggu Verifikasi", "Perlu Perbaikan", "Closed"];
-    if (!statuses.includes(b.status)) return c.json({ message: "Status temuan tidak valid" }, 400);
-    if (b.status === "Closed") {
-      const plans = await c.env.DB.prepare(
-        `SELECT COUNT(*) AS total,
-                SUM(CASE WHEN status != 'Terverifikasi' THEN 1 ELSE 0 END) AS outstanding
-         FROM action_plans WHERE finding_id = ? AND archived_at IS NULL`
-      ).bind(id).first<{ total: number; outstanding: number | null }>();
-      if (!plans?.total || (plans.outstanding ?? 0) > 0) {
-        return c.json({ message: "Temuan hanya dapat ditutup setelah seluruh Action Plan terverifikasi" }, 409);
-      }
-    }
-    updates.push("status = ?");
-    binds.push(b.status);
   }
   if (updates.length === 0) return c.json({ message: "Tidak ada data untuk diubah" }, 400);
 

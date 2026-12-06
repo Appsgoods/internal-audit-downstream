@@ -9,6 +9,7 @@ const app = new Hono<Env>();
 
 const MAX_FAILED = 5;
 const LOCK_MINUTES = 5;
+const ATTEMPT_WINDOW_MINUTES = 15;
 const IP_WINDOW_SECONDS = 5 * 60;
 const MAX_IP_FAILED = 20;
 
@@ -36,17 +37,17 @@ app.post("/login", async (c) => {
   const now = new Date();
   const nowIso = now.toISOString();
 
-  // Cek rate limit
+  await c.env.DB.prepare(
+    "DELETE FROM login_attempts WHERE locked_until IS NULL OR locked_until <= ?"
+  ).bind(nowIso).run();
   const storedAttempt = await c.env.DB.prepare(
     "SELECT failed_count, locked_until FROM login_attempts WHERE email = ?"
   ).bind(email).first<{ failed_count: number; locked_until: string | null }>();
 
-  const attemptExpired = !!storedAttempt?.locked_until && storedAttempt.locked_until <= nowIso;
-  const attempt = attemptExpired ? null : storedAttempt;
-
-  if (attempt?.locked_until && attempt.locked_until > nowIso) {
+  if (storedAttempt && storedAttempt.failed_count >= MAX_FAILED &&
+      storedAttempt.locked_until && storedAttempt.locked_until > nowIso) {
     const sisaMenit = Math.ceil(
-      (new Date(attempt.locked_until).getTime() - now.getTime()) / 60000
+      (new Date(storedAttempt.locked_until).getTime() - now.getTime()) / 60000
     );
     return c.json({ message: `Akun terkunci sementara. Coba lagi dalam ${sisaMenit} menit.` }, 429);
   }
@@ -54,6 +55,9 @@ app.post("/login", async (c) => {
   const clientIp = c.req.header("CF-Connecting-IP");
   const ipWindowStart = Math.floor(now.getTime() / 1000 / IP_WINDOW_SECONDS) * IP_WINDOW_SECONDS;
   if (clientIp) {
+    await c.env.DB.prepare(
+      "DELETE FROM login_ip_attempts WHERE window_start < ?"
+    ).bind(ipWindowStart).run();
     const ipHash = await hashIp(clientIp);
     const ipAttempt = await c.env.DB.prepare(
       "SELECT failed_count FROM login_ip_attempts WHERE ip_hash = ? AND window_start = ?"
@@ -95,22 +99,23 @@ app.post("/login", async (c) => {
   if (!user || user.is_active !== 1 || !passwordOk) {
     // Catat percobaan gagal
     const newLockedUntil = new Date(now.getTime() + LOCK_MINUTES * 60000).toISOString();
+    const attemptWindowEnds = new Date(now.getTime() + ATTEMPT_WINDOW_MINUTES * 60000).toISOString();
     const updatedAttempt = await c.env.DB.prepare(
-      `INSERT INTO login_attempts (email, failed_count, locked_until) VALUES (?, 1, NULL)
+      `INSERT INTO login_attempts (email, failed_count, locked_until) VALUES (?, 1, ?)
        ON CONFLICT(email) DO UPDATE SET
          failed_count = CASE
-           WHEN login_attempts.locked_until IS NOT NULL AND login_attempts.locked_until <= ? THEN 1
+           WHEN login_attempts.locked_until IS NULL OR login_attempts.locked_until <= ? THEN 1
            ELSE login_attempts.failed_count + 1
          END,
          locked_until = CASE
            WHEN (CASE
-             WHEN login_attempts.locked_until IS NOT NULL AND login_attempts.locked_until <= ? THEN 1
+             WHEN login_attempts.locked_until IS NULL OR login_attempts.locked_until <= ? THEN 1
              ELSE login_attempts.failed_count + 1
            END) >= ? THEN ?
-           ELSE NULL
+           ELSE ?
          END
        RETURNING failed_count, locked_until`
-    ).bind(email, nowIso, nowIso, MAX_FAILED, newLockedUntil)
+    ).bind(email, attemptWindowEnds, nowIso, nowIso, MAX_FAILED, newLockedUntil, attemptWindowEnds)
       .first<{ failed_count: number; locked_until: string | null }>();
 
     if (clientIp) {
@@ -123,7 +128,7 @@ app.post("/login", async (c) => {
       ).bind(ipHash, ipWindowStart).run();
     }
 
-    if (updatedAttempt?.locked_until) {
+    if ((updatedAttempt?.failed_count ?? 0) >= MAX_FAILED) {
       return c.json(
         { message: `Terlalu banyak percobaan gagal. Akun dikunci ${LOCK_MINUTES} menit.` },
         429
