@@ -80,17 +80,18 @@ const planRows = await runQuery(
     bindFinding
   ).all();
 
-  // 6. MONTHLY CUT-OFF (Rekap Closed vs Total per Bulan)
+  // 6. Snapshot cut-off bulanan yang sudah dikunci oleh scheduled worker.
   const monthlyRows = await runQuery(
     c.env.DB,
-    `SELECT SUBSTR(f.created_at, 1, 7) as bulan,
-            COUNT(*) as total,
-            SUM(CASE WHEN f.status = 'Closed' THEN 1 ELSE 0 END) as closed
-     FROM findings f
-     WHERE f.archived_at IS NULL ${scopeFinding}
-     GROUP BY SUBSTR(f.created_at, 1, 7)
-     ORDER BY bulan DESC LIMIT 6`,
-    bindFinding
+    `SELECT mc.period AS bulan,
+            COUNT(mci.action_plan_id) AS total,
+            SUM(CASE WHEN mci.status_at_cutoff = 'Terverifikasi' THEN 1 ELSE 0 END) AS closed
+     FROM monthly_cutoffs mc
+     LEFT JOIN monthly_cutoff_items mci ON mci.monthly_cutoff_id = mc.id
+     WHERE mc.generation_status = 'Selesai' ${isPIC ? "AND mci.pic_id = ?" : ""}
+     GROUP BY mc.period
+     ORDER BY mc.period DESC LIMIT 6`,
+    isPIC ? [user.id] : []
   ).all<{ bulan: string; total: number; closed: number }>();
 
   return c.json({

@@ -10,6 +10,7 @@ type PT = { id: string; nama: string; };
 
 export default function FindingsList({ user }: { user: User }) {
   const canCreate = user.role === "Admin" || user.role === "Auditor";
+  const canDelete = user.role === "Admin";
   const [searchParams] = useSearchParams();
   const initialStatus = searchParams.get("status") || "";
 
@@ -19,37 +20,52 @@ export default function FindingsList({ user }: { user: User }) {
   
   // State untuk Pencarian & Filter
   const [q, setQ] = useState("");
+  const [appliedQ, setAppliedQ] = useState("");
   const [status, setStatus] = useState(initialStatus);
   
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editData, setEditData] = useState<Finding | null>(null);
 
   async function load() {
     setLoading(true);
+    setLoadError(null);
     try {
       const params = new URLSearchParams();
       params.set("page", String(page));
-      if (q) params.set("q", q);
+      if (appliedQ) params.set("q", appliedQ);
       if (status) params.set("status", status);
       
       const res = await api<ListResponse>(`/api/findings?${params.toString()}`);
       setItems(res.data);
-      setTotalPages(res.total_pages || 1);
+      setTotalPages(Math.max(1, res.total_pages || 1));
+      if (res.page > res.total_pages && res.total_pages > 0) setPage(res.total_pages);
     } catch (e) { 
-      console.error(e); 
+      setLoadError(e instanceof Error ? e.message : "Gagal memuat daftar temuan"); 
     } finally { 
       setLoading(false); 
     }
   }
 
-  useEffect(() => { load(); }, [page, status]);
+  useEffect(() => { load(); }, [page, status, appliedQ]);
 
   function handleSearch(e: FormEvent) {
     e.preventDefault();
     setPage(1); // Reset ke halaman 1 setiap kali mencari
-    load();
+    setAppliedQ(q.trim());
+  }
+
+  async function handleEdit(findingId: string) {
+    try {
+      const detail = await api<{ data: Finding }>(`/api/findings/${findingId}`);
+      setEditData(detail.data);
+      setShowForm(false);
+      window.scrollTo(0, 0);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Gagal memuat data temuan untuk diedit");
+    }
   }
 
   async function handleDelete(id: string) {
@@ -113,6 +129,7 @@ export default function FindingsList({ user }: { user: User }) {
       </form>
 
       {/* Tabel Data */}
+      {loadError && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">{loadError} <button type="button" onClick={load} className="ml-2 underline font-bold">Coba lagi</button></div>}
       <div className="glass-panel rounded-2xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
@@ -153,8 +170,8 @@ export default function FindingsList({ user }: { user: User }) {
                       <button onClick={() => setSelectedId(f.id)} className="text-teal-400 hover:text-teal-300 font-bold text-xs">Detail</button>
                       {canCreate && (
                         <>
-                          <button onClick={() => { setEditData(f); setShowForm(false); window.scrollTo(0,0); }} className="text-amber-400 hover:text-amber-300 font-bold text-xs">Edit</button>
-                          <button onClick={() => handleDelete(f.id)} className="text-red-400 hover:text-red-300 font-bold text-xs">Hapus</button>
+                          <button onClick={() => handleEdit(f.id)} className="text-amber-400 hover:text-amber-300 font-bold text-xs">Edit</button>
+                          {canDelete && <button onClick={() => handleDelete(f.id)} className="text-red-400 hover:text-red-300 font-bold text-xs">Arsipkan</button>}
                         </>
                       )}
                     </td>
@@ -208,7 +225,6 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
     tipe_risiko: initialData?.tipe_risiko || "Risiko Operasional",
     nilai_temuan: initialData?.nilai_temuan || 0,
     prioritas: initialData?.prioritas || "Sedang",
-    status: initialData?.status || "Open", // <--- Field Status
     pic_id: initialData?.action_plans?.[0]?.pic_id || "",
     target_tanggal: initialData?.action_plans?.[0]?.target_tanggal || "",
   });
@@ -309,18 +325,6 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
         <input type="number" value={form.nilai_temuan} onChange={e => setForm({...form, nilai_temuan: Number(e.target.value)})} className={inputClass} placeholder="0" />
       </div>
 
-      {/* STATUS DROPDOWN (BARU) */}
-      <div>
-        <label className={labelClass}>Status Temuan</label>
-        <select value={form.status} onChange={e => setForm({...form, status: e.target.value})} className={`${inputClass} appearance-none text-teal-300 font-bold`}>
-          <option value="Open">Open</option>
-          <option value="In Progress">In Progress</option>
-          <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
-          <option value="Perlu Perbaikan">Perlu Perbaikan</option>
-          <option value="Closed">Closed</option>
-        </select>
-      </div>
-
       <div>
         <label className={labelClass}>Prioritas</label>
         <select value={form.prioritas} onChange={e => setForm({...form, prioritas: e.target.value as "Tinggi" | "Sedang" | "Rendah"})} className={`${inputClass} appearance-none`}>
@@ -330,21 +334,17 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
         </select>
       </div>
 
-      {!initialData && (
-        <>
-          <div>
-            <label className={labelClass}>PIC (Penanggung Jawab)</label>
-            <select required value={form.pic_id} onChange={e => setForm({...form, pic_id: e.target.value})} className={`${inputClass} appearance-none`}>
-              <option value="">Pilih PIC...</option>
-              {pics.map(p => <option key={p.id} value={p.id}>{p.nama}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className={labelClass}>Target Tanggal</label>
-            <input type="date" required value={form.target_tanggal} onChange={e => setForm({...form, target_tanggal: e.target.value})} className={inputClass} style={{colorScheme: "dark"}} />
-          </div>
-        </>
-      )}
+      <div>
+        <label className={labelClass}>PIC (Penanggung Jawab)</label>
+        <select required value={form.pic_id} onChange={e => setForm({...form, pic_id: e.target.value})} className={`${inputClass} appearance-none`}>
+          <option value="">Pilih PIC...</option>
+          {pics.map(p => <option key={p.id} value={p.id}>{p.nama}</option>)}
+        </select>
+      </div>
+      <div>
+        <label className={labelClass}>Target Tanggal</label>
+        <input type="date" required value={form.target_tanggal} onChange={e => setForm({...form, target_tanggal: e.target.value})} className={inputClass} style={{colorScheme: "dark"}} />
+      </div>
 
       <div className="md:col-span-2 flex gap-3 mt-4">
         <button type="submit" className="flex-1 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold rounded-xl py-3 shadow-[0_0_15px_rgba(20,184,166,0.3)] transition-all">

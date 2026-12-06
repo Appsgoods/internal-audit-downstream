@@ -2,7 +2,6 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { Env } from "./middleware/auth";
 import { auth, allow } from "./middleware/auth";
-
 import authRoutes from "./routes/auth";
 import findingsRoutes from "./routes/findings";
 import adminRoutes from "./routes/admin";
@@ -14,49 +13,104 @@ import evidenceRoutes from "./routes/evidence";
 
 const app = new Hono<Env>();
 
-app.use(
-  "*",
-  cors({
-    origin: [
-      "http://localhost:5173",
-      "http://localhost:4173",
-      "https://internal-audit-downstream.pages.dev",
-      "https://friendly-engine-xr5g9jj75757fjvp-5173.app.github.dev",
-    ],
-    allowHeaders: ["Content-Type", "Authorization"],
-    allowMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    credentials: true,
-  })
-);
+app.use("*", cors({
+  origin: (origin) => {
+    if (!origin) return "";
+    if (origin === "http://localhost:5173" || origin === "http://localhost:4173" ||
+        origin === "https://friendly-engine-xr5g9jj75757fjvp-5173.app.github.dev" ||
+        origin === "https://internal-audit-downstream.pages.dev" ||
+        /^https:\/\/[a-z0-9-]+\.pages\.dev$/.test(origin)) return origin;
+    return "";
+  },
+  allowHeaders: ["Content-Type", "Authorization"],
+  allowMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+  credentials: true,
+}));
 
 app.get("/health", (c) => c.json({ status: "ok", app: "IA-DS" }));
-
-// 1. Rute Publik (Login/Register)
 app.route("/api/auth", authRoutes);
 
-// 2. Pasang "Satpam" (Middleware Auth) untuk semua rute di bawah ini
 app.use("/api/findings/*", auth);
 app.use("/api/dashboard/*", auth);
 app.use("/api/admin/*", auth, allow("Admin"));
 app.use("/api/master/*", auth);
 app.use("/api/audit-logs/*", auth);
-app.use("/api/comments/*", auth);  // <--- TAMBAHAN UNTUK KOMENTAR
-app.use("/api/evidence/*", auth);  // <--- TAMBAHAN UNTUK UPLOAD BUKTI
+app.use("/api/comments/*", auth);
+app.use("/api/evidence/*", auth);
 
-// 3. Daftarkan Rute
 app.route("/api/findings", findingsRoutes);
 app.route("/api/dashboard", dashboardRoutes);
 app.route("/api/admin", adminRoutes);
 app.route("/api/master", masterRoutes);
 app.route("/api/audit-logs", auditLogRoutes);
-app.route("/api/comments", commentsRoutes); // <--- Daftar Rute Komentar
-app.route("/api/evidence", evidenceRoutes); // <--- Daftar Rute Bukti
+app.route("/api/comments", commentsRoutes);
+app.route("/api/evidence", evidenceRoutes);
 
 app.notFound((c) => c.json({ message: "Endpoint tidak ditemukan" }, 404));
-
 app.onError((err, c) => {
   console.error("Unhandled error:", err);
-  return c.json({ message: "Terjadi kesalahan pada server: " + err.message }, 500);
+  return c.json({ message: "Terjadi kesalahan pada server. Silakan coba kembali." }, 500);
 });
 
-export default app;
+
+async function generateMonthlyCutoff(db: D1Database, period: string) {
+  const [year, month] = period.split("-").map(Number);
+  const periodStart = `${period}-01`;
+  const periodEnd = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+  const now = new Date().toISOString();
+  const existing = await db.prepare("SELECT id, generation_status FROM monthly_cutoffs WHERE period = ?")
+    .bind(period).first<{ id: string; generation_status: string }>();
+  if (existing?.generation_status === "Selesai") return;
+  const cutoffId = existing?.id || crypto.randomUUID();
+
+  await db.batch([
+    db.prepare(`INSERT OR IGNORE INTO monthly_cutoffs
+      (id, period, period_start, period_end, generation_status)
+      VALUES (?, ?, ?, ?, 'Berjalan')`).bind(cutoffId, period, periodStart, periodEnd),
+    db.prepare("DELETE FROM monthly_cutoff_items WHERE monthly_cutoff_id = ?").bind(cutoffId),
+    db.prepare(`INSERT INTO monthly_cutoff_items
+      (id, monthly_cutoff_id, action_plan_id, finding_id, pic_id, followup_flag,
+       status_at_cutoff, is_on_progress, latest_pic_activity_at, verified_at)
+      SELECT lower(hex(randomblob(16))), ?, ap.id, ap.finding_id, ap.pic_id,
+        CASE WHEN ap.status = 'Belum Jalan' THEN 'Belum' ELSE 'Sudah' END,
+        ap.status,
+        CASE WHEN ap.status IN ('Jalan', 'Selesai', 'Perlu Perbaikan') THEN 1 ELSE 0 END,
+        (SELECT MAX(a.created_at) FROM action_plan_activities a
+          WHERE a.action_plan_id = ap.id AND a.actor_role = 'PIC'),
+        ap.verified_at
+      FROM action_plans ap
+      JOIN findings f ON f.id = ap.finding_id
+      WHERE ap.archived_at IS NULL AND f.archived_at IS NULL`).bind(cutoffId),
+  ]);
+
+  const counts = await db.prepare(`SELECT COUNT(*) AS total,
+    SUM(CASE WHEN followup_flag = 'Sudah' THEN 1 ELSE 0 END) AS followed,
+    SUM(CASE WHEN followup_flag = 'Belum' THEN 1 ELSE 0 END) AS not_followed,
+    SUM(CASE WHEN is_on_progress = 1 THEN 1 ELSE 0 END) AS on_progress,
+    SUM(CASE WHEN status_at_cutoff = 'Terverifikasi' THEN 1 ELSE 0 END) AS verified,
+    COUNT(DISTINCT finding_id) AS findings
+    FROM monthly_cutoff_items WHERE monthly_cutoff_id = ?`)
+    .bind(cutoffId).first<{ total: number; followed: number | null; not_followed: number | null; on_progress: number | null; verified: number | null; findings: number }>();
+  await db.prepare(`UPDATE monthly_cutoffs SET cutoff_at = ?, total_action_plans = ?,
+    followed_up_count = ?, not_followed_up_count = ?, on_progress_count = ?,
+    verified_in_period_count = ?, total_findings = ?, generated_at = ?,
+    generation_status = 'Selesai' WHERE id = ?`)
+    .bind(now, counts?.total ?? 0, counts?.followed ?? 0, counts?.not_followed ?? 0,
+      counts?.on_progress ?? 0, counts?.verified ?? 0, counts?.findings ?? 0, now, cutoffId).run();
+}
+
+const worker = {
+  fetch: app.fetch,
+  async scheduled(controller: ScheduledController, env: Env["Bindings"], ctx: ExecutionContext) {
+    const localDate = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(new Date(controller.scheduledTime));
+    const parts = localDate.split("-");
+    if (parts.length !== 3 || parts[2] !== "01") return;
+    const date = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 2, 1));
+    const period = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+    ctx.waitUntil(generateMonthlyCutoff(env.DB, period));
+  },
+};
+
+export default worker;

@@ -167,9 +167,9 @@ export default function Dashboard({ user }: { user: User }) {
       </div>
 
   {/* MONTHLY CUT-OFF PANEL */}
-      <Panel title="Monthly Cut-off (Penyelesaian Bulanan)">
+      <Panel title="Snapshot Cut-off Bulanan (Status Action Plan)">
         {monthlyCutoff.length === 0 ? (
-          <div className="text-center py-6 text-slate-500 text-sm">Belum ada data historis.</div>
+          <div className="text-center py-6 text-slate-500 text-sm">Belum ada snapshot cut-off. Data pertama akan terbentuk otomatis pada awal bulan berikutnya.</div>
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
             {monthlyCutoff.map((m) => {
@@ -181,7 +181,7 @@ export default function Dashboard({ user }: { user: User }) {
                     <span className="text-sm font-black text-white">{pct}%</span>
                   </div>
                   <span className="text-[10px] text-slate-400">
-                    <strong className="text-white">{m.closed}</strong> / {m.total} Closed
+                    <strong className="text-white">{m.closed}</strong> / {m.total} Terverifikasi
                   </span>
                 </div>
               );

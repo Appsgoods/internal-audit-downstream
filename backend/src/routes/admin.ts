@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
 import { hashPassword } from "../lib/password";
 import { isValidEmail } from "../lib/validation";
+import { writeLog } from "../lib/audit";
 
 const app = new Hono<Env>();
 
@@ -48,6 +49,18 @@ app.patch("/users/:id", async (c) => {
   const self = c.get("user");
   const id = c.req.param("id");
   const body = await c.req.json<any>().catch(() => ({}));
+  const target = await c.env.DB.prepare("SELECT id, role, is_active, nama FROM users WHERE id = ?")
+    .bind(id).first<{ id: string; role: string; is_active: number; nama: string }>();
+  if (!target) return c.json({ message: "Pengguna tidak ditemukan" }, 404);
+
+  // Lindungi akses terakhir agar sistem tidak kehilangan seluruh Admin aktif.
+  const removesAdminAccess = target.role === "Admin" &&
+    ((body.role !== undefined && body.role !== "Admin") || body.is_active === false);
+  if (removesAdminAccess) {
+    const admins = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'Admin' AND is_active = 1")
+      .first<{ n: number }>();
+    if ((admins?.n ?? 0) <= 1) return c.json({ message: "Perubahan ditolak: minimal harus ada satu Admin aktif." }, 409);
+  }
 
   // Cegah admin menonaktifkan akun sendiri
   if (self.id === id && body.is_active === false) {
@@ -89,9 +102,11 @@ app.patch("/users/:id", async (c) => {
   if (updates.length === 0) return c.json({ message: "Tidak ada data untuk diubah" }, 400);
 
   binds.push(id);
-  await c.env.DB.prepare(
+  const result = await c.env.DB.prepare(
     `UPDATE users SET ${updates.join(", ")} WHERE id = ?`
   ).bind(...binds).run();
+  if (!result.success) return c.json({ message: "Gagal memperbarui pengguna" }, 500);
+  await writeLog(c.env.DB, self, "EDIT_USER", `Memperbarui akun ${target.nama} (${id})`);
 
   return c.json({ message: "User diperbarui" });
 });
