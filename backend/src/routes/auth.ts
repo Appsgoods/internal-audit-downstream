@@ -12,7 +12,7 @@ const LOCK_MINUTES = 5;
 
 // POST /api/auth/login
 app.post("/login", async (c) => {
-  const body = await c.req.json<{ email?: string; password?: string }>().catch(() => ({}));
+  const body = await c.req.json<{ email?: string; password?: string }>().catch((): { email?: string; password?: string } => ({}));
   const email = String(body.email || "").trim().toLowerCase();
   const password = String(body.password || "");
 
