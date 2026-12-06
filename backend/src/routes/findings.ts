@@ -278,17 +278,21 @@ app.patch("/:id/action-plans/:planId", async (c) => {
   const now = new Date().toISOString();
   const verifiedAt = nextStatus === "Terverifikasi" ? now : null;
   const verifiedBy = user.role === "PIC" ? null : user.id;
-  await c.env.DB.prepare(`UPDATE action_plans
-    SET status = ?, verified_by = ?, verified_at = ?, verification_note = ?, updated_at = ?
-    WHERE id = ? AND finding_id = ? AND archived_at IS NULL`)
-    .bind(nextStatus, verifiedBy, verifiedAt, note || null, now, planId, findingId).run();
-
   const activityType = user.role === "PIC" ? "PIC_SUBMIT" : nextStatus === "Terverifikasi" ? "AUDITOR_VERIFY" : "AUDITOR_RETURN";
   const detail = note || `Status diubah dari ${plan.status} menjadi ${nextStatus}`;
-  await c.env.DB.prepare(`INSERT INTO action_plan_activities
-    (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)`)
-    .bind(crypto.randomUUID(), planId, user.id, user.role, activityType, detail, now).run();
+  const transition = await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE action_plans
+      SET status = ?, verified_by = ?, verified_at = ?, verification_note = ?, updated_at = ?
+      WHERE id = ? AND finding_id = ? AND archived_at IS NULL AND status = ?`)
+      .bind(nextStatus, verifiedBy, verifiedAt, note || null, now, planId, findingId, plan.status),
+    c.env.DB.prepare(`INSERT INTO action_plan_activities
+      (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, created_at)
+      SELECT ?, ?, ?, ?, ?, ?, ? WHERE changes() > 0`)
+      .bind(crypto.randomUUID(), planId, user.id, user.role, activityType, detail, now),
+  ]);
+  if ((transition[0]?.meta?.changes ?? 0) !== 1) {
+    return c.json({ message: "Status Action Plan berubah oleh pengguna lain. Muat ulang data dan coba kembali." }, 409);
+  }
 
   const counts = await c.env.DB.prepare(`SELECT COUNT(*) AS total,
     SUM(CASE WHEN status = 'Terverifikasi' THEN 1 ELSE 0 END) AS verified,
