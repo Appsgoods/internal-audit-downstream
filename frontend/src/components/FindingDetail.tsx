@@ -53,6 +53,18 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     } finally { setSubmitting(false); }
   }
 
+  async function updateActionPlan(planId: string, status: string, verification_note?: string) {
+    try {
+      await api(`/api/findings/${findingId}/action-plans/${planId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status, verification_note }),
+      });
+      await loadData();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Gagal memperbarui Action Plan");
+    }
+  }
+
   function triggerUpload(planId: string) {
     setActivePlanId(planId);
     fileInputRef.current?.click();
@@ -180,13 +192,27 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                           <div className="text-xs text-slate-400">Target: {ap.target_tanggal} | Status: <span className="text-teal-300">{ap.status}</span></div>
                         </div>
                         <div className="flex items-center gap-2 flex-wrap">
-                          <button
-                            onClick={() => triggerUpload(ap.id)}
-                            disabled={uploading === ap.id}
-                            className="bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold px-4 py-2 rounded-lg transition-colors shadow-[0_0_10px_rgba(20,184,166,0.3)] disabled:opacity-50"
-                          >
-                            {uploading === ap.id ? "Mengunggah..." : "📎 Upload Bukti (PDF/Img)"}
-                          </button>
+                          {(user.role === "PIC" && ap.pic_id === user.id && ap.status !== "Terverifikasi") && (
+                            <>
+                              <button type="button" onClick={() => updateActionPlan(ap.id, "Jalan")} className="bg-slate-600 hover:bg-slate-500 text-white text-xs font-bold px-3 py-2 rounded-lg">Mulai / Proses</button>
+                              <button type="button" onClick={() => updateActionPlan(ap.id, "Selesai")} className="bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold px-3 py-2 rounded-lg">Kirim Verifikasi</button>
+                            </>
+                          )}
+                          {(user.role === "Auditor" || user.role === "Admin") && ["Selesai", "Perlu Perbaikan"].includes(ap.status) && (
+                            <>
+                              <button type="button" onClick={() => updateActionPlan(ap.id, "Terverifikasi")} className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-2 rounded-lg">Verifikasi</button>
+                              <button type="button" onClick={() => { const note = window.prompt("Tuliskan catatan perbaikan untuk PIC:"); if (note?.trim()) updateActionPlan(ap.id, "Perlu Perbaikan", note); }} className="bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold px-3 py-2 rounded-lg">Kembalikan</button>
+                            </>
+                          )}
+                          {user.role !== "PIC" || ap.pic_id === user.id ? (
+                            <button
+                              onClick={() => triggerUpload(ap.id)}
+                              disabled={uploading === ap.id}
+                              className="bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold px-4 py-2 rounded-lg transition-colors disabled:opacity-50"
+                            >
+                              {uploading === ap.id ? "Mengunggah..." : "📎 Upload Bukti"}
+                            </button>
+                          ) : null}
                         </div>
                       </div>
                     ))
