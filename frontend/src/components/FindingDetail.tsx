@@ -228,6 +228,26 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                 </div>
               </div>
 
+              {/* Riwayat aktivitas Action Plan */}
+              {finding?.activities && finding.activities.length > 0 && (
+                <div>
+                  <h3 className="text-xs font-bold text-teal-400 uppercase tracking-widest mb-3">Riwayat Tindak Lanjut</h3>
+                  <div className="space-y-2">
+                    {finding.activities.map((activity) => (
+                      <div key={activity.id} className="bg-white/5 border border-white/10 rounded-xl p-3">
+                        <div className="flex flex-wrap items-center gap-2 text-[10px]">
+                          <strong className="text-slate-200">{activity.actor_nama}</strong>
+                          <span className="text-slate-500">{activity.actor_role}</span>
+                          <span className="text-teal-300">{activity.activity_type.replaceAll("_", " ")}</span>
+                          <time className="ml-auto text-slate-500">{new Date(activity.created_at).toLocaleString("id-ID")}</time>
+                        </div>
+                        <p className="text-xs text-slate-300 mt-1">{activity.detail || activity.action_plan_name}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Komentar */}
               <div>
                 <h3 className="text-xs font-bold text-teal-400 uppercase tracking-widest mb-3">Diskusi & Komentar</h3>
