@@ -3,25 +3,31 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
     "db:migrate:local": "wrangler d1 migrations apply internal-audit-downstream --local",
     "db:migrate:remote": "wrangler d1 migrations apply internal-audit-downstream --remote"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
+    "drizzle-orm": "^0.45.4",
     "hono": "^4.6.14"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20241205.0",
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "@types/bcryptjs": "^2.4.6",
+    "tsx": "^4.23.15",
     "typescript": "^5.7.2",
-    "wrangler": "^3.95.0"
+    "wrangler": "^4.171.0"
   },
   "allowScripts": {
-    "esbuild@0.17.19": true,
-    "sharp@0.33.5": true,
-    "workerd@1.20250718.0": true
+    "esbuild@0.28.2": true,
+    "workerd@1.20261201.1": true
   }
 }

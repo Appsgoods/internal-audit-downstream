@@ -10,6 +10,9 @@ database_name = "internal-audit-downstream"
 database_id = "20dd579c-4cd7-438c-bc92-1ca3b6ea9897"
 migrations_dir = "migrations"
 
+[triggers]
+crons = ["0 0 1 * *"]
+
 # Binding R2 untuk bukti (dipakai di Langkah 2)
 [[r2_buckets]]
 binding = "EVIDENCE_BUCKET"

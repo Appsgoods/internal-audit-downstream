@@ -5,17 +5,23 @@ import type { AuditLog } from "../types";
 export default function AuditLogs() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     api<{ data: AuditLog[] }>("/api/audit-logs")
       .then((res) => setLogs(res.data))
-      .catch(console.error)
+      .catch((e) => setError(e instanceof Error ? e.message : "Gagal memuat audit log"))
       .finally(() => setLoading(false));
   }, []);
 
   return (
     <div className="space-y-6 animate-fadeIn">
       <h2 className="text-xl font-black text-white tracking-wide">Audit Trail</h2>
+      {error && (
+        <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">
+          {error}
+        </div>
+      )}
       <div className="glass-panel rounded-2xl overflow-hidden">
         {loading ? (
           <div className="p-10 text-center text-slate-400">Memuat log...</div>

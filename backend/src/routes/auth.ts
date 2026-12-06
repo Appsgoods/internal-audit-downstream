@@ -9,10 +9,20 @@ const app = new Hono<Env>();
 
 const MAX_FAILED = 5;
 const LOCK_MINUTES = 5;
+const IP_WINDOW_SECONDS = 5 * 60;
+const MAX_IP_FAILED = 20;
+
+async function hashIp(ip: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 
 // POST /api/auth/login
 app.post("/login", async (c) => {
-  const body = await c.req.json<{ email?: string; password?: string }>().catch(() => ({}));
+  const body = await c.req.json<{ email?: string; password?: string }>().catch(() => ({
+    email: undefined,
+    password: undefined,
+  }));
   const email = String(body.email || "").trim().toLowerCase();
   const password = String(body.password || "");
 
@@ -27,15 +37,30 @@ app.post("/login", async (c) => {
   const nowIso = now.toISOString();
 
   // Cek rate limit
-  const attempt = await c.env.DB.prepare(
+  const storedAttempt = await c.env.DB.prepare(
     "SELECT failed_count, locked_until FROM login_attempts WHERE email = ?"
   ).bind(email).first<{ failed_count: number; locked_until: string | null }>();
+
+  const attemptExpired = !!storedAttempt?.locked_until && storedAttempt.locked_until <= nowIso;
+  const attempt = attemptExpired ? null : storedAttempt;
 
   if (attempt?.locked_until && attempt.locked_until > nowIso) {
     const sisaMenit = Math.ceil(
       (new Date(attempt.locked_until).getTime() - now.getTime()) / 60000
     );
     return c.json({ message: `Akun terkunci sementara. Coba lagi dalam ${sisaMenit} menit.` }, 429);
+  }
+
+  const clientIp = c.req.header("CF-Connecting-IP");
+  const ipWindowStart = Math.floor(now.getTime() / 1000 / IP_WINDOW_SECONDS) * IP_WINDOW_SECONDS;
+  if (clientIp) {
+    const ipHash = await hashIp(clientIp);
+    const ipAttempt = await c.env.DB.prepare(
+      "SELECT failed_count FROM login_ip_attempts WHERE ip_hash = ? AND window_start = ?"
+    ).bind(ipHash, ipWindowStart).first<{ failed_count: number }>();
+    if ((ipAttempt?.failed_count ?? 0) >= MAX_IP_FAILED) {
+      return c.json({ message: "Terlalu banyak percobaan login dari jaringan ini. Coba lagi beberapa menit." }, 429);
+    }
   }
 
   // Bootstrap admin: jika belum ada user sama sekali, buat admin dari env
@@ -69,23 +94,36 @@ app.post("/login", async (c) => {
 
   if (!user || user.is_active !== 1 || !passwordOk) {
     // Catat percobaan gagal
-    const nextCount = (attempt?.failed_count ?? 0) + 1;
-    const lockedUntil =
-      nextCount >= MAX_FAILED
-        ? new Date(now.getTime() + LOCK_MINUTES * 60000).toISOString()
-        : null;
+    const newLockedUntil = new Date(now.getTime() + LOCK_MINUTES * 60000).toISOString();
+    const updatedAttempt = await c.env.DB.prepare(
+      `INSERT INTO login_attempts (email, failed_count, locked_until) VALUES (?, 1, NULL)
+       ON CONFLICT(email) DO UPDATE SET
+         failed_count = CASE
+           WHEN login_attempts.locked_until IS NOT NULL AND login_attempts.locked_until <= ? THEN 1
+           ELSE login_attempts.failed_count + 1
+         END,
+         locked_until = CASE
+           WHEN (CASE
+             WHEN login_attempts.locked_until IS NOT NULL AND login_attempts.locked_until <= ? THEN 1
+             ELSE login_attempts.failed_count + 1
+           END) >= ? THEN ?
+           ELSE NULL
+         END
+       RETURNING failed_count, locked_until`
+    ).bind(email, nowIso, nowIso, MAX_FAILED, newLockedUntil)
+      .first<{ failed_count: number; locked_until: string | null }>();
 
-    if (attempt) {
+    if (clientIp) {
+      const ipHash = await hashIp(clientIp);
       await c.env.DB.prepare(
-        "UPDATE login_attempts SET failed_count = ?, locked_until = ? WHERE email = ?"
-      ).bind(nextCount, lockedUntil, email).run();
-    } else {
-      await c.env.DB.prepare(
-        "INSERT INTO login_attempts (email, failed_count, locked_until) VALUES (?, ?, ?)"
-      ).bind(email, nextCount, lockedUntil).run();
+        `INSERT INTO login_ip_attempts (ip_hash, window_start, failed_count)
+         VALUES (?, ?, 1)
+         ON CONFLICT(ip_hash, window_start)
+         DO UPDATE SET failed_count = failed_count + 1`
+      ).bind(ipHash, ipWindowStart).run();
     }
 
-    if (lockedUntil) {
+    if (updatedAttempt?.locked_until) {
       return c.json(
         { message: `Terlalu banyak percobaan gagal. Akun dikunci ${LOCK_MINUTES} menit.` },
         429
@@ -109,31 +147,10 @@ app.post("/login", async (c) => {
     },
   });
 });
-// POST /api/auth/register - Pendaftaran mandiri PIC/Auditor
-app.post("/register", async (c) => {
-  const body = await c.req.json<any>().catch(() => ({}));
-  const nama = String(body.nama || "").trim();
-  const email = String(body.email || "").trim().toLowerCase();
-  const password = String(body.password || "");
-  const role = String(body.role || "PIC"); // Default PIC
-
-  if (!nama || !email || !password) return c.json({ message: "Data tidak lengkap" }, 400);
-  if (!isValidEmail(email)) return c.json({ message: "Email tidak valid" }, 400);
-  if (password.length < 6) return c.json({ message: "Password minimal 6 karakter" }, 400);
-  if (!["PIC", "Auditor"].includes(role)) return c.json({ message: "Role tidak valid" }, 400);
-
-  const exists = await c.env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
-  if (exists) return c.json({ message: "Email sudah terdaftar" }, 409);
-
-  const hash = await hashPassword(password);
-  const id = crypto.randomUUID();
-  
-  await c.env.DB.prepare(
-    "INSERT INTO users (id, nama, email, password_hash, role, is_active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)"
-  ).bind(id, nama, email, hash, role, new Date().toISOString()).run();
-
-  return c.json({ message: "Pendaftaran berhasil, silakan login" }, 201);
-});
+// Keep the old URL explicit while preventing public account and role creation.
+app.post("/register", (c) =>
+  c.json({ message: "Pendaftaran publik dinonaktifkan. Hubungi Admin untuk membuat akun." }, 403)
+);
 
 // GET /api/auth/me - cek sesi
 app.get("/me", auth, async (c) => {

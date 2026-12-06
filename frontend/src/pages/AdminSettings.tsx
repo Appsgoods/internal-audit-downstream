@@ -64,7 +64,7 @@ export default function AdminSettings({ user }: { user: User }) {
       });
       load();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Gagal mengubah status");
+      setError(e instanceof Error ? e.message : "Gagal mengubah status");
     }
   }
 
@@ -98,7 +98,7 @@ export default function AdminSettings({ user }: { user: User }) {
         </div>
         <div>
           <label className="block text-xs font-bold text-slate-300 mb-1">Password Sementara</label>
-          <input required type="password" placeholder="Minimal 6 karakter" value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} />
+          <input required type="password" minLength={12} placeholder="Minimal 12 karakter" value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} />
         </div>
         <div>
           <label className="block text-xs font-bold text-slate-300 mb-1">Role / Hak Akses</label>

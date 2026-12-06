@@ -1,0 +1,88 @@
+# Internal Audit - Downstream (IA-DS)
+
+IA-DS tracks internal-audit findings and their follow-up action plans. The frontend is a React/Vite application, the API is a Hono Cloudflare Worker, structured data is stored in Cloudflare D1, and evidence files are stored in R2.
+
+## Repository layout
+
+- `frontend/` - React, TypeScript, Vite, Tailwind CSS.
+- `backend/src/` - Worker API, routes, authentication, validation, and D1 schema.
+- `backend/migrations/` - ordered, forward-only D1 migrations.
+
+## Local development
+
+Install dependencies separately in each package:
+
+```sh
+cd backend
+npm ci
+npm run db:migrate:local
+npm run dev
+```
+
+In another terminal:
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+The frontend toolchain requires Node.js `^20.19.0 || >=22.12.0`. The backend Wrangler CLI requires Node.js `>=22.12.0`.
+
+Vite proxies `/api` requests to `http://localhost:8787`. Set `VITE_API_URL` in the Pages build environment when building the production frontend; it should be the HTTPS URL of the backend Worker.
+
+## Cloudflare configuration
+
+The Worker uses the `DB` D1 binding and `EVIDENCE_BUCKET` R2 binding defined in `backend/wrangler.toml`. Configure these secrets in the Worker settings or with `wrangler secret put`; never commit their values:
+
+- `JWT_SECRET`
+- `BOOTSTRAP_ADMIN_EMAIL`
+- `BOOTSTRAP_ADMIN_PASSWORD`
+
+The bootstrap credentials are used only while the `users` table is empty. After the first Admin is created, add accounts through Admin Settings. Public registration is disabled.
+
+## Database changes
+
+Apply migrations locally with `cd backend && npm run db:migrate:local`. The remote migration script is intentionally not run as part of this audit. Before applying remote migrations, confirm the remote D1 migration history, take/verify a backup, review the SQL, and obtain approval:
+
+```sh
+cd backend
+npm run db:migrate:remote
+```
+
+Do not edit an already-applied migration. Add a new numbered migration for subsequent schema changes.
+
+## Action Plan workflow and monthly cut-offs
+
+Admin and Auditor users can create and edit Action Plans and assign active PICs. A PIC can advance only their own plan from `Belum Jalan` to `Jalan` to `Selesai`; after a repair request, the assigned PIC can return it to `Jalan` or resubmit it as `Selesai`. Admin/Auditor users can verify a completed plan or request repairs with a note. Verified plans cannot be edited or reopened.
+
+The Worker generates the previous calendar month's cut-off at 00:00 UTC on the first day of each month. A PIC follow-up is a comment, evidence upload, or status change by the PIC assigned to that plan at snapshot time during that month. The snapshot records the plan status at generation, active plans/findings at period end, and verifications timestamped during the month. Final snapshots are immutable; the API exposes reports with PIC records scoped to the signed-in PIC.
+
+The scheduler runs only after the Worker is deployed with the D1 migration applied. Deployments do not backfill older periods; existing periods without snapshots remain unavailable through the report API.
+
+## Checks
+
+```sh
+cd backend && npm run typecheck
+cd backend && npm test
+cd frontend && npm run build
+cd backend && npx wrangler d1 migrations apply internal-audit-downstream --local --persist-to /tmp/ia-ds-local-check
+```
+
+## Deployments
+
+For Cloudflare Pages, configure the project with root directory `frontend`, build command `npm run build`, and output directory `dist`. Set the Production build variable `VITE_API_URL` to the HTTPS backend Worker URL before triggering a new deployment. A manual deployment can be started with:
+
+```sh
+cd frontend
+npm run build
+npx wrangler pages deploy dist --project-name "nama-project-pages-anda"
+```
+
+Deploy the backend separately from `backend/` with `npm run deploy`. Apply approved D1 migrations before deploying code that depends on their new schema. Add any additional production Pages domain to the Worker CORS allowlist in `backend/src/index.ts`. This repository does not deploy automatically as part of local builds.
+
+## Backup, restore, and troubleshooting
+
+Before production changes, verify the D1 backup/Time Travel retention and the account's R2 backup/versioning policy in Cloudflare. Record the selected D1 recovery point and preserve the matching R2 object version/backup. Test restore into a separate non-production database and bucket first, validate the restored migration history and evidence metadata, then follow the approved incident/change procedure for any production restore. Do not run restore or destructive database operations directly from this repository without explicit approval.
+
+For common local issues, check that the Worker is listening on port `8787`, the Vite proxy is active on port `5173`, the local D1 migrations have been applied, and Pages has the correct `VITE_API_URL`. Inspect Worker logs for server-side errors; API responses intentionally avoid returning internal database error details.

@@ -19,6 +19,7 @@ const PAGE_META: Record<string, { title: string; subtitle: string }> = {
 
 export default function Layout({ user, onLogout, children }: { user: User; onLogout: () => void; children: ReactNode; }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
   const location = useLocation();
   const meta = PAGE_META[location.pathname] ?? { title: "IA-DS", subtitle: "" };
   
@@ -40,16 +41,16 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
       {/* Sidebar Kaca */}
       <aside className={`fixed lg:relative inset-y-0 left-0 z-50 w-72 glass-panel border-r border-white/10 flex flex-col transition-transform duration-300 ${sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
         <div className="px-6 py-8 flex flex-col items-center border-b border-white/5">
-          <img 
-  src="/assets/logo.png" 
-  alt="Logo" 
-  className="w-24 h-24 object-contain"
-  onError={(e) => {
-    // Jika gambar gagal load, tampilkan teks IA-DS sebagai gantinya
-    e.currentTarget.style.display = 'none';
-    e.currentTarget.parentElement!.innerHTML = '<div class="text-4xl font-black text-teal-400">IA</div>';
-  }}
-/>
+          {logoFailed ? (
+            <div className="w-24 h-24 flex items-center justify-center text-4xl font-black text-teal-400">IA</div>
+          ) : (
+            <img
+              src="/assets/logo.png"
+              alt="Logo"
+              className="w-24 h-24 object-contain"
+              onError={() => setLogoFailed(true)}
+            />
+          )}
           <div className="text-white font-black text-2xl tracking-widest">IA-DS</div>
           <div className="text-teal-400 text-[10px] uppercase tracking-[0.3em] font-bold mt-1">Downstream</div>
         </div>

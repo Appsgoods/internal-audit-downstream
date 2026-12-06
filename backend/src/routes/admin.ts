@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
 import { hashPassword } from "../lib/password";
 import { isValidEmail } from "../lib/validation";
+import { auditLogStatement } from "../lib/audit";
 
 const app = new Hono<Env>();
 
@@ -26,7 +27,9 @@ app.post("/users", async (c) => {
     return c.json({ message: "Nama, email, password, dan role wajib diisi" }, 400);
   }
   if (!isValidEmail(email)) return c.json({ message: "Format email tidak valid" }, 400);
-  if (password.length < 6) return c.json({ message: "Password minimal 6 karakter" }, 400);
+  if (password.length < 12 || new TextEncoder().encode(password).length > 72) {
+    return c.json({ message: "Password harus 12-72 byte" }, 400);
+  }
   if (!["Admin", "Auditor", "PIC"].includes(role)) {
     return c.json({ message: "Role tidak valid" }, 400);
   }
@@ -36,9 +39,12 @@ app.post("/users", async (c) => {
 
   const hash = await hashPassword(password);
   const id = crypto.randomUUID();
-  await c.env.DB.prepare(
-    "INSERT INTO users (id, nama, email, password_hash, role, departemen, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)"
-  ).bind(id, nama, email, hash, role, departemen, new Date().toISOString()).run();
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      "INSERT INTO users (id, nama, email, password_hash, role, departemen, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)"
+    ).bind(id, nama, email, hash, role, departemen, new Date().toISOString()),
+    auditLogStatement(c.env.DB, c.get("user"), "CREATE_USER", `Membuat user ${email} dengan role ${role}`),
+  ]);
 
   return c.json({ id }, 201);
 });
@@ -49,6 +55,11 @@ app.patch("/users/:id", async (c) => {
   const id = c.req.param("id");
   const body = await c.req.json<any>().catch(() => ({}));
 
+  const current = await c.env.DB.prepare(
+    "SELECT id, nama, email, role, departemen, is_active FROM users WHERE id = ?"
+  ).bind(id).first<{ id: string; nama: string; email: string; role: string; departemen: string | null; is_active: number }>();
+  if (!current) return c.json({ message: "User tidak ditemukan" }, 404);
+
   // Cegah admin menonaktifkan akun sendiri
   if (self.id === id && body.is_active === false) {
     return c.json({ message: "Anda tidak bisa menonaktifkan akun sendiri" }, 400);
@@ -56,10 +67,15 @@ app.patch("/users/:id", async (c) => {
 
   const updates: string[] = [];
   const binds: unknown[] = [];
+  const changed: string[] = [];
 
   if (body.is_active !== undefined) {
+    if (typeof body.is_active !== "boolean") {
+      return c.json({ message: "Status aktif harus berupa boolean" }, 400);
+    }
     updates.push("is_active = ?");
     binds.push(body.is_active ? 1 : 0);
+    if (current.is_active !== (body.is_active ? 1 : 0)) changed.push("is_active");
   }
   if (body.role !== undefined) {
     if (!["Admin", "Auditor", "PIC"].includes(body.role)) {
@@ -67,31 +83,47 @@ app.patch("/users/:id", async (c) => {
     }
     updates.push("role = ?");
     binds.push(body.role);
+    if (current.role !== body.role) changed.push("role");
   }
   if (body.nama !== undefined) {
     const nama = String(body.nama).trim();
     if (!nama) return c.json({ message: "Nama tidak boleh kosong" }, 400);
     updates.push("nama = ?");
     binds.push(nama);
+    if (current.nama !== nama) changed.push("nama");
   }
   if (body.departemen !== undefined) {
+    const value = body.departemen ? String(body.departemen).trim() : null;
     updates.push("departemen = ?");
-    binds.push(body.departemen ? String(body.departemen).trim() : null);
+    binds.push(value);
+    if (current.departemen !== value) changed.push("departemen");
   }
   if (body.password !== undefined) {
-    if (String(body.password).length < 6) {
-      return c.json({ message: "Password minimal 6 karakter" }, 400);
+    const password = String(body.password);
+    if (password.length < 12 || new TextEncoder().encode(password).length > 72) {
+      return c.json({ message: "Password harus 12-72 byte" }, 400);
     }
     updates.push("password_hash = ?");
-    binds.push(await hashPassword(String(body.password)));
+    binds.push(await hashPassword(password));
+    changed.push("password");
   }
 
   if (updates.length === 0) return c.json({ message: "Tidak ada data untuk diubah" }, 400);
+  if (current.role === "Admin" &&
+      ((body.role !== undefined && body.role !== "Admin") || body.is_active === false)) {
+    const admins = await c.env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM users WHERE role = 'Admin' AND is_active = 1"
+    ).first<{ n: number }>();
+    if ((admins?.n ?? 0) <= 1) {
+      return c.json({ message: "Tidak dapat menonaktifkan atau menurunkan role Admin aktif terakhir" }, 409);
+    }
+  }
 
   binds.push(id);
-  await c.env.DB.prepare(
-    `UPDATE users SET ${updates.join(", ")} WHERE id = ?`
-  ).bind(...binds).run();
+  await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`).bind(...binds),
+    auditLogStatement(c.env.DB, self, "UPDATE_USER", `Memperbarui user ${current.email}: ${changed.join(", ")}`),
+  ]);
 
   return c.json({ message: "User diperbarui" });
 });

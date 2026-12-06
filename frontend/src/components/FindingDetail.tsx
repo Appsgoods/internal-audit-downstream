@@ -10,19 +10,34 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   const [error, setError] = useState<string | null>(null);
   
   const [newComment, setNewComment] = useState("");
+  const [newCommentPlanId, setNewCommentPlanId] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [operationNotice, setOperationNotice] = useState<{ type: "error" | "success"; message: string } | null>(null);
   
   const [uploading, setUploading] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [activePlanId, setActivePlanId] = useState<string | null>(null);
+  const [picOptions, setPicOptions] = useState<User[]>([]);
+  const [newPlan, setNewPlan] = useState({ tindakan: "", jenis: "Korektif", pic_id: "", target_tanggal: "" });
+  const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
+  const [editPlan, setEditPlan] = useState({ tindakan: "", jenis: "Korektif", pic_id: "", target_tanggal: "" });
+  const [statusNotes, setStatusNotes] = useState<Record<string, string>>({});
 
   async function loadData() {
     try {
-      const [fRes, cRes] = await Promise.all([
+      const [fRes, cRes, pRes] = await Promise.all([
         api<{ data: Finding }>(`/api/findings/${findingId}`),
         api<{ data: Comment[] }>(`/api/comments/${findingId}`),
+        user.role === "PIC" ? Promise.resolve({ data: [] as User[] }) : api<{ data: User[] }>("/api/findings/pics"),
       ]);
       setFinding(fRes.data);
+      setPicOptions(pRes.data);
+      setNewPlan((current) => ({ ...current, pic_id: current.pic_id || pRes.data[0]?.id || "" }));
+      setNewCommentPlanId((current) =>
+        fRes.data.action_plans?.some((plan) => plan.id === current)
+          ? current
+          : fRes.data.action_plans?.[0]?.id || ""
+      );
       setComments(cRes.data || []);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal memuat detail");
@@ -33,19 +48,73 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
   useEffect(() => { loadData(); }, [findingId]);
 
+  async function saveNewPlan(e: FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    setOperationNotice(null);
+    try {
+      await api("/api/action-plans", {
+        method: "POST",
+        body: JSON.stringify({ finding_id: findingId, ...newPlan }),
+      });
+      setNewPlan((current) => ({ ...current, tindakan: "", target_tanggal: "" }));
+      setOperationNotice({ type: "success", message: "Action Plan berhasil dibuat." });
+      await loadData();
+    } catch (e) {
+      setOperationNotice({ type: "error", message: e instanceof Error ? e.message : "Gagal membuat Action Plan" });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function updatePlan(planId: string, values: Record<string, string>) {
+    setOperationNotice(null);
+    try {
+      await api(`/api/action-plans/${planId}`, {
+        method: "PATCH",
+        body: JSON.stringify(values),
+      });
+      setOperationNotice({ type: "success", message: "Action Plan berhasil diperbarui." });
+      setEditingPlanId(null);
+      await loadData();
+    } catch (e) {
+      setOperationNotice({ type: "error", message: e instanceof Error ? e.message : "Gagal memperbarui Action Plan" });
+    }
+  }
+
+  function statusChoices(status: string) {
+    if (user.role === "PIC") {
+      if (status === "Belum Jalan") return ["Jalan"];
+      if (status === "Jalan") return ["Selesai"];
+      if (status === "Perlu Perbaikan") return ["Jalan", "Selesai"];
+      return [];
+    }
+    return status === "Selesai" ? ["Terverifikasi", "Perlu Perbaikan"] : [];
+  }
+
+  async function changePlanStatus(planId: string, status: string) {
+    const verification_note = statusNotes[planId]?.trim() || "";
+    if (status === "Perlu Perbaikan" && !verification_note) {
+      setOperationNotice({ type: "error", message: "Catatan wajib diisi saat meminta perbaikan." });
+      return;
+    }
+    await updatePlan(planId, { status, verification_note });
+  }
+
   async function submitComment(e: FormEvent) {
     e.preventDefault();
     if (!newComment.trim()) return;
     setSubmitting(true);
+    setOperationNotice(null);
     try {
       await api(`/api/comments/${findingId}`, {
         method: "POST",
-        body: JSON.stringify({ content: newComment }),
+        body: JSON.stringify({ content: newComment, action_plan_id: newCommentPlanId || null }),
       });
       setNewComment("");
       loadData(); 
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Gagal kirim komentar");
+      setOperationNotice({ type: "error", message: e instanceof Error ? e.message : "Gagal kirim komentar" });
     } finally { setSubmitting(false); }
   }
 
@@ -57,9 +126,14 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file || !activePlanId) return;
-    if (file.size > 10 * 1024 * 1024) return alert("Maksimal 10MB");
+    if (file.size > 10 * 1024 * 1024) {
+      setOperationNotice({ type: "error", message: "Ukuran file maksimal 10MB" });
+      e.target.value = "";
+      return;
+    }
 
     setUploading(activePlanId);
+    setOperationNotice(null);
     const formData = new FormData();
     formData.append("file", file);
     formData.append("finding_id", findingId);
@@ -73,10 +147,15 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
         headers: { Authorization: `Bearer ${token}` },
         body: formData,
       });
-      if (!res.ok) throw new Error("Gagal upload");
-      alert("Bukti berhasil diunggah!");
+      const responseBody = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error((responseBody as { message?: string }).message || "Gagal mengunggah bukti");
+      }
+      setOperationNotice({ type: "success", message: "Bukti berhasil diunggah." });
       loadData();
-    } catch (err) { alert("Gagal upload file"); } 
+    } catch (err) {
+      setOperationNotice({ type: "error", message: err instanceof Error ? err.message : "Gagal mengunggah bukti" });
+    }
     finally {
       setUploading(null); setActivePlanId(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -86,7 +165,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   // Menggunakan createPortal agar panel melayang di atas segalanya (tidak terpotong sidebar)
   return createPortal(
     <>
-      <input type="file" ref={fileInputRef} className="hidden" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png" onChange={handleFileUpload} />
+      <input type="file" ref={fileInputRef} className="hidden" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={handleFileUpload} />
       
       {/* Backdrop Gelap */}
       <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[100] transition-opacity" onClick={onClose}></div>
@@ -107,6 +186,18 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
         {/* Body Drawer (Scrollable) */}
         <div className="flex-1 overflow-y-auto p-5 space-y-6">
+          {operationNotice && (
+            <div
+              role={operationNotice.type === "error" ? "alert" : "status"}
+              className={`rounded-xl border p-3 text-sm ${
+                operationNotice.type === "error"
+                  ? "border-red-500/30 bg-red-500/10 text-red-200"
+                  : "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+              }`}
+            >
+              {operationNotice.message}
+            </div>
+          )}
           {loading ? (
             <div className="text-center text-slate-400 py-10 font-bold animate-pulse">Memuat Detail Temuan...</div>
           ) : error ? (
@@ -149,9 +240,13 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                               if (!res.ok) throw new Error("Gagal mengunduh file");
                               const blob = await res.blob();
                               const url = window.URL.createObjectURL(blob);
-                              window.open(url, "_blank");
+                              const opened = window.open(url, "_blank");
+                              if (!opened) throw new Error("Browser memblokir pembukaan file");
                             } catch (err) {
-                              alert("Gagal membuka file. Pastikan Anda memiliki akses.");
+                              setOperationNotice({
+                                type: "error",
+                                message: err instanceof Error ? err.message : "Gagal membuka file",
+                              });
                             }
                           }}
                           className="text-xs bg-teal-600 hover:bg-teal-500 text-white px-3 py-1.5 rounded-lg transition-colors font-bold"
@@ -165,6 +260,49 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
               )}
               <div>
                 <h3 className="text-xs font-bold text-teal-400 uppercase tracking-widest mb-3">PIC & Upload Bukti</h3>
+                {user.role !== "PIC" && finding?.status !== "Closed" && (
+                  <form onSubmit={saveNewPlan} className="mb-4 grid grid-cols-1 md:grid-cols-2 gap-2 rounded-xl border border-white/10 bg-black/20 p-3">
+                    <input
+                      value={newPlan.tindakan}
+                      maxLength={5000}
+                      onChange={(e) => setNewPlan({ ...newPlan, tindakan: e.target.value })}
+                      placeholder="Tindakan Action Plan"
+                      required
+                      className="md:col-span-2 bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"
+                    />
+                    <select
+                      value={newPlan.jenis}
+                      onChange={(e) => setNewPlan({ ...newPlan, jenis: e.target.value })}
+                      className="bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"
+                    >
+                      <option value="Korektif">Korektif</option>
+                      <option value="Preventif">Preventif</option>
+                    </select>
+                    <select
+                      value={newPlan.pic_id}
+                      onChange={(e) => setNewPlan({ ...newPlan, pic_id: e.target.value })}
+                      required
+                      className="bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"
+                    >
+                      <option value="">Pilih PIC</option>
+                      {picOptions.map((pic) => <option key={pic.id} value={pic.id}>{pic.nama}</option>)}
+                    </select>
+                    <input
+                      type="date"
+                      value={newPlan.target_tanggal}
+                      onChange={(e) => setNewPlan({ ...newPlan, target_tanggal: e.target.value })}
+                      required
+                      className="bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"
+                    />
+                    <button
+                      type="submit"
+                      disabled={submitting || picOptions.length === 0}
+                      className="bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold px-4 py-2 rounded-lg disabled:opacity-50"
+                    >
+                      Tambah Action Plan
+                    </button>
+                  </form>
+                )}
                 <div className="space-y-3">
                   {(!finding?.action_plans || finding.action_plans.length === 0) ? (
                     <div className="text-sm text-slate-500 italic">Belum ada data PIC.</div>
@@ -173,9 +311,52 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                       <div key={ap.id} className="bg-white/5 p-4 rounded-xl border border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4">
                         <div>
                           <div className="text-sm font-bold text-white mb-1">PIC: {ap.pic_nama}</div>
-                          <div className="text-xs text-slate-400">Target: {ap.target_tanggal} | Status: <span className="text-teal-300">{ap.status}</span></div>
+                          <div className="text-xs text-slate-400">{ap.tindakan} · {ap.jenis}</div>
+                          <div className="text-xs text-slate-400 mt-1">Target: {ap.target_tanggal} | Status: <span className="text-teal-300">{ap.status}</span></div>
+                          {ap.verification_note && (
+                            <div className="text-xs text-amber-200 mt-1">Catatan verifikasi: {ap.verification_note}</div>
+                          )}
                         </div>
                         <div className="flex items-center gap-2 flex-wrap">
+                          {statusChoices(ap.status).length > 0 && (
+                            <div className="flex items-center gap-2 flex-wrap">
+                              {statusChoices(ap.status).includes("Perlu Perbaikan") && (
+                                <input
+                                  value={statusNotes[ap.id] || ""}
+                                  maxLength={2000}
+                                  onChange={(e) => setStatusNotes({ ...statusNotes, [ap.id]: e.target.value })}
+                                  placeholder="Catatan perbaikan"
+                                  aria-label="Catatan verifikasi"
+                                  className="w-40 bg-black/40 border border-white/10 rounded-lg px-2 py-2 text-xs text-white"
+                                />
+                              )}
+                              {statusChoices(ap.status).map((nextStatus) => (
+                                <button
+                                  key={nextStatus}
+                                  onClick={() => changePlanStatus(ap.id, nextStatus)}
+                                  className="bg-purple-700 hover:bg-purple-600 text-white text-xs font-bold px-3 py-2 rounded-lg"
+                                >
+                                  {nextStatus === "Terverifikasi" ? "Verifikasi" : nextStatus === "Perlu Perbaikan" ? "Minta Perbaikan" : `Ubah ke ${nextStatus}`}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          {user.role !== "PIC" && ap.status !== "Terverifikasi" && (
+                            <button
+                              onClick={() => {
+                                setEditingPlanId(editingPlanId === ap.id ? null : ap.id);
+                                setEditPlan({
+                                  tindakan: ap.tindakan,
+                                  jenis: ap.jenis,
+                                  pic_id: ap.pic_id,
+                                  target_tanggal: ap.target_tanggal,
+                                });
+                              }}
+                              className="bg-white/10 hover:bg-white/20 text-white text-xs font-bold px-3 py-2 rounded-lg"
+                            >
+                              {editingPlanId === ap.id ? "Tutup edit" : "Edit"}
+                            </button>
+                          )}
                           <button
                             onClick={() => triggerUpload(ap.id)}
                             disabled={uploading === ap.id}
@@ -184,6 +365,49 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                             {uploading === ap.id ? "Mengunggah..." : "📎 Upload Bukti (PDF/Img)"}
                           </button>
                         </div>
+                        {editingPlanId === ap.id && (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void updatePlan(ap.id, editPlan);
+                            }}
+                            className="grid grid-cols-1 md:grid-cols-2 gap-2 w-full"
+                          >
+                            <input
+                              value={editPlan.tindakan}
+                              maxLength={5000}
+                              onChange={(e) => setEditPlan({ ...editPlan, tindakan: e.target.value })}
+                              required
+                              aria-label="Tindakan"
+                              className="md:col-span-2 bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"
+                            />
+                            <select
+                              value={editPlan.jenis}
+                              onChange={(e) => setEditPlan({ ...editPlan, jenis: e.target.value })}
+                              className="bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"
+                            >
+                              <option value="Korektif">Korektif</option>
+                              <option value="Preventif">Preventif</option>
+                            </select>
+                            <select
+                              value={editPlan.pic_id}
+                              onChange={(e) => setEditPlan({ ...editPlan, pic_id: e.target.value })}
+                              className="bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"
+                            >
+                              {picOptions.map((pic) => <option key={pic.id} value={pic.id}>{pic.nama}</option>)}
+                            </select>
+                            <input
+                              type="date"
+                              value={editPlan.target_tanggal}
+                              onChange={(e) => setEditPlan({ ...editPlan, target_tanggal: e.target.value })}
+                              required
+                              className="bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"
+                            />
+                            <button type="submit" className="bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold px-3 py-2 rounded-lg">
+                              Simpan perubahan
+                            </button>
+                          </form>
+                        )}
                       </div>
                     ))
                   )}
@@ -222,10 +446,26 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
         {/* Input Komentar (Selalu di Bawah) */}
         <div className="p-4 border-t border-white/10 bg-[#0a111a] flex-shrink-0">
           <form onSubmit={submitComment} className="flex gap-2">
+            {finding?.action_plans && finding.action_plans.length > 0 && (
+              <select
+                value={newCommentPlanId}
+                onChange={(e) => setNewCommentPlanId(e.target.value)}
+                className="max-w-48 bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+                aria-label="Action Plan untuk komentar"
+              >
+                {user.role !== "PIC" && <option value="">Komentar umum</option>}
+                {finding.action_plans.map((plan) => (
+                  <option key={plan.id} value={plan.id}>
+                    {plan.pic_nama} · {plan.tindakan}
+                  </option>
+                ))}
+              </select>
+            )}
             <input
               type="text"
               placeholder="Tulis instruksi atau balasan..."
               value={newComment}
+              maxLength={2000}
               onChange={(e) => setNewComment(e.target.value)}
               className="flex-1 bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-teal-400"
             />

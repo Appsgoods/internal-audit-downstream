@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
+import { auditLogStatement } from "../lib/audit";
 
 const app = new Hono<Env>();
 
@@ -7,29 +8,29 @@ app.get("/:findingId", async (c) => {
   const user = c.get("user");
   const findingId = c.req.param("findingId");
 
-  // Cek apakah findingId valid
-  if (!findingId) return c.json({ data: [] });
+  const finding = await c.env.DB.prepare(
+    "SELECT id FROM findings WHERE id = ? AND archived_at IS NULL"
+  ).bind(findingId).first();
+  if (!finding) return c.json({ message: "Temuan tidak ditemukan" }, 404);
 
-  try {
-    if (user.role === "PIC") {
-      const access = await c.env.DB.prepare(
-        "SELECT id FROM action_plans WHERE finding_id = ? AND pic_id = ? LIMIT 1"
-      ).bind(findingId, user.id).first();
-      if (!access) return c.json({ message: "Akses ditolak" }, 403);
-    }
-
-    // Query komentar
-    const rows = await c.env.DB.prepare(
-      `SELECT c.*, u.nama, u.role FROM comments c
-       LEFT JOIN users u ON u.id = c.user_id
-       WHERE c.finding_id = ? ORDER BY c.created_at ASC`
-    ).bind(findingId).all();
-
-    return c.json({ data: rows.results || [] });
-  } catch (error) {
-    console.error("DB Error on GET comments:", error);
-    return c.json({ data: [] }); // Jangan crash seluruh halaman jika komentar error
+  if (user.role === "PIC") {
+    const access = await c.env.DB.prepare(
+      "SELECT id FROM action_plans WHERE finding_id = ? AND pic_id = ? AND archived_at IS NULL LIMIT 1"
+    ).bind(findingId, user.id).first();
+    if (!access) return c.json({ message: "Akses ditolak" }, 403);
   }
+
+  const picCommentFilter = user.role === "PIC"
+    ? "AND (c.action_plan_id IS NULL OR EXISTS (SELECT 1 FROM action_plans ap WHERE ap.id = c.action_plan_id AND ap.pic_id = ? AND ap.archived_at IS NULL))"
+    : "";
+  const binds = user.role === "PIC" ? [findingId, user.id] : [findingId];
+  const rows = await c.env.DB.prepare(
+    `SELECT c.*, u.nama, COALESCE(c.user_role, u.role) AS role FROM comments c
+     LEFT JOIN users u ON u.id = c.user_id
+     WHERE c.finding_id = ? ${picCommentFilter} ORDER BY c.created_at ASC`
+  ).bind(...binds).all();
+
+  return c.json({ data: rows.results });
 });
 
 app.post("/:findingId", async (c) => {
@@ -37,29 +38,55 @@ app.post("/:findingId", async (c) => {
   const findingId = c.req.param("findingId");
   const body = await c.req.json<any>().catch(() => ({}));
   const content = String(body.content || "").trim();
+  const actionPlanId = body.action_plan_id ? String(body.action_plan_id) : null;
   
   if (!content) return c.json({ message: "Komentar tidak boleh kosong" }, 400);
+  if (content.length > 2000) return c.json({ message: "Komentar maksimal 2.000 karakter" }, 400);
 
-  try {
-    if (user.role === "PIC") {
-      const access = await c.env.DB.prepare(
-        "SELECT id FROM action_plans WHERE finding_id = ? AND pic_id = ? LIMIT 1"
-      ).bind(findingId, user.id).first();
-      if (!access) return c.json({ message: "Akses ditolak" }, 403);
-    }
+  const finding = await c.env.DB.prepare(
+    "SELECT id FROM findings WHERE id = ? AND archived_at IS NULL"
+  ).bind(findingId).first();
+  if (!finding) return c.json({ message: "Temuan tidak ditemukan" }, 404);
 
-    const id = crypto.randomUUID();
-    const now = new Date().toISOString();
-
-    await c.env.DB.prepare(
-      "INSERT INTO comments (id, finding_id, action_plan_id, user_id, content, created_at) VALUES (?, ?, NULL, ?, ?, ?)"
-    ).bind(id, findingId, user.id, content, now).run();
-
-    return c.json({ id }, 201);
-  } catch (error: any) {
-    console.error("DB Error on POST comment:", error);
-    return c.json({ message: "Gagal menyimpan komentar ke database: " + error.message }, 500);
+  if (user.role === "PIC" && !actionPlanId) {
+    return c.json({ message: "Pilih Action Plan untuk komentar tindak lanjut" }, 400);
   }
+  if (actionPlanId) {
+    const access = await c.env.DB.prepare(
+      `SELECT id, pic_id FROM action_plans
+       WHERE id = ? AND finding_id = ? AND archived_at IS NULL`
+    ).bind(actionPlanId, findingId).first<{ id: string; pic_id: string }>();
+    if (!access) return c.json({ message: "Action Plan tidak ditemukan" }, 404);
+    if (user.role === "PIC" && access.pic_id !== user.id) {
+      return c.json({ message: "Akses ditolak" }, 403);
+    }
+  } else if (user.role === "PIC") {
+    return c.json({ message: "Akses ditolak" }, 403);
+  }
+
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const statements = [
+    c.env.DB.prepare(
+      "INSERT INTO comments (id, finding_id, action_plan_id, user_id, user_role, content, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    ).bind(id, findingId, actionPlanId, user.id, user.role, content, now),
+  ];
+  if (actionPlanId) {
+    statements.push(c.env.DB.prepare(
+      `INSERT INTO action_plan_activities
+       (id, action_plan_id, actor_user_id, actor_role, activity_type, created_at)
+       VALUES (?, ?, ?, ?, 'COMMENT', ?)`
+    ).bind(crypto.randomUUID(), actionPlanId, user.id, user.role, now));
+  }
+  statements.push(auditLogStatement(
+    c.env.DB,
+    user,
+    "CREATE_COMMENT",
+    `Menambahkan komentar pada ${actionPlanId ? `Action Plan ${actionPlanId}` : `temuan ${findingId}`}`
+  ));
+  await c.env.DB.batch(statements);
+
+  return c.json({ id }, 201);
 });
 
 export default app;

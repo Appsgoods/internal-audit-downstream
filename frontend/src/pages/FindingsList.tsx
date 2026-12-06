@@ -16,6 +16,7 @@ export default function FindingsList({ user }: { user: User }) {
   const [items, setItems] = useState<Finding[]>([]);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const [error, setError] = useState<string | null>(null);
   
   // State untuk Pencarian & Filter
   const [q, setQ] = useState("");
@@ -28,6 +29,7 @@ export default function FindingsList({ user }: { user: User }) {
 
   async function load() {
     setLoading(true);
+    setError(null);
     try {
       const params = new URLSearchParams();
       params.set("page", String(page));
@@ -37,8 +39,8 @@ export default function FindingsList({ user }: { user: User }) {
       const res = await api<ListResponse>(`/api/findings?${params.toString()}`);
       setItems(res.data);
       setTotalPages(res.total_pages || 1);
-    } catch (e) { 
-      console.error(e); 
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal memuat daftar temuan");
     } finally { 
       setLoading(false); 
     }
@@ -57,7 +59,9 @@ export default function FindingsList({ user }: { user: User }) {
     try {
       await api(`/api/findings/${id}`, { method: "DELETE" });
       load();
-    } catch (e) { alert("Gagal menghapus"); }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal mengarsipkan temuan");
+    }
   }
 
   return (
@@ -79,12 +83,19 @@ export default function FindingsList({ user }: { user: User }) {
       {(showForm || editData) && canCreate && (
         <FindingForm 
           initialData={editData} 
+          canManagePt={user.role === "Admin"}
           onSaved={() => { setShowForm(false); setEditData(null); load(); }} 
           onCancel={() => { setShowForm(false); setEditData(null); }}
         />
       )}
 
       {/* Search & Filter Bar */}
+      {error && (
+        <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 flex items-center justify-between gap-4 text-sm text-red-200">
+          <span>{error}</span>
+          <button onClick={load} className="font-bold text-red-300 hover:text-white">Coba lagi</button>
+        </div>
+      )}
       <form onSubmit={handleSearch} className="glass-panel p-4 rounded-2xl flex flex-col md:flex-row gap-3">
         <input
           type="text"
@@ -194,7 +205,7 @@ export default function FindingsList({ user }: { user: User }) {
 }
 
 /* ---- KOMPONEN FORM LENGKAP ---- */
-function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding | null, onSaved: () => void, onCancel: () => void }) {
+function FindingForm({ initialData, canManagePt, onSaved, onCancel }: { initialData: Finding | null, canManagePt: boolean, onSaved: () => void, onCancel: () => void }) {
   const [pics, setPics] = useState<PIC[]>([]);
   const [pts, setPts] = useState<PT[]>([]);
   
@@ -215,26 +226,40 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
   
   const [newPt, setNewPt] = useState("");
   const [isAddingPt, setIsAddingPt] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    api<{ data: PIC[] }>("/api/findings/pics").then((r) => setPics(r.data));
-    api<{ data: PT[] }>("/api/master/pt").then((r) => setPts(r.data));
+    Promise.all([
+      api<{ data: PIC[] }>("/api/findings/pics"),
+      api<{ data: PT[] }>("/api/master/pt"),
+    ])
+      .then(([picResponse, ptResponse]) => {
+        setPics(picResponse.data);
+        setPts(ptResponse.data);
+      })
+      .catch((e) => setFormError(e instanceof Error ? e.message : "Gagal memuat data PIC dan PT"));
   }, []);
 
   async function handleAddPt() {
-    if (!newPt) return;
+    if (!newPt.trim()) return;
+    setFormError(null);
     try {
       await api("/api/master/pt", { method: "POST", body: JSON.stringify({ nama: newPt }) });
       const r = await api<{ data: PT[] }>("/api/master/pt");
       setPts(r.data);
-      setForm({ ...form, nama_pt: newPt });
+      setForm((current) => ({ ...current, nama_pt: newPt.trim() }));
       setNewPt("");
       setIsAddingPt(false);
-    } catch (e) { alert("Gagal menambah PT"); }
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : "Gagal menambah PT");
+    }
   }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    setSaving(true);
+    setFormError(null);
     try {
       if (initialData) {
         await api(`/api/findings/${initialData.id}`, { method: "PATCH", body: JSON.stringify(form) });
@@ -242,7 +267,11 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
         await api("/api/findings", { method: "POST", body: JSON.stringify(form) });
       }
       onSaved();
-    } catch (e) { alert(e instanceof Error ? e.message : "Gagal menyimpan"); }
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : "Gagal menyimpan temuan");
+    } finally {
+      setSaving(false);
+    }
   }
 
   const inputClass = "w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:border-teal-400 focus:outline-none transition-all";
@@ -253,6 +282,7 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
       <div className="md:col-span-2">
         <h3 className="text-white font-bold text-lg">{initialData ? "Edit Temuan" : "Tambah Temuan Baru"}</h3>
       </div>
+      {formError && <div role="alert" className="md:col-span-2 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">{formError}</div>}
       
       <div>
         <label className={labelClass}>No. Laporan Audit</label>
@@ -271,7 +301,7 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
               <option value="">Pilih PT...</option>
               {pts.map(p => <option key={p.id} value={p.nama}>{p.nama}</option>)}
             </select>
-            <button type="button" onClick={() => setIsAddingPt(true)} className="bg-white/10 hover:bg-white/20 px-4 rounded-xl text-white text-sm font-bold transition-colors whitespace-nowrap">+ PT Baru</button>
+            {canManagePt && <button type="button" onClick={() => setIsAddingPt(true)} className="bg-white/10 hover:bg-white/20 px-4 rounded-xl text-white text-sm font-bold transition-colors whitespace-nowrap">+ PT Baru</button>}
           </div>
         ) : (
           <div className="flex gap-2">
@@ -309,17 +339,18 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
         <input type="number" value={form.nilai_temuan} onChange={e => setForm({...form, nilai_temuan: Number(e.target.value)})} className={inputClass} placeholder="0" />
       </div>
 
-      {/* STATUS DROPDOWN (BARU) */}
-      <div>
-        <label className={labelClass}>Status Temuan</label>
-        <select value={form.status} onChange={e => setForm({...form, status: e.target.value})} className={`${inputClass} appearance-none text-teal-300 font-bold`}>
-          <option value="Open">Open</option>
-          <option value="In Progress">In Progress</option>
-          <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
-          <option value="Perlu Perbaikan">Perlu Perbaikan</option>
-          <option value="Closed">Closed</option>
-        </select>
-      </div>
+      {initialData && (
+        <div>
+          <label className={labelClass}>Status Temuan</label>
+          <select value={form.status} onChange={e => setForm({...form, status: e.target.value})} className={`${inputClass} appearance-none text-teal-300 font-bold`}>
+            <option value="Open">Open</option>
+            <option value="In Progress">In Progress</option>
+            <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
+            <option value="Perlu Perbaikan">Perlu Perbaikan</option>
+            <option value="Closed">Closed</option>
+          </select>
+        </div>
+      )}
 
       <div>
         <label className={labelClass}>Prioritas</label>
@@ -347,8 +378,8 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
       )}
 
       <div className="md:col-span-2 flex gap-3 mt-4">
-        <button type="submit" className="flex-1 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold rounded-xl py-3 shadow-[0_0_15px_rgba(20,184,166,0.3)] transition-all">
-          Simpan Data
+        <button type="submit" disabled={saving} className="flex-1 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold rounded-xl py-3 shadow-[0_0_15px_rgba(20,184,166,0.3)] transition-all disabled:opacity-50">
+          {saving ? "Menyimpan..." : "Simpan Data"}
         </button>
         {initialData && (
           <button type="button" onClick={onCancel} className="bg-white/10 hover:bg-white/20 px-8 rounded-xl text-white font-bold transition-all">

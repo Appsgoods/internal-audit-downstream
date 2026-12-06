@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import type { DashboardData, Finding, User } from "../types";
@@ -33,25 +33,47 @@ export default function Dashboard({ user }: { user: User }) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
+  const refreshing = useRef(false);
 
-  const load = () => {
-    setLoading(true);
-    setError(null);
-    api<DashboardData>("/api/dashboard")
-      .then(setData)
-      .catch((e) => setError(e instanceof Error ? e.message : "Gagal memuat dashboard"))
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(() => {
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  const load = useCallback(async () => {
+    if (refreshing.current) return;
+    refreshing.current = true;
+    try {
+      const latest = await api<DashboardData>("/api/dashboard");
+      setData(latest);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal memuat dashboard");
+    } finally {
+      refreshing.current = false;
+      setLoading(false);
+    }
   }, []);
 
+  useEffect(() => {
+    void load();
+    const intervalId = window.setInterval(() => {
+      if (!document.hidden) void load();
+    }, 30_000);
+    const refreshOnFocus = () => void load();
+    const refreshWhenVisible = () => {
+      if (!document.hidden) void load();
+    };
+    window.addEventListener("focus", refreshOnFocus);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", refreshOnFocus);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
+  }, [load]);
+
   if (loading) return <SkeletonDashboard />;
-  if (error) return <ErrorState message={error} onRetry={load} />;
+  if (error && !data) return <ErrorState message={error} onRetry={load} />;
   if (!data) return null;
-  const monthlyCutoff = data.monthly_cutoff || [];
+  const monthlyFindings = data.monthly_findings || [];
+  const monthlyCutoffs = data.monthly_cutoffs || [];
 
   function kpiValue(key: string): number {
     if (!data) return 0;
@@ -65,6 +87,14 @@ export default function Dashboard({ user }: { user: User }) {
 
   return (
     <div className="space-y-6 animate-fadeIn">
+      {error && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 flex items-center justify-between gap-4 text-sm text-amber-100">
+          <span>Gagal menyinkronkan dashboard: {error}</span>
+          <button onClick={load} className="font-bold text-amber-300 hover:text-amber-100 whitespace-nowrap">
+            Coba lagi
+          </button>
+        </div>
+      )}
       {/* HERO SECTION */}
       <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0d1f2d]/90 via-[#0f4c5c]/80 to-[#0f766e]/60 border border-white/10 backdrop-blur-xl p-6 lg:p-8 text-white shadow-[0_8px_32px_0_rgba(0,0,0,0.4)]">
         <div
@@ -166,13 +196,14 @@ export default function Dashboard({ user }: { user: User }) {
          {/* ... (Kode Panel Status Action Plan & Temuan Terbaru biarkan sama) ... */}
       </div>
 
-  {/* MONTHLY CUT-OFF PANEL */}
-      <Panel title="Monthly Cut-off (Penyelesaian Bulanan)">
-        {monthlyCutoff.length === 0 ? (
-          <div className="text-center py-6 text-slate-500 text-sm">Belum ada data historis.</div>
+  {/* FINDINGS BY CREATION MONTH */}
+      <Panel title="Temuan berdasarkan bulan dibuat">
+        <p className="text-xs text-slate-500 mb-4">Status yang ditampilkan adalah status saat ini, bukan snapshot cut-off bulanan.</p>
+        {monthlyFindings.length === 0 ? (
+          <div className="text-center py-6 text-slate-500 text-sm">Belum ada data temuan.</div>
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-            {monthlyCutoff.map((m) => {
+            {monthlyFindings.map((m) => {
               const pct = m.total > 0 ? Math.round((m.closed / m.total) * 100) : 0;
               return (
                 <div key={m.bulan} className="bg-black/30 border border-white/5 rounded-xl p-4 flex flex-col items-center text-center">
@@ -181,11 +212,48 @@ export default function Dashboard({ user }: { user: User }) {
                     <span className="text-sm font-black text-white">{pct}%</span>
                   </div>
                   <span className="text-[10px] text-slate-400">
-                    <strong className="text-white">{m.closed}</strong> / {m.total} Closed
+                    <strong className="text-white">{m.closed}</strong> / {m.total} Closed saat ini
                   </span>
                 </div>
               );
             })}
+          </div>
+        )}
+      </Panel>
+      <Panel title="Snapshot cut-off bulanan">
+        <p className="text-xs text-slate-500 mb-4">
+          Status dan aktivitas Action Plan pada akhir bulan; snapshot dibuat otomatis tanggal 1 UTC.
+        </p>
+        {monthlyCutoffs.length === 0 ? (
+          <div className="text-center py-6 text-slate-500 text-sm">Belum ada snapshot bulanan.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-left text-xs">
+              <thead className="text-slate-400 border-b border-white/10">
+                <tr>
+                  <th className="py-2 pr-3">Periode</th>
+                  <th className="py-2 px-3">Action Plan</th>
+                  <th className="py-2 px-3">Ada follow-up</th>
+                  <th className="py-2 px-3">Tanpa follow-up</th>
+                  <th className="py-2 px-3">Sedang berjalan</th>
+                  <th className="py-2 px-3">Terverifikasi</th>
+                  <th className="py-2 pl-3">Temuan</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/5 text-slate-200">
+                {monthlyCutoffs.map((cutoff) => (
+                  <tr key={cutoff.period}>
+                    <td className="py-3 pr-3 font-bold text-teal-300">{cutoff.period}</td>
+                    <td className="py-3 px-3">{cutoff.total_action_plans}</td>
+                    <td className="py-3 px-3">{cutoff.followed_up_count}</td>
+                    <td className="py-3 px-3">{cutoff.not_followed_up_count}</td>
+                    <td className="py-3 px-3">{cutoff.on_progress_count}</td>
+                    <td className="py-3 px-3">{cutoff.verified_in_period_count}</td>
+                    <td className="py-3 pl-3">{cutoff.total_findings}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </Panel>

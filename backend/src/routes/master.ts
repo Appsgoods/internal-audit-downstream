@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
-import { writeLog } from "../lib/audit";
+import { auditLogStatement } from "../lib/audit";
 
 const app = new Hono<Env>();
 
@@ -11,19 +11,22 @@ app.get("/pt", async (c) => {
 
 app.post("/pt", async (c) => {
   const user = c.get("user");
+  if (user.role !== "Admin") return c.json({ message: "Hanya Admin yang dapat mengubah master data" }, 403);
   const body = await c.req.json<any>().catch(() => ({}));
   const nama = String(body.nama || "").trim();
   if (!nama) return c.json({ message: "Nama PT wajib diisi" }, 400);
+  if (nama.length > 200) return c.json({ message: "Nama PT maksimal 200 karakter" }, 400);
   
+  const exists = await c.env.DB.prepare("SELECT id FROM master_pt WHERE nama = ?").bind(nama).first();
+  if (exists) return c.json({ message: "Nama PT sudah terdaftar" }, 409);
+
   const id = crypto.randomUUID();
-  try {
-    await c.env.DB.prepare("INSERT INTO master_pt (id, nama, created_at) VALUES (?, ?, ?)")
-      .bind(id, nama, new Date().toISOString()).run();
-    await writeLog(c.env.DB, user, "MASTER_PT_ADD", `Menambah PT: ${nama}`);
-    return c.json({ id }, 201);
-  } catch (e) {
-    return c.json({ message: "PT sudah ada atau gagal disimpan" }, 400);
-  }
+  await c.env.DB.batch([
+    c.env.DB.prepare("INSERT INTO master_pt (id, nama, created_at) VALUES (?, ?, ?)")
+      .bind(id, nama, new Date().toISOString()),
+    auditLogStatement(c.env.DB, user, "MASTER_PT_ADD", `Menambah PT: ${nama}`),
+  ]);
+  return c.json({ id }, 201);
 });
 
 export default app;

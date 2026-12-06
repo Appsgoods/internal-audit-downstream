@@ -11,8 +11,11 @@ import masterRoutes from "./routes/master";
 import auditLogRoutes from "./routes/audit-logs";
 import commentsRoutes from "./routes/comments";
 import evidenceRoutes from "./routes/evidence";
+import actionPlanRoutes from "./routes/action-plans";
+import monthlyCutoffRoutes from "./routes/monthly-cutoffs";
+import { generatePreviousMonthCutoff } from "./lib/monthly-cutoffs";
 
-const app = new Hono<Env>();
+export const app = new Hono<Env>();
 
 app.use(
   "*",
@@ -42,6 +45,8 @@ app.use("/api/master/*", auth);
 app.use("/api/audit-logs/*", auth);
 app.use("/api/comments/*", auth);  // <--- TAMBAHAN UNTUK KOMENTAR
 app.use("/api/evidence/*", auth);  // <--- TAMBAHAN UNTUK UPLOAD BUKTI
+app.use("/api/action-plans/*", auth);
+app.use("/api/monthly-cutoffs/*", auth);
 
 // 3. Daftarkan Rute
 app.route("/api/findings", findingsRoutes);
@@ -51,12 +56,19 @@ app.route("/api/master", masterRoutes);
 app.route("/api/audit-logs", auditLogRoutes);
 app.route("/api/comments", commentsRoutes); // <--- Daftar Rute Komentar
 app.route("/api/evidence", evidenceRoutes); // <--- Daftar Rute Bukti
+app.route("/api/action-plans", actionPlanRoutes);
+app.route("/api/monthly-cutoffs", monthlyCutoffRoutes);
 
 app.notFound((c) => c.json({ message: "Endpoint tidak ditemukan" }, 404));
 
 app.onError((err, c) => {
   console.error("Unhandled error:", err);
-  return c.json({ message: "Terjadi kesalahan pada server: " + err.message }, 500);
+  return c.json({ message: "Terjadi kesalahan pada server. Silakan coba lagi." }, 500);
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  scheduled(controller: ScheduledController, env: Env["Bindings"], ctx: ExecutionContext) {
+    ctx.waitUntil(generatePreviousMonthCutoff(env.DB, new Date(controller.scheduledTime)));
+  },
+};

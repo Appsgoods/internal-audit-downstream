@@ -93,6 +93,27 @@ const planRows = await runQuery(
     bindFinding
   ).all<{ bulan: string; total: number; closed: number }>();
 
+  const cutoffRows = isPIC
+    ? await c.env.DB.prepare(
+        `SELECT mc.period,
+                COUNT(mci.action_plan_id) AS total_action_plans,
+                SUM(CASE WHEN mci.followup_flag = 'Follow-up' THEN 1 ELSE 0 END) AS followed_up_count,
+                SUM(CASE WHEN mci.followup_flag = 'Tidak ada follow-up' THEN 1 ELSE 0 END) AS not_followed_up_count,
+                SUM(CASE WHEN mci.is_on_progress = 1 THEN 1 ELSE 0 END) AS on_progress_count,
+                SUM(CASE WHEN mci.verified_at IS NOT NULL THEN 1 ELSE 0 END) AS verified_in_period_count,
+                COUNT(DISTINCT mci.finding_id) AS total_findings
+         FROM monthly_cutoffs mc
+         LEFT JOIN monthly_cutoff_items mci ON mci.monthly_cutoff_id = mc.id AND mci.pic_id = ?
+         WHERE mc.generation_status = 'Final'
+         GROUP BY mc.id ORDER BY mc.period DESC LIMIT 6`
+      ).bind(user.id).all()
+    : await c.env.DB.prepare(
+        `SELECT period, total_action_plans, followed_up_count, not_followed_up_count,
+                on_progress_count, verified_in_period_count, total_findings
+         FROM monthly_cutoffs WHERE generation_status = 'Final'
+         ORDER BY period DESC LIMIT 6`
+      ).all();
+
   return c.json({
     role: user.role,
     total_findings: totalFindings,
@@ -103,7 +124,8 @@ const planRows = await runQuery(
     prioritas,
     action_plans,
     recent: recentRows.results ?? [],
-    monthly_cutoff: monthlyRows.results ?? [],
+    monthly_findings: monthlyRows.results ?? [],
+    monthly_cutoffs: cutoffRows.results ?? [],
   });
 });
 

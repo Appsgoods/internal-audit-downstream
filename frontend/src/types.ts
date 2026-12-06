@@ -17,6 +17,7 @@ export type ActionPlan = {
   pic_nama: string;
   target_tanggal: string;
   status: string;
+  verification_note?: string | null;
 };
 
 export type Comment = {
@@ -64,7 +65,16 @@ export type DashboardData = {
   prioritas: Record<string, number>;
   action_plans: Record<string, number>;
   recent: Finding[];
-  monthly_cutoff: { bulan: string; total: number; closed: number }[];
+  monthly_findings: { bulan: string; total: number; closed: number }[];
+  monthly_cutoffs: {
+    period: string;
+    total_action_plans: number;
+    followed_up_count: number;
+    not_followed_up_count: number;
+    on_progress_count: number;
+    verified_in_period_count: number;
+    total_findings: number;
+  }[];
 };
 
 export type AuditLog = {
