@@ -25,11 +25,11 @@ app.post("/upload", async (c) => {
   if (err) return c.json({ message: err }, 400);
 
   const plan = await c.env.DB.prepare(
-    `SELECT ap.id, ap.pic_id FROM action_plans ap
+    `SELECT ap.id, ap.pic_id, f.judul FROM action_plans ap
      JOIN findings f ON f.id = ap.finding_id
      WHERE ap.id = ? AND ap.finding_id = ?
        AND ap.archived_at IS NULL AND f.archived_at IS NULL`
-  ).bind(actionPlanId, findingId).first<{ id: string; pic_id: string }>();
+  ).bind(actionPlanId, findingId).first<{ id: string; pic_id: string; judul: string }>();
   if (!plan) return c.json({ message: "Action Plan tidak ditemukan" }, 404);
 
   if (user.role === "PIC") {
@@ -65,7 +65,7 @@ app.post("/upload", async (c) => {
        (id, action_plan_id, actor_user_id, actor_role, activity_type, created_at)
        VALUES (?, ?, ?, ?, 'EVIDENCE_UPLOAD', ?)`
     ).bind(crypto.randomUUID(), actionPlanId, user.id, user.role, now),
-    auditLogStatement(c.env.DB, user, "UPLOAD_EVIDENCE", `Mengunggah bukti untuk Action Plan ${actionPlanId}`),
+    auditLogStatement(c.env.DB, user, "UPLOAD_EVIDENCE", `Mengunggah bukti untuk temuan "${plan.judul}"`),
   ];
 
   try {

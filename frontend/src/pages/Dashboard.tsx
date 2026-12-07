@@ -419,16 +419,19 @@ export default function Dashboard({ user }: { user: User }) {
       </Panel>
       <Panel title="Ringkasan tindak lanjut bulanan">
         <p className="mb-4 text-xs leading-5 text-slate-400">
-          Snapshot menunjukkan kondisi akhir bulan. “Ada kabar dari PIC” berarti PIC memberi komentar, mengunggah bukti, atau mengubah status selama bulan tersebut.
+          Snapshot dibuat otomatis pada tanggal 1 setiap bulan untuk periode bulan sebelumnya. “Temuan baru” dihitung dari tanggal dibuat; selesai dan belum selesai menunjukkan kondisi pada akhir periode.
         </p>
         {monthlyCutoffs.length === 0 ? (
           <div className="text-center py-6 text-slate-500 text-sm">Belum ada snapshot bulanan.</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-xs">
+            <table className="w-full min-w-[1060px] text-left text-xs">
               <thead className="text-slate-400 border-b border-white/10">
                 <tr>
                   <th className="py-2 pr-3">Periode</th>
+                  <th className="py-2 px-3">{user.role === "PIC" ? "Temuan baru (tugas saya)" : "Temuan baru"}</th>
+                  <th className="py-2 px-3">{user.role === "PIC" ? "Selesai (tugas saya)" : "Selesai"}</th>
+                  <th className="py-2 px-3">{user.role === "PIC" ? "Belum selesai (tugas saya)" : "Belum selesai"}</th>
                   <th className="py-2 px-3">Tindak lanjut</th>
                   <th className="py-2 px-3">Ada kabar dari PIC</th>
                   <th className="py-2 px-3">Belum ada kabar</th>
@@ -441,6 +444,9 @@ export default function Dashboard({ user }: { user: User }) {
                 {monthlyCutoffs.map((cutoff) => (
                   <tr key={cutoff.period}>
                     <td className="py-3 pr-3 font-bold text-teal-300">{cutoff.period}</td>
+                    <td className="py-3 px-3">{cutoff.findings_added_count ?? "—"}</td>
+                    <td className="py-3 px-3">{cutoff.findings_closed_count ?? "—"}</td>
+                    <td className="py-3 px-3">{cutoff.findings_open_count ?? "—"}</td>
                     <td className="py-3 px-3">{cutoff.total_action_plans}</td>
                     <td className="py-3 px-3">{cutoff.followed_up_count}</td>
                     <td className="py-3 px-3">{cutoff.not_followed_up_count}</td>

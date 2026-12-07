@@ -182,6 +182,9 @@ export const monthlyCutoffs = sqliteTable("monthly_cutoffs", {
   onProgressCount: integer("on_progress_count").notNull().default(0),
   verifiedInPeriodCount: integer("verified_in_period_count").notNull().default(0),
   totalFindings: integer("total_findings").notNull().default(0),
+  findingsAddedCount: integer("findings_added_count"),
+  findingsClosedCount: integer("findings_closed_count"),
+  findingsOpenCount: integer("findings_open_count"),
   generatedAt: text("generated_at"),
   generationStatus: text("generation_status").notNull().default("Berjalan"),
 }, (table) => [

@@ -109,6 +109,43 @@ app.get("/findings", async (c) => {
   return c.json({ data: result.results, page, total, total_pages: totalPages });
 });
 
+app.get("/evidence", async (c) => {
+  const requestedPage = Number(c.req.query("page") || 1);
+  const query = (c.req.query("q") || "").trim();
+  const pageSize = 20;
+  if (!Number.isSafeInteger(requestedPage) || requestedPage < 1) {
+    return c.json({ message: "Halaman tidak valid" }, 400);
+  }
+  if (query.length > 200) return c.json({ message: "Pencarian maksimal 200 karakter" }, 400);
+
+  const filter = `WHERE f.archived_at IS NULL AND ap.archived_at IS NULL
+      AND ap.status IN ('Belum Jalan', 'Jalan', 'Perlu Perbaikan')${
+    query ? " AND (f.judul LIKE ? OR f.nomor LIKE ? OR ef.file_name LIKE ?)" : ""
+  }`;
+  const search = query ? [`%${query}%`, `%${query}%`, `%${query}%`] : [];
+  const count = await c.env.DB.prepare(
+    `SELECT COUNT(*) AS total
+     FROM evidence_files ef
+     JOIN action_plans ap ON ap.id = ef.action_plan_id
+     JOIN findings f ON f.id = ef.finding_id
+     ${filter}`
+  ).bind(...search).first<{ total: number }>();
+  const total = Number(count?.total || 0);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(requestedPage, totalPages);
+  const result = await c.env.DB.prepare(
+    `SELECT ef.id, ef.file_name, ef.size_bytes, ef.created_at, f.judul AS finding_title,
+            f.nomor AS finding_number, ap.status AS action_plan_status
+     FROM evidence_files ef
+     JOIN action_plans ap ON ap.id = ef.action_plan_id
+     JOIN findings f ON f.id = ef.finding_id
+     ${filter}
+     ORDER BY ef.created_at DESC, ef.id
+     LIMIT ? OFFSET ?`
+  ).bind(...search, pageSize, (page - 1) * pageSize).all();
+  return c.json({ data: result.results ?? [], page, total, total_pages: totalPages });
+});
+
 app.post("/findings/export-data", async (c) => {
   const body = await c.req.json<FindingIdBody>().catch(() => null);
   const selection = body && readFindingIds(body);
@@ -504,7 +541,7 @@ app.delete("/findings/:id", async (c) => {
       c.env.DB,
       user,
       "PURGE_FINDING",
-      `Menghapus permanen temuan ${finding.nomor} (${id}), ${r2Keys.length} object R2 (${trackedEvidence?.count || 0} tercatat), dan ${snapshots.results.length} data snapshot.`
+      `Menghapus permanen temuan "${finding.judul}", ${r2Keys.length} object R2 (${trackedEvidence?.count || 0} tercatat), dan ${snapshots.results.length} data snapshot.`
     )
   );
   await c.env.DB.batch(statements);

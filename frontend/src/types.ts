@@ -95,6 +95,9 @@ export type DashboardData = {
     on_progress_count: number;
     verified_in_period_count: number;
     total_findings: number;
+    findings_added_count: number | null;
+    findings_closed_count: number | null;
+    findings_open_count: number | null;
   }[];
 };
 

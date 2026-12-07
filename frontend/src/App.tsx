@@ -78,8 +78,10 @@ export default function App() {
             <Route path="/admin/backup" element={<BackupStorage />} />
           </>
         )}
+        {(user.role === "Admin" || user.role === "Auditor") && (
+          <Route path="/audit-logs" element={<AuditLogs />} />
+        )}
         <Route path="*" element={<Navigate to="/" replace />} />
-        <Route path="/audit-logs" element={<AuditLogs />} />
       </Routes>
     </Layout>
   );

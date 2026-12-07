@@ -323,8 +323,8 @@ app.patch("/:id", async (c) => {
   }
 
   const existing = await c.env.DB.prepare(
-    "SELECT id FROM findings WHERE id = ? AND archived_at IS NULL"
-  ).bind(id).first();
+    "SELECT id, judul FROM findings WHERE id = ? AND archived_at IS NULL"
+  ).bind(id).first<{ id: string; judul: string }>();
   if (!existing) return c.json({ message: "Temuan tidak ditemukan" }, 404);
 
   const updates: string[] = [];
@@ -370,7 +370,7 @@ app.patch("/:id", async (c) => {
       `UPDATE findings SET ${updates.join(", ")}, updated_at = ?
        WHERE id = ? AND archived_at IS NULL`
     ).bind(...binds, new Date().toISOString(), id),
-    auditLogStatementAfterChange(c.env.DB, user, "EDIT_FINDING", `Mengedit temuan ID: ${id}`),
+    auditLogStatementAfterChange(c.env.DB, user, "EDIT_FINDING", `Mengedit temuan "${existing.judul}"`),
   ]);
   if ((results[0]?.meta.changes ?? 0) === 0) {
     return c.json({ message: "Temuan berubah bersamaan; muat ulang lalu coba lagi" }, 409);
@@ -387,15 +387,15 @@ app.delete("/:id", async (c) => {
   const now = new Date().toISOString();
   
   const finding = await c.env.DB.prepare(
-    "SELECT id, nomor FROM findings WHERE id = ? AND archived_at IS NULL"
-  ).bind(id).first<{ id: string; nomor: string }>();
+    "SELECT id, nomor, judul FROM findings WHERE id = ? AND archived_at IS NULL"
+  ).bind(id).first<{ id: string; nomor: string; judul: string }>();
   if (!finding) return c.json({ message: "Temuan tidak ditemukan" }, 404);
 
   const results = await c.env.DB.batch([
     c.env.DB.prepare(
       "UPDATE findings SET archived_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL"
     ).bind(now, now, id),
-    auditLogStatementAfterChange(c.env.DB, user, "ARCHIVE_FINDING", `Mengarsipkan temuan ${finding.nomor} (${id})`),
+    auditLogStatementAfterChange(c.env.DB, user, "ARCHIVE_FINDING", `Mengarsipkan temuan "${finding.judul}" (${finding.nomor})`),
     c.env.DB.prepare(
       `UPDATE action_plans SET archived_at = ?, updated_at = ?
        WHERE finding_id = ? AND archived_at IS NULL

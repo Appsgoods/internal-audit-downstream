@@ -28,6 +28,12 @@ export async function generateMonthlyCutoff(db: D1Database, period: string, gene
 
   const id = crypto.randomUUID();
   const generatedAtIso = generatedAt.toISOString();
+  const closedFindingsAtCutoff = `(SELECT COUNT(*) FROM (
+    SELECT finding_id FROM monthly_cutoff_items
+    WHERE monthly_cutoff_id = monthly_cutoffs.id
+    GROUP BY finding_id
+    HAVING SUM(CASE WHEN status_at_cutoff = 'Terverifikasi' THEN 0 ELSE 1 END) = 0
+  ))`;
   const results = await db.batch([
     db.prepare(
       `INSERT INTO monthly_cutoffs (id, period, period_start, period_end, cutoff_at, generation_status)
@@ -75,6 +81,17 @@ export async function generateMonthlyCutoff(db: D1Database, period: string, gene
              WHERE f.created_at <= monthly_cutoffs.period_end
                AND (f.archived_at IS NULL OR f.archived_at > monthly_cutoffs.period_end)
            ),
+           findings_added_count = (
+             SELECT COUNT(*) FROM findings f
+             WHERE f.created_at >= monthly_cutoffs.period_start
+               AND f.created_at <= monthly_cutoffs.period_end
+           ),
+           findings_closed_count = ${closedFindingsAtCutoff},
+           findings_open_count = (
+             SELECT COUNT(DISTINCT f.id) FROM findings f
+             WHERE f.created_at <= monthly_cutoffs.period_end
+               AND (f.archived_at IS NULL OR f.archived_at > monthly_cutoffs.period_end)
+           ) - ${closedFindingsAtCutoff},
            generation_status = 'Final'
        WHERE period = ? AND generation_status = 'Berjalan'`
     ).bind(generatedAtIso, generatedAtIso, bounds.period),

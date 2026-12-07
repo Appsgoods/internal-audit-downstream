@@ -21,12 +21,18 @@ function testEnv(behavior: {
   evidenceBucket?: R2Bucket;
   passwordResetConfigured?: boolean;
 }) {
-  const calls: Array<{ method: string; sql: string; values: unknown[] }> = [];
+  const calls: Array<{
+    method: string;
+    sql: string;
+    values: unknown[];
+    statements?: Array<{ sql: string; values: unknown[] }>;
+  }> = [];
   const db = {
     prepare(sql: string) {
       let values: unknown[] = [];
       const statement = {
         sql,
+        get values() { return values; },
         bind(...bound: unknown[]) {
           values = bound;
           return statement;
@@ -59,6 +65,10 @@ function testEnv(behavior: {
         method: "batch",
         sql: statements.map((statement) => statement.sql || "").join("\n"),
         values: [],
+        statements: statements.map((statement) => ({
+          sql: statement.sql || "",
+          values: statement.values || [],
+        })),
       });
       return behavior.batch?.(statements) ?? [{ meta: { changes: 1 } }];
     },
@@ -1240,7 +1250,9 @@ test("finding edit persists report number, audit period, and company name", asyn
   const { env, calls } = testEnv({
     first: (sql) => {
       if (sql.includes("SELECT id, nama, email, role, departemen, session_version FROM users")) return auditor;
-      if (sql.includes("SELECT id FROM findings WHERE id = ? AND archived_at IS NULL")) return { id: "finding-1" };
+      if (sql.includes("SELECT id, judul FROM findings WHERE id = ? AND archived_at IS NULL")) {
+        return { id: "finding-1", judul: "Finding title" };
+      }
       return null;
     },
   });
@@ -1260,6 +1272,10 @@ test("finding edit persists report number, audit period, and company name", asyn
   assert.equal(response.status, 200);
   const updateSql = calls.find((call) => call.method === "batch")?.sql ?? "";
   assert.match(updateSql, /UPDATE findings SET no_laporan = \?, periode = \?, nama_pt = \?, updated_at = \?/);
+  const auditDetails = calls.find((call) => call.method === "batch")?.statements
+    ?.find((statement) => statement.sql.includes("INSERT INTO audit_logs"))?.values[5];
+  assert.match(String(auditDetails), /Finding title/);
+  assert.doesNotMatch(String(auditDetails), /finding-1/);
 });
 
 test("finding edit rejects empty or oversized report metadata before writing", async () => {
@@ -1267,7 +1283,9 @@ test("finding edit rejects empty or oversized report metadata before writing", a
   const { env, calls } = testEnv({
     first: (sql) => {
       if (sql.includes("SELECT id, nama, email, role, departemen, session_version FROM users")) return auditor;
-      if (sql.includes("SELECT id FROM findings WHERE id = ? AND archived_at IS NULL")) return { id: "finding-1" };
+      if (sql.includes("SELECT id, judul FROM findings WHERE id = ? AND archived_at IS NULL")) {
+        return { id: "finding-1", judul: "Finding title" };
+      }
       return null;
     },
   });
@@ -1289,7 +1307,9 @@ test("finding edits that race with archiving do not report success or create an 
   const { env, calls } = testEnv({
     first: (sql) => {
       if (sql.includes("SELECT id, nama, email, role, departemen, session_version FROM users")) return auditor;
-      if (sql.includes("SELECT id FROM findings WHERE id = ? AND archived_at IS NULL")) return { id: "finding-1" };
+      if (sql.includes("SELECT id, judul FROM findings WHERE id = ? AND archived_at IS NULL")) {
+        return { id: "finding-1", judul: "Finding title" };
+      }
       return null;
     },
     batch: () => [{ meta: { changes: 0 } }],
@@ -1314,7 +1334,9 @@ test("auditors can create a follow-up without selecting a corrective/preventive 
   const { env, calls } = testEnv({
     first: (sql) => {
       if (sql.includes("SELECT id, nama, email, role, departemen, session_version FROM users")) return auditor;
-      if (sql.includes("SELECT id, status FROM findings")) return { id: "finding-1", status: "Open" };
+      if (sql.includes("SELECT id, status, judul FROM findings")) {
+        return { id: "finding-1", status: "Open", judul: "Finding title" };
+      }
       if (sql.includes("SELECT id FROM users WHERE id = ? AND role = 'PIC'")) return { id: picUser.id };
       return null;
     },
@@ -1336,6 +1358,10 @@ test("auditors can create a follow-up without selecting a corrective/preventive 
   assert.equal(response.status, 201);
   assert.equal(calls.some((call) => call.method === "batch"), true);
   assert.match(calls.find((call) => call.method === "batch")?.sql ?? "", /WITH plan_counts AS/);
+  const auditDetails = calls.find((call) => call.method === "batch")?.statements
+    ?.find((statement) => statement.sql.includes("INSERT INTO audit_logs"))?.values[5];
+  assert.match(String(auditDetails), /Finding title/);
+  assert.doesNotMatch(String(auditDetails), /finding-1|[0-9a-f]{8}-[0-9a-f]{4}/i);
 });
 
 test("backup endpoints are restricted to Admin users", async () => {
@@ -1361,6 +1387,36 @@ test("Admin backup summary reports record totals without scanning every table's 
       if (sql.includes("FROM evidence_files")) return { file_count: 2, tracked_bytes: 4096 };
       return null;
     },
+  });
+
+  test("Admin evidence cleanup list only includes eligible files and supports search and paging", async () => {
+    const admin = { ...picUser, id: "admin-1", role: "Admin" as const };
+    const { env, calls } = testEnv({
+      first: (sql) => {
+        if (sql.includes("FROM users WHERE id = ?")) return admin;
+        if (sql.includes("SELECT COUNT(*) AS total") && sql.includes("FROM evidence_files")) return { total: 25 };
+        return null;
+      },
+      all: (sql) => sql.includes("FROM evidence_files")
+        ? { results: [{ id: "evidence-1", finding_title: "Finding title", file_name: "proof.pdf" }] }
+        : { results: [] },
+    });
+    const response = await app.request(
+      "/api/admin/backup/evidence?page=2&q=proof",
+      { headers: await authHeader(admin.id) },
+      env
+    );
+    const result = await response.json() as { data: Array<{ id: string }>; page: number; total: number; total_pages: number };
+    assert.equal(response.status, 200);
+    assert.deepEqual(result, {
+      data: [{ id: "evidence-1", finding_title: "Finding title", file_name: "proof.pdf" }],
+      page: 2,
+      total: 25,
+      total_pages: 2,
+    });
+    const pageQuery = calls.find((call) => call.method === "all" && call.sql.includes("FROM evidence_files"));
+    assert.match(pageQuery?.sql || "", /ap\.status IN \('Belum Jalan', 'Jalan', 'Perlu Perbaikan'\)/);
+    assert.deepEqual(pageQuery?.values, ["%proof%", "%proof%", "%proof%", 20, 20]);
   });
   const response = await app.request(
     "/api/admin/backup/summary",
@@ -1616,4 +1672,62 @@ test("finding purge removes dependent data and recalculates snapshot totals", as
   assert.match(calls.filter((call) => call.method === "batch").map((call) => call.sql).join("\n"), /INSERT INTO monthly_cutoff_corrections/);
   assert.match(calls.filter((call) => call.method === "batch").map((call) => call.sql).join("\n"), /INSERT INTO finding_purge_snapshot_scope/);
   assert.match(calls.filter((call) => call.method === "batch").map((call) => call.sql).join("\n"), /DELETE FROM finding_purge_snapshot_scope/);
+});
+
+test("audit logs search across fields and return a bounded page for Admins and Auditors", async () => {
+  const auditor = { ...picUser, id: "auditor-1", role: "Auditor" as const };
+  const { env, calls } = testEnv({
+    first: (sql) => {
+      if (sql.includes("SELECT id, nama, email, role, departemen, session_version")) return auditor;
+      if (sql.includes("SELECT COUNT(*) AS n FROM audit_logs")) return { n: 45 };
+      return null;
+    },
+    all: (sql) => {
+      if (sql.includes("FROM audit_logs")) return { results: [{ id: "log-21", action: "LOGIN" }] };
+      return { results: [] };
+    },
+  });
+  const response = await app.request(
+    "/api/audit-logs?page=2&q=login",
+    { headers: await authHeader(auditor.id) },
+    env
+  );
+  const result = await response.json() as { data: Array<{ id: string }>; page: number; total: number; total_pages: number };
+  assert.equal(response.status, 200);
+  assert.deepEqual(result, {
+    data: [{ id: "log-21", action: "LOGIN" }],
+    page: 2,
+    total: 45,
+    total_pages: 3,
+  });
+  const countQuery = calls.find((call) => call.method === "first" && call.sql.includes("COUNT(*) AS n FROM audit_logs"));
+  const pageQuery = calls.find((call) => call.method === "all" && call.sql.includes("FROM audit_logs"));
+  assert.deepEqual(countQuery?.values, ["%login%", "%login%", "%login%", "%login%"]);
+  assert.deepEqual(pageQuery?.values, ["%login%", "%login%", "%login%", "%login%", 20, 20]);
+  assert.match(pageQuery?.sql || "", /ORDER BY created_at DESC, id DESC\s+LIMIT \? OFFSET \?/);
+});
+
+test("audit log endpoint rejects invalid pages and remains unavailable to PICs", async () => {
+  const admin = { ...picUser, id: "admin-1", role: "Admin" as const };
+  const { env, calls } = testEnv({
+    first: (sql) => sql.includes("SELECT id, nama, email, role, departemen, session_version") ? admin : null,
+  });
+  const invalidPage = await app.request(
+    "/api/audit-logs?page=0",
+    { headers: await authHeader(admin.id) },
+    env
+  );
+  assert.equal(invalidPage.status, 400);
+  assert.equal(calls.some((call) => call.sql.includes("FROM audit_logs")), false);
+
+  const pic = { ...picUser, id: "pic-2" };
+  const picEnv = testEnv({
+    first: (sql) => sql.includes("SELECT id, nama, email, role, departemen, session_version") ? pic : null,
+  }).env;
+  const forbidden = await app.request(
+    "/api/audit-logs",
+    { headers: await authHeader(pic.id) },
+    picEnv
+  );
+  assert.equal(forbidden.status, 403);
 });

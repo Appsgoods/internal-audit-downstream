@@ -80,7 +80,7 @@ Finding status is derived from its active follow-ups: all verified means `Closed
 
 PICs must attach at least one evidence file before submitting a follow-up for verification. The dashboard shows how long items have waited for verification for reporting only; no SLA or automatic escalation is enforced until approved thresholds are defined. Admin and Auditor users retain the existing management dashboard and can reassign up to 50 unfinished follow-ups in one operation; reassignment changes are included in activity history.
 
-The Worker generates the previous calendar month's cut-off at 00:00 UTC on the first day of each month. A PIC follow-up is a comment, evidence upload, or status change by the PIC assigned to that plan at snapshot time during that month. Dashboard labels explain these counts as activity from the PIC or no activity from the PIC during that month. The snapshot records the plan status at generation, active plans/findings at period end, and verifications timestamped during the month. Final snapshots are immutable; the API exposes reports with PIC records scoped to the signed-in PIC.
+The Worker generates the previous calendar month's cut-off at 00:00 UTC on the first day of each month. A PIC follow-up is a comment, evidence upload, or status change by the PIC assigned to that plan at snapshot time during that month. Dashboard labels explain these counts as activity from the PIC or no activity from the PIC during that month. The snapshot records the plan status at generation, active plans/findings at period end, verifications timestamped during the month, and counts of findings added, closed, and unfinished at the cut-off. Apply migration `0015_monthly_cutoff_finding_counts.sql` before deploying these counts. Older snapshots show an em dash where those counts were not recorded. Final snapshots are immutable; the API exposes reports with PIC records scoped to the signed-in PIC.
 
 The dashboard also provides a read-only manual cut-off report for any past or current date. It reconstructs action-plan status from the activity history, scopes PIC results to their assignments, and labels findings with missing status history as **Riwayat Tidak Lengkap** instead of guessing. This report does not modify monthly snapshots.
 
@@ -94,7 +94,9 @@ The Admin user-management page can be used to see users and their unfinished ass
 
 Admin and Auditor users can open **Lihat arsip** on the findings page and restore an archived finding. This also restores action plans archived in the same finding-archive operation; independently archived plans remain archived. Permanently purged findings cannot be restored from this page.
 
-Admins can delete an individual evidence file from a finding detail. A reason of 10–1,000 characters is required and recorded in the audit trail. Evidence deletion is blocked once its action plan has been submitted for verification or verified. Auditors can view and download evidence but cannot delete it.
+Admins can delete an individual evidence file from a finding detail or select up to 20 eligible files for sequential bulk deletion in Backup & Storage. Both flows require a 10–1,000 character reason recorded in the audit trail and block deletion once an action plan has been submitted for verification or verified. Bulk deletion requires downloading and confirming storage of the Excel and evidence ZIP backups. Orphaned R2 objects are reported by the integrity check but are not automatically deleted. Auditors can view and download evidence but cannot delete it.
+
+Migration `0016_audit_log_finding_titles.sql` replaces legacy finding/action-plan IDs with their human-readable titles in existing audit entries where the referenced records are still available. Future finding-related audit entries use titles directly.
 
 ## Admin backup and storage cleanup
 

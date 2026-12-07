@@ -301,15 +301,38 @@ const planRows = await runQuery(
                 SUM(CASE WHEN mci.followup_flag = 'Tidak ada follow-up' THEN 1 ELSE 0 END) AS not_followed_up_count,
                 SUM(CASE WHEN mci.is_on_progress = 1 THEN 1 ELSE 0 END) AS on_progress_count,
                 SUM(CASE WHEN mci.verified_at IS NOT NULL THEN 1 ELSE 0 END) AS verified_in_period_count,
-                COUNT(DISTINCT mci.finding_id) AS total_findings
+                COUNT(DISTINCT mci.finding_id) AS total_findings,
+                COUNT(DISTINCT CASE
+                  WHEN f.created_at >= mc.period_start AND f.created_at <= mc.period_end
+                  THEN mci.finding_id END) AS findings_added_count,
+                COUNT(DISTINCT CASE
+                  WHEN mci.finding_id IS NOT NULL
+                    AND NOT EXISTS (
+                      SELECT 1 FROM monthly_cutoff_items own
+                      WHERE own.monthly_cutoff_id = mc.id AND own.pic_id = ?
+                        AND own.finding_id = mci.finding_id
+                        AND own.status_at_cutoff != 'Terverifikasi'
+                    )
+                  THEN mci.finding_id END) AS findings_closed_count,
+                COUNT(DISTINCT mci.finding_id) - COUNT(DISTINCT CASE
+                  WHEN mci.finding_id IS NOT NULL
+                    AND NOT EXISTS (
+                      SELECT 1 FROM monthly_cutoff_items own
+                      WHERE own.monthly_cutoff_id = mc.id AND own.pic_id = ?
+                        AND own.finding_id = mci.finding_id
+                        AND own.status_at_cutoff != 'Terverifikasi'
+                    )
+                  THEN mci.finding_id END) AS findings_open_count
          FROM monthly_cutoffs mc
          LEFT JOIN monthly_cutoff_items mci ON mci.monthly_cutoff_id = mc.id AND mci.pic_id = ?
+         LEFT JOIN findings f ON f.id = mci.finding_id
          WHERE mc.generation_status = 'Final'
          GROUP BY mc.id ORDER BY mc.period DESC LIMIT 6`
-      ).bind(user.id).all()
+      ).bind(user.id, user.id, user.id).all()
     : await c.env.DB.prepare(
         `SELECT period, total_action_plans, followed_up_count, not_followed_up_count,
-                on_progress_count, verified_in_period_count, total_findings
+                on_progress_count, verified_in_period_count, total_findings,
+                findings_added_count, findings_closed_count, findings_open_count
          FROM monthly_cutoffs WHERE generation_status = 'Final'
          ORDER BY period DESC LIMIT 6`
       ).all();

@@ -10,7 +10,7 @@ app.get("/:findingId", async (c) => {
   const findingId = c.req.param("findingId");
 
   const finding = await c.env.DB.prepare(
-    "SELECT id FROM findings WHERE id = ? AND archived_at IS NULL"
+    "SELECT id, judul FROM findings WHERE id = ? AND archived_at IS NULL"
   ).bind(findingId).first();
   if (!finding) return c.json({ message: "Temuan tidak ditemukan" }, 404);
 
@@ -41,6 +41,7 @@ app.post("/:findingId", async (c) => {
   const content = String(body.content || "").trim();
   const actionPlanId = body.action_plan_id ? String(body.action_plan_id) : null;
   let actionPlanPicId: string | null = null;
+  let actionPlanTitle: string | null = null;
   
   if (!content) return c.json({ message: "Komentar tidak boleh kosong" }, 400);
   if (content.length > 2000) return c.json({ message: "Komentar maksimal 2.000 karakter" }, 400);
@@ -55,11 +56,12 @@ app.post("/:findingId", async (c) => {
   }
   if (actionPlanId) {
     const access = await c.env.DB.prepare(
-      `SELECT id, pic_id FROM action_plans
+      `SELECT id, pic_id, tindakan FROM action_plans
        WHERE id = ? AND finding_id = ? AND archived_at IS NULL`
-    ).bind(actionPlanId, findingId).first<{ id: string; pic_id: string }>();
+    ).bind(actionPlanId, findingId).first<{ id: string; pic_id: string; tindakan: string }>();
     if (!access) return c.json({ message: "Action Plan tidak ditemukan" }, 404);
     actionPlanPicId = access.pic_id;
+    actionPlanTitle = access.tindakan;
     if (user.role === "PIC" && access.pic_id !== user.id) {
       return c.json({ message: "Akses ditolak" }, 403);
     }
@@ -86,7 +88,9 @@ app.post("/:findingId", async (c) => {
     c.env.DB,
     user,
     "CREATE_COMMENT",
-    `Menambahkan komentar pada ${actionPlanId ? `Action Plan ${actionPlanId}` : `temuan ${findingId}`}`
+    actionPlanTitle
+      ? `Menambahkan komentar pada tindak lanjut "${actionPlanTitle}" untuk temuan "${finding.judul}"`
+      : `Menambahkan komentar pada temuan "${finding.judul}"`
   ));
   if (actionPlanId && actionPlanPicId && user.role === "PIC") {
     statements.push(notifyRolesStatement(c.env.DB, {

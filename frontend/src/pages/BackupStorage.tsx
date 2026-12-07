@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { api, downloadBlob, downloadFile } from "../lib/api";
 import { createXlsx, type WorkbookSheet } from "../lib/xlsx";
 
@@ -29,6 +29,16 @@ type Finding = {
   archived_at: string | null;
   evidence_count: number;
   evidence_bytes: number;
+};
+
+type DeletableEvidence = {
+  id: string;
+  file_name: string;
+  size_bytes: number;
+  created_at: string;
+  finding_title: string;
+  finding_number: string;
+  action_plan_status: string;
 };
 
 type FindingExport = {
@@ -97,16 +107,25 @@ export default function BackupStorage() {
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [evidence, setEvidence] = useState<DeletableEvidence[]>([]);
+  const [evidencePage, setEvidencePage] = useState(1);
+  const [evidenceTotal, setEvidenceTotal] = useState(0);
+  const [evidenceTotalPages, setEvidenceTotalPages] = useState(1);
+  const [evidenceQuery, setEvidenceQuery] = useState("");
+  const [appliedEvidenceQuery, setAppliedEvidenceQuery] = useState("");
+  const [selectedEvidenceIds, setSelectedEvidenceIds] = useState<string[]>([]);
   const [excelBackupIds, setExcelBackupIds] = useState<string[]>([]);
   const [excelBackupDownloaded, setExcelBackupDownloaded] = useState(false);
   const [zipBackupDownloaded, setZipBackupDownloaded] = useState(false);
   const [backupStored, setBackupStored] = useState(false);
   const [loadingSummary, setLoadingSummary] = useState(true);
   const [loadingFindings, setLoadingFindings] = useState(true);
+  const [loadingEvidence, setLoadingEvidence] = useState(true);
   const [downloadingExcel, setDownloadingExcel] = useState(false);
   const [downloadingZip, setDownloadingZip] = useState(false);
   const [checkingEvidence, setCheckingEvidence] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deletingEvidence, setDeletingEvidence] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -134,12 +153,104 @@ export default function BackupStorage() {
       .finally(() => setLoadingFindings(false));
   }, [page, refreshKey]);
 
+  useEffect(() => {
+    setLoadingEvidence(true);
+    const params = new URLSearchParams({ page: String(evidencePage) });
+    if (appliedEvidenceQuery) params.set("q", appliedEvidenceQuery);
+    api<{ data: DeletableEvidence[]; page: number; total: number; total_pages: number }>(
+      `/api/admin/backup/evidence?${params}`
+    )
+      .then((response) => {
+        setEvidence(response.data);
+        setEvidenceTotal(response.total);
+        setEvidenceTotalPages(response.total_pages);
+        if (response.page !== evidencePage) setEvidencePage(response.page);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "Gagal memuat daftar evidence"))
+      .finally(() => setLoadingEvidence(false));
+  }, [evidencePage, appliedEvidenceQuery, refreshKey]);
+
   function toggleFinding(id: string) {
     setSelectedIds((current) =>
       current.includes(id) ? current.filter((item) => item !== id) : [...current, id]
     );
     setError(null);
     setNotice(null);
+  }
+
+  function toggleEvidence(id: string) {
+    if (selectedEvidenceIds.includes(id)) {
+      setSelectedEvidenceIds((current) => current.filter((item) => item !== id));
+    } else if (selectedEvidenceIds.length >= 20) {
+      setError("Pilih maksimal 20 file evidence untuk satu kali penghapusan.");
+      return;
+    } else {
+      setSelectedEvidenceIds((current) => [...current, id]);
+    }
+    setNotice(null);
+  }
+
+  function toggleCurrentPageEvidence(checked: boolean) {
+    const currentIds = evidence.map((item) => item.id);
+    if (!checked) {
+      setSelectedEvidenceIds((current) => current.filter((id) => !currentIds.includes(id)));
+      return;
+    }
+    const notSelected = currentIds.filter((id) => !selectedEvidenceIds.includes(id));
+    const availableSlots = 20 - selectedEvidenceIds.length;
+    if (notSelected.length > availableSlots) {
+      setError("Maksimal 20 file evidence dapat dipilih. Sebagian file halaman ini tidak dipilih.");
+    }
+    setSelectedEvidenceIds((current) => [...current, ...notSelected.slice(0, availableSlots)]);
+  }
+
+  function searchEvidence(event: FormEvent) {
+    event.preventDefault();
+    setEvidencePage(1);
+    setAppliedEvidenceQuery(evidenceQuery.trim());
+  }
+
+  async function deleteSelectedEvidence() {
+    if (selectedEvidenceIds.length === 0) return;
+    if (!hasBothBackups || !backupStored) {
+      setError("Unduh dan simpan backup Excel serta ZIP sebelum menghapus evidence.");
+      return;
+    }
+
+    const reason = window.prompt("Alasan penghapusan evidence terpilih (10–1.000 karakter):");
+    if (reason === null) return;
+    if (reason.trim().length < 10 || reason.trim().length > 1000) {
+      setError("Alasan penghapusan wajib 10–1.000 karakter.");
+      return;
+    }
+    if (!window.confirm(
+      `Hapus permanen ${selectedEvidenceIds.length} file evidence terpilih dari R2 dan metadata D1? Tindakan ini tidak dapat dibatalkan.`
+    )) return;
+
+    setDeletingEvidence(true);
+    setError(null);
+    setNotice(null);
+    const deletedIds: string[] = [];
+    const failures: string[] = [];
+    for (const id of selectedEvidenceIds) {
+      try {
+        await api(`/api/evidence/${encodeURIComponent(id)}`, {
+          method: "DELETE",
+          body: JSON.stringify({ reason: reason.trim() }),
+        });
+        deletedIds.push(id);
+      } catch (e) {
+        failures.push(e instanceof Error ? e.message : "Gagal menghapus evidence");
+      }
+    }
+    setSelectedEvidenceIds((current) => current.filter((id) => !deletedIds.includes(id)));
+    setDeletingEvidence(false);
+    setRefreshKey((current) => current + 1);
+    if (failures.length > 0) {
+      setError(`${deletedIds.length} file berhasil dihapus; ${failures.length} gagal. ${failures[0]}`);
+    } else {
+      setNotice(`${deletedIds.length} file evidence berhasil dihapus dari Cloudflare.`);
+    }
   }
 
   async function downloadExcel() {
@@ -382,6 +493,125 @@ export default function BackupStorage() {
               aman di luar Cloudflare. File tidak disimpan otomatis di aplikasi.
             </span>
           </label>
+        </div>
+      </section>
+
+      <section className="glass-panel overflow-hidden rounded-2xl">
+        <div className="border-b border-white/10 bg-white/5 p-5">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+            <div>
+              <h3 className="font-bold text-white">Hapus evidence secara massal</h3>
+              <p className="mt-1 max-w-3xl text-xs leading-5 text-slate-400">
+                Pilih maksimal 20 file per proses. Hanya evidence pada temuan aktif dan tindak lanjut yang belum dikirim
+                untuk verifikasi yang dapat dihapus. Evidence terverifikasi/menunggu verifikasi dan object R2 tanpa
+                metadata tidak termasuk.
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-3">
+              <span className="text-xs text-slate-400">{selectedEvidenceIds.length}/20 dipilih</span>
+              <button
+                type="button"
+                onClick={() => void deleteSelectedEvidence()}
+                disabled={selectedEvidenceIds.length === 0 || deletingEvidence || !backupStored}
+                className="rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-2.5 text-sm font-bold text-red-200 hover:bg-red-400/20 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {deletingEvidence ? "Menghapus evidence…" : `Hapus ${selectedEvidenceIds.length || ""} file terpilih`}
+              </button>
+            </div>
+          </div>
+          <form onSubmit={searchEvidence} className="mt-4 flex flex-col gap-2 sm:flex-row">
+            <input
+              type="search"
+              value={evidenceQuery}
+              maxLength={200}
+              onChange={(event) => setEvidenceQuery(event.target.value)}
+              placeholder="Cari nama temuan, nomor, atau file..."
+              aria-label="Cari evidence untuk dihapus"
+              className="flex-1 rounded-xl border border-white/10 bg-black/30 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:border-teal-400 focus:outline-none"
+            />
+            <button type="submit" className="rounded-xl border border-white/10 px-5 py-2.5 text-sm font-bold text-slate-200 hover:bg-white/10">
+              Cari evidence
+            </button>
+          </form>
+          <p className="mt-2 text-xs text-slate-500">
+            Untuk menghapus, unduh dan simpan backup Excel serta ZIP di atas terlebih dahulu. Setiap file diproses satu per satu;
+            jika sebagian gagal, hasil yang berhasil tetap tercatat.
+          </p>
+        </div>
+        {loadingEvidence ? (
+          <div className="p-8 text-center text-slate-400">Memuat daftar evidence…</div>
+        ) : evidence.length === 0 ? (
+          <div className="p-8 text-center text-slate-400">
+            {appliedEvidenceQuery ? "Tidak ada evidence yang cocok dan dapat dihapus." : "Tidak ada evidence aktif yang dapat dihapus."}
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[780px] text-left text-sm">
+              <thead className="border-b border-white/10 bg-black/20 text-xs uppercase tracking-wider text-slate-400">
+                <tr>
+                  <th className="p-4">
+                    <input
+                      type="checkbox"
+                      checked={evidence.length > 0 && evidence.every((item) => selectedEvidenceIds.includes(item.id))}
+                      onChange={(event) => toggleCurrentPageEvidence(event.target.checked)}
+                      aria-label="Pilih semua evidence pada halaman ini"
+                      className="h-4 w-4 accent-teal-500"
+                    />
+                  </th>
+                  <th className="p-4">Evidence</th>
+                  <th className="p-4">Temuan</th>
+                  <th className="p-4">Status tindak lanjut</th>
+                  <th className="p-4 text-right">Ukuran</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/5">
+                {evidence.map((item) => (
+                  <tr key={item.id} className="hover:bg-white/5">
+                    <td className="p-4">
+                      <input
+                        type="checkbox"
+                        checked={selectedEvidenceIds.includes(item.id)}
+                        onChange={() => toggleEvidence(item.id)}
+                        aria-label={`Pilih evidence ${item.file_name} pada temuan ${item.finding_title}`}
+                        className="h-4 w-4 accent-teal-500"
+                      />
+                    </td>
+                    <td className="max-w-64 break-all p-4 text-slate-200">
+                      <div>{item.file_name}</div>
+                      <div className="mt-1 text-[10px] text-slate-500">{new Date(item.created_at).toLocaleString("id-ID")}</div>
+                    </td>
+                    <td className="p-4">
+                      <div className="font-semibold text-slate-100">{item.finding_title}</div>
+                      <div className="mt-1 text-xs text-slate-500">{item.finding_number}</div>
+                    </td>
+                    <td className="whitespace-nowrap p-4 text-slate-300">{item.action_plan_status}</td>
+                    <td className="whitespace-nowrap p-4 text-right text-slate-400">{formatBytes(Number(item.size_bytes || 0))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <div className="flex items-center justify-between border-t border-white/10 p-4">
+          <button
+            type="button"
+            onClick={() => setEvidencePage((current) => Math.max(1, current - 1))}
+            disabled={evidencePage <= 1 || loadingEvidence}
+            className="rounded-lg border border-white/10 px-3 py-2 text-xs font-bold text-slate-300 disabled:opacity-40"
+          >
+            Sebelumnya
+          </button>
+          <span className="text-xs text-slate-400">
+            {evidenceTotal.toLocaleString("id-ID")} file · Halaman {evidencePage} dari {evidenceTotalPages}
+          </span>
+          <button
+            type="button"
+            onClick={() => setEvidencePage((current) => Math.min(evidenceTotalPages, current + 1))}
+            disabled={evidencePage >= evidenceTotalPages || loadingEvidence}
+            className="rounded-lg border border-white/10 px-3 py-2 text-xs font-bold text-slate-300 disabled:opacity-40"
+          >
+            Berikutnya
+          </button>
         </div>
       </section>
 

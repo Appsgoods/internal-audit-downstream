@@ -73,6 +73,10 @@ export default function FindingsList({ user }: { user: User }) {
     }
   }
 
+  function openFindingDetail(id: string) {
+    if (!showArchived) setSelectedId(id);
+  }
+
   async function load(pageNumber = page) {
     setLoading(true);
     setError(null);
@@ -251,16 +255,15 @@ export default function FindingsList({ user }: { user: User }) {
                     key={f.id}
                     tabIndex={showArchived ? undefined : 0}
                     aria-label={showArchived ? undefined : `Buka detail temuan: ${f.judul}`}
-                    onClick={() => { if (!showArchived) setSelectedId(f.id); }}
                     onKeyDown={(event) => {
                       if (event.target === event.currentTarget && !showArchived && (event.key === "Enter" || event.key === " ")) {
                         event.preventDefault();
-                        setSelectedId(f.id);
+                        openFindingDetail(f.id);
                       }
                     }}
                     className={`group border-b border-white/[0.04] transition-colors hover:bg-white/[0.045] ${showArchived ? "" : "cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-300"}`}
                   >
-                    <td className="max-w-[360px] p-4 align-top">
+                    <td onClick={() => openFindingDetail(f.id)} className="max-w-[360px] p-4 align-top">
                       <div className="font-semibold leading-5 text-white">{f.judul}</div>
                       <div className="mt-1 text-xs text-slate-400">
                         {f.nama_pt || "Nama PT belum diisi"} · {f.periode || "Periode tidak diisi"}
@@ -271,14 +274,14 @@ export default function FindingsList({ user }: { user: User }) {
                         "border-amber-400/25 bg-amber-400/10 text-amber-200"
                       }`}>Prioritas {f.prioritas}</span>
                     </td>
-                    <td className="max-w-[260px] p-4 align-top">
+                    <td onClick={() => openFindingDetail(f.id)} className="max-w-[260px] p-4 align-top">
                       {showArchived
                         ? <span className="text-xs text-slate-400">{f.archived_at ? new Date(f.archived_at).toLocaleString("id-ID") : "—"}</span>
                         : (f.pic_summary || "Belum ditugaskan").split("\n").map((pic) => (
                           <div key={pic} className="mb-1 break-all text-xs leading-5 text-slate-300 last:mb-0">{pic}</div>
                         ))}
                     </td>
-                    <td className="p-4 align-top">
+                    <td onClick={() => openFindingDetail(f.id)} className="p-4 align-top">
                       {(() => {
                         const state = FINDING_STATUS[f.status] ?? {
                           label: f.status,
@@ -298,7 +301,7 @@ export default function FindingsList({ user }: { user: User }) {
                         );
                       })()}
                     </td>
-                    <td className="p-4 text-right align-top">
+                    <td onClick={() => openFindingDetail(f.id)} className="p-4 text-right align-top">
                       <div className="flex justify-end gap-3">
                         {showArchived ? (
                           <button

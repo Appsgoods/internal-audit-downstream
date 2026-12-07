@@ -49,8 +49,8 @@ app.post("/", async (c) => {
   if (!isValidDate(targetTanggal)) return c.json({ message: "Target tanggal tidak valid" }, 400);
 
   const finding = await c.env.DB.prepare(
-    "SELECT id, status FROM findings WHERE id = ? AND archived_at IS NULL"
-  ).bind(findingId).first<{ id: string; status: string }>();
+    "SELECT id, status, judul FROM findings WHERE id = ? AND archived_at IS NULL"
+  ).bind(findingId).first<{ id: string; status: string; judul: string }>();
   if (!finding) return c.json({ message: "Temuan tidak ditemukan" }, 404);
   if (finding.status === "Closed") return c.json({ message: "Temuan yang sudah ditutup tidak menerima Action Plan baru" }, 409);
 
@@ -74,7 +74,7 @@ app.post("/", async (c) => {
        (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, created_at)
        VALUES (?, ?, ?, ?, 'CREATED', ?, ?)`
     ).bind(activityId, id, user.id, user.role, JSON.stringify({ status: "Belum Jalan" }), now),
-    auditLogStatement(c.env.DB, user, "CREATE_ACTION_PLAN", `Membuat Action Plan ${id} untuk temuan ${findingId}`),
+    auditLogStatement(c.env.DB, user, "CREATE_ACTION_PLAN", `Membuat tindak lanjut untuk temuan "${finding.judul}"`),
     notifyUserStatement(c.env.DB, {
       recipientId: picId,
       actor: user,
@@ -97,7 +97,7 @@ app.patch("/:id", async (c) => {
   const body = await c.req.json<Record<string, unknown>>().catch((): Record<string, unknown> => ({}));
   const existing = await c.env.DB.prepare(
     `SELECT ap.id, ap.finding_id, ap.tindakan, ap.pic_id, ap.target_tanggal,
-            ap.status, ap.updated_at
+            ap.status, ap.updated_at, f.judul AS finding_title
      FROM action_plans ap JOIN findings f ON f.id = ap.finding_id
      WHERE ap.id = ? AND ap.archived_at IS NULL AND f.archived_at IS NULL`
   ).bind(id).first<{
@@ -108,6 +108,7 @@ app.patch("/:id", async (c) => {
     target_tanggal: string;
     status: ActionPlanStatus;
     updated_at: string | null;
+    finding_title: string;
   }>();
   if (!existing) return c.json({ message: "Action Plan tidak ditemukan" }, 404);
   if (user.role === "PIC" && existing.pic_id !== user.id) {
@@ -285,7 +286,15 @@ app.patch("/:id", async (c) => {
       `INSERT INTO audit_logs (id, user_id, user_nama, user_role, action, details, created_at)
        SELECT ?, ?, ?, ?, 'UPDATE_ACTION_PLAN', ?, ?
        WHERE EXISTS (SELECT 1 FROM action_plan_activities WHERE id = ?)`
-    ).bind(auditId, user.id, user.nama, user.role, `Memperbarui Action Plan ${id}: ${activityType}`, now, activityId),
+    ).bind(
+      auditId,
+      user.id,
+      user.nama,
+      user.role,
+      `Memperbarui tindak lanjut "${existing.tindakan}" pada temuan "${existing.finding_title}": ${activityType}`,
+      now,
+      activityId
+    ),
     syncFindingStatusStatement(c.env.DB, existing.finding_id, now),
     ...notifications,
   ]);
@@ -302,7 +311,7 @@ app.delete("/:id", async (c) => {
 
   const id = c.req.param("id");
   const existing = await c.env.DB.prepare(
-    `SELECT ap.id, ap.finding_id,
+    `SELECT ap.id, ap.finding_id, ap.tindakan, f.judul AS finding_title,
             CASE WHEN ap.status = 'Belum Jalan'
               AND NOT EXISTS (SELECT 1 FROM evidence_files ef WHERE ef.action_plan_id = ap.id)
               AND NOT EXISTS (SELECT 1 FROM comments cm WHERE cm.action_plan_id = ap.id)
@@ -314,7 +323,7 @@ app.delete("/:id", async (c) => {
      FROM action_plans ap
      JOIN findings f ON f.id = ap.finding_id
      WHERE ap.id = ? AND ap.archived_at IS NULL AND f.archived_at IS NULL`
-  ).bind(id).first<{ id: string; finding_id: string; can_archive: number }>();
+  ).bind(id).first<{ id: string; finding_id: string; tindakan: string; finding_title: string; can_archive: number }>();
   if (!existing) return c.json({ message: "Tindak lanjut tidak ditemukan" }, 404);
   if (existing.can_archive !== 1) {
     return c.json({
@@ -345,7 +354,15 @@ app.delete("/:id", async (c) => {
       `INSERT INTO audit_logs (id, user_id, user_nama, user_role, action, details, created_at)
        SELECT ?, ?, ?, ?, 'ARCHIVE_ACTION_PLAN', ?, ?
        WHERE EXISTS (SELECT 1 FROM action_plan_activities WHERE id = ?)`
-    ).bind(auditId, user.id, user.nama, user.role, `Membatalkan tindak lanjut ${id}`, now, activityId),
+    ).bind(
+      auditId,
+      user.id,
+      user.nama,
+      user.role,
+      `Membatalkan tindak lanjut "${existing.tindakan}" pada temuan "${existing.finding_title}"`,
+      now,
+      activityId
+    ),
     syncFindingStatusStatement(c.env.DB, existing.finding_id, now),
   ]);
   if ((results[0]?.meta.changes ?? 0) === 0) {
