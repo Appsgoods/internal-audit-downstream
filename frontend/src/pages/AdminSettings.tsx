@@ -98,7 +98,7 @@ export default function AdminSettings({ user }: { user: User }) {
         </div>
         <div>
           <label className="block text-xs font-bold text-slate-300 mb-1">Password Sementara</label>
-          <input required type="password" placeholder="Minimal 6 karakter" value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} />
+          <input required type="password" minLength={10} placeholder="Minimal 10 karakter" value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} />
         </div>
         <div>
           <label className="block text-xs font-bold text-slate-300 mb-1">Role / Hak Akses</label>

@@ -106,7 +106,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   // Menggunakan createPortal agar panel melayang di atas segalanya (tidak terpotong sidebar)
   return createPortal(
     <>
-      <input type="file" ref={fileInputRef} className="hidden" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png" onChange={handleFileUpload} />
+      <input type="file" ref={fileInputRef} className="hidden" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp" onChange={handleFileUpload} />
       
       {/* Backdrop Gelap */}
       <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[100] transition-opacity" onClick={onClose}></div>
@@ -139,9 +139,14 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                 <div className="bg-black/30 p-4 rounded-xl border border-white/5 text-sm text-slate-300 space-y-3">
                   <p><strong className="text-white">Temuan:</strong><br/>{finding?.deskripsi}</p>
                   <p><strong className="text-white">Action Plan:</strong><br/>{finding?.action_plan}</p>
-                  <div className="flex gap-4 text-xs mt-3 pt-3 border-t border-white/10 text-slate-400">
+                  <div className="flex flex-wrap gap-4 text-xs mt-3 pt-3 border-t border-white/10 text-slate-400">
                     <span>Tipe: <strong className="text-slate-200">{finding?.tipe_risiko}</strong></span>
                     <span>Nilai: <strong className="text-slate-200">Rp {(finding?.nilai_temuan || 0).toLocaleString("id-ID")}</strong></span>
+                    {finding?.likelihood && finding?.impact ? (
+                      <span>Skor Risiko: <strong className="text-slate-200">{finding.likelihood * finding.impact}</strong> (L{finding.likelihood} × I{finding.impact})</span>
+                    ) : null}
+                    {finding?.sumber ? <span>Sumber: <strong className="text-slate-200">{finding.sumber}</strong></span> : null}
+                    {finding?.tanggal_audit ? <span>Tanggal Audit: <strong className="text-slate-200">{finding.tanggal_audit}</strong></span> : null}
                   </div>
                 </div>
               </div>

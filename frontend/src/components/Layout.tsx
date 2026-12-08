@@ -1,6 +1,17 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode, type FormEvent } from "react";
 import { NavLink, useLocation } from "react-router-dom";
+import { api } from "../lib/api";
 import type { User } from "../types";
+
+type Notification = {
+  id: string;
+  finding_id: string | null;
+  type: string;
+  title: string;
+  message: string;
+  is_read: number;
+  created_at: string;
+};
 
 // ... (NAV_ITEMS dan PAGE_META sama seperti sebelumnya)
 const NAV_ITEMS = [
@@ -19,6 +30,7 @@ const PAGE_META: Record<string, { title: string; subtitle: string }> = {
 
 export default function Layout({ user, onLogout, children }: { user: User; onLogout: () => void; children: ReactNode; }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const location = useLocation();
   const meta = PAGE_META[location.pathname] ?? { title: "IA-DS", subtitle: "" };
   
@@ -85,6 +97,9 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
               <div className="text-teal-400 text-[10px] uppercase tracking-widest font-bold truncate">{user.role}</div>
             </div>
           </div>
+          <button onClick={() => setShowPassword(true)} className="w-full mb-2 text-xs py-2.5 rounded-xl border border-white/10 text-slate-300 hover:bg-white/10 transition-all font-bold tracking-wide">
+            GANTI PASSWORD
+          </button>
           <button onClick={onLogout} className="w-full text-xs py-2.5 rounded-xl border border-red-500/30 text-red-400 hover:bg-red-500/20 transition-all font-bold tracking-wide">
             LOGOUT
           </button>
@@ -101,6 +116,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
               <p className="text-xs text-teal-100/60 font-medium mt-0.5">{meta.subtitle}</p>
             </div>
           </div>
+          <NotificationsBell />
         </header>
 
         <main className="flex-1 overflow-y-auto p-4 lg:p-8">
@@ -112,6 +128,129 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
       {sidebarOpen && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 lg:hidden" onClick={() => setSidebarOpen(false)} />
       )}
+
+      {showPassword && <PasswordModal onClose={() => setShowPassword(false)} />}
+    </div>
+  );
+}
+
+function NotificationsBell() {
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<Notification[]>([]);
+  const [unread, setUnread] = useState(0);
+
+  async function load() {
+    try {
+      const res = await api<{ data: Notification[]; unread: number }>("/api/notifications");
+      setItems(res.data || []);
+      setUnread(res.unread || 0);
+    } catch { /* abaikan */ }
+  }
+
+  useEffect(() => {
+    load();
+    const timer = window.setInterval(load, 60000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  async function markAll() {
+    try {
+      await api("/api/notifications/read-all", { method: "PATCH" });
+      setUnread(0);
+      setItems((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
+    } catch { /* abaikan */ }
+  }
+
+  return (
+    <div className="relative">
+      <button onClick={() => { setOpen(!open); if (!open) load(); }} className="relative w-11 h-11 rounded-xl bg-white/5 border border-white/10 text-slate-200 hover:bg-white/10 transition-colors flex items-center justify-center text-lg" aria-label="Notifikasi">
+        🔔
+        {unread > 0 && (
+          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
+            {unread > 99 ? "99+" : unread}
+          </span>
+        )}
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div className="absolute right-0 mt-2 w-80 max-h-[70vh] overflow-y-auto rounded-2xl border border-white/10 bg-[#0d1f2d] shadow-2xl z-50">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
+              <span className="text-sm font-bold text-white">Notifikasi</span>
+              <button onClick={markAll} className="text-[11px] text-teal-300 hover:text-teal-200 font-semibold">Tandai semua</button>
+            </div>
+            {items.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-500">Belum ada notifikasi.</div>
+            ) : (
+              <div className="divide-y divide-white/5">
+                {items.map((n) => (
+                  <div key={n.id} className={`px-4 py-3 ${n.is_read ? "" : "bg-teal-500/5"}`}>
+                    <div className="text-xs font-bold text-slate-100">{n.title}</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5 break-words">{n.message}</div>
+                    <div className="text-[10px] text-slate-600 mt-1">{new Date(n.created_at).toLocaleString("id-ID")}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function PasswordModal({ onClose }: { onClose: () => void }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSuccess(null);
+    if (next.length < 10) { setError("Password baru minimal 10 karakter"); return; }
+    setSaving(true);
+    try {
+      await api("/api/auth/password", {
+        method: "PATCH",
+        body: JSON.stringify({ current_password: current, new_password: next }),
+      });
+      setSuccess("Password berhasil diubah.");
+      setCurrent("");
+      setNext("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal mengubah password");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const inputClass = "w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-teal-400 transition-all";
+
+  return (
+    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
+      <form onSubmit={submit} className="relative w-full max-w-md glass-panel rounded-2xl p-6 space-y-4">
+        <h3 className="text-white font-bold text-lg">Ganti Password</h3>
+        {error && <div className="bg-red-500/10 border border-red-500/40 text-red-200 p-3 rounded-xl text-sm">{error}</div>}
+        {success && <div className="bg-emerald-500/10 border border-emerald-500/40 text-emerald-200 p-3 rounded-xl text-sm">{success}</div>}
+        <div>
+          <label className="block text-xs font-bold text-slate-300 mb-1">Password Saat Ini</label>
+          <input required type="password" value={current} onChange={(e) => setCurrent(e.target.value)} className={inputClass} />
+        </div>
+        <div>
+          <label className="block text-xs font-bold text-slate-300 mb-1">Password Baru (min. 10 karakter)</label>
+          <input required type="password" minLength={10} value={next} onChange={(e) => setNext(e.target.value)} className={inputClass} />
+        </div>
+        <div className="flex gap-3 pt-2">
+          <button type="submit" disabled={saving} className="flex-1 bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl py-3 disabled:opacity-50">
+            {saving ? "Menyimpan..." : "Simpan"}
+          </button>
+          <button type="button" onClick={onClose} className="px-6 bg-white/10 hover:bg-white/20 rounded-xl text-white font-bold">Tutup</button>
+        </div>
+      </form>
     </div>
   );
 }

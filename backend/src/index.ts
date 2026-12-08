@@ -10,6 +10,7 @@ import masterRoutes from "./routes/master";
 import auditLogRoutes from "./routes/audit-logs";
 import commentsRoutes from "./routes/comments";
 import evidenceRoutes from "./routes/evidence";
+import notificationRoutes from "./routes/notifications";
 
 const app = new Hono<Env>();
 
@@ -56,6 +57,8 @@ app.use("/api/audit-logs", auth);
 app.use("/api/audit-logs/*", auth);
 app.use("/api/comments/*", auth);
 app.use("/api/evidence/*", auth);
+app.use("/api/notifications", auth);
+app.use("/api/notifications/*", auth);
 
 app.route("/api/findings", findingsRoutes);
 app.route("/api/dashboard", dashboardRoutes);
@@ -64,6 +67,7 @@ app.route("/api/master", masterRoutes);
 app.route("/api/audit-logs", auditLogRoutes);
 app.route("/api/comments", commentsRoutes);
 app.route("/api/evidence", evidenceRoutes);
+app.route("/api/notifications", notificationRoutes);
 
 app.notFound((c) => c.json({ message: "Endpoint tidak ditemukan" }, 404));
 app.onError((err, c) => {
@@ -96,34 +100,31 @@ async function generateMonthlyCutoff(db: D1Database, period: string) {
        status_at_cutoff, is_on_progress, latest_pic_activity_at, verified_at)
       SELECT lower(hex(randomblob(16))), ?, ap.id, ap.finding_id, ap.pic_id,
         CASE WHEN COALESCE((
-          SELECT CASE
-            WHEN a.activity_type = 'PIC_SUBMIT' AND a.detail LIKE '%menjadi Jalan%' THEN 'Jalan'
+          SELECT COALESCE(a.status_after, CASE
             WHEN a.activity_type = 'PIC_SUBMIT' THEN 'Selesai'
             WHEN a.activity_type = 'AUDITOR_VERIFY' THEN 'Terverifikasi'
             WHEN a.activity_type = 'AUDITOR_RETURN' THEN 'Perlu Perbaikan'
-          END
+          END)
           FROM action_plan_activities a WHERE a.action_plan_id = ap.id AND a.created_at <= ?
             AND a.activity_type IN ('PIC_SUBMIT','AUDITOR_VERIFY','AUDITOR_RETURN')
           ORDER BY a.created_at DESC LIMIT 1
         ), ap.status) = 'Belum Jalan' THEN 'Belum' ELSE 'Sudah' END,
         COALESCE((
-          SELECT CASE
-            WHEN a.activity_type = 'PIC_SUBMIT' AND a.detail LIKE '%menjadi Jalan%' THEN 'Jalan'
+          SELECT COALESCE(a.status_after, CASE
             WHEN a.activity_type = 'PIC_SUBMIT' THEN 'Selesai'
             WHEN a.activity_type = 'AUDITOR_VERIFY' THEN 'Terverifikasi'
             WHEN a.activity_type = 'AUDITOR_RETURN' THEN 'Perlu Perbaikan'
-          END
+          END)
           FROM action_plan_activities a WHERE a.action_plan_id = ap.id AND a.created_at <= ?
             AND a.activity_type IN ('PIC_SUBMIT','AUDITOR_VERIFY','AUDITOR_RETURN')
           ORDER BY a.created_at DESC LIMIT 1
         ), ap.status),
         CASE WHEN COALESCE((
-          SELECT CASE
-            WHEN a.activity_type = 'PIC_SUBMIT' AND a.detail LIKE '%menjadi Jalan%' THEN 'Jalan'
+          SELECT COALESCE(a.status_after, CASE
             WHEN a.activity_type = 'PIC_SUBMIT' THEN 'Selesai'
             WHEN a.activity_type = 'AUDITOR_VERIFY' THEN 'Terverifikasi'
             WHEN a.activity_type = 'AUDITOR_RETURN' THEN 'Perlu Perbaikan'
-          END
+          END)
           FROM action_plan_activities a WHERE a.action_plan_id = ap.id AND a.created_at <= ?
             AND a.activity_type IN ('PIC_SUBMIT','AUDITOR_VERIFY','AUDITOR_RETURN')
           ORDER BY a.created_at DESC LIMIT 1

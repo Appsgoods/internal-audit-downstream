@@ -4,6 +4,7 @@ import { auth } from "../middleware/auth";
 import { hashPassword, verifyPassword } from "../lib/password";
 import { createToken } from "../lib/jwt";
 import { isValidEmail } from "../lib/validation";
+import { writeLog } from "../lib/audit";
 
 const app = new Hono<Env>();
 const MAX_FAILED = 5;
@@ -20,9 +21,14 @@ app.post("/login", async (c) => {
 
   const now = new Date();
   const nowIso = now.toISOString();
+  // Kunci percobaan per (email + IP) supaya akun korban tidak bisa dikunci dari jaringan lain.
+  const ip = c.req.header("CF-Connecting-IP")
+    || c.req.header("X-Forwarded-For")?.split(",")[0].trim()
+    || "unknown";
+  const attemptKey = `${email}|${ip}`;
   const attempt = await c.env.DB.prepare(
-    "SELECT failed_count, locked_until FROM login_attempts WHERE email = ?"
-  ).bind(email).first<{ failed_count: number; locked_until: string | null }>();
+    "SELECT failed_count, locked_until FROM login_attempts_v2 WHERE key = ?"
+  ).bind(attemptKey).first<{ failed_count: number; locked_until: string | null }>();
 
   if (attempt?.locked_until && attempt.locked_until > nowIso) {
     const minutes = Math.ceil((new Date(attempt.locked_until).getTime() - now.getTime()) / 60000);
@@ -56,15 +62,15 @@ app.post("/login", async (c) => {
     const lockedUntil = nextCount >= MAX_FAILED
       ? new Date(now.getTime() + LOCK_MINUTES * 60000).toISOString() : null;
     await c.env.DB.prepare(
-      `INSERT INTO login_attempts (email, failed_count, locked_until) VALUES (?, ?, ?)
-       ON CONFLICT(email) DO UPDATE SET failed_count = excluded.failed_count, locked_until = excluded.locked_until`
-    ).bind(email, nextCount, lockedUntil).run();
+      `INSERT INTO login_attempts_v2 (key, failed_count, locked_until) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET failed_count = excluded.failed_count, locked_until = excluded.locked_until`
+    ).bind(attemptKey, nextCount, lockedUntil).run();
     return c.json({ message: lockedUntil
       ? `Terlalu banyak percobaan gagal. Akun dikunci ${LOCK_MINUTES} menit.`
       : "Email atau password salah" }, lockedUntil ? 429 : 401);
   }
 
-  await c.env.DB.prepare("DELETE FROM login_attempts WHERE email = ?").bind(email).run();
+  await c.env.DB.prepare("DELETE FROM login_attempts_v2 WHERE key = ?").bind(attemptKey).run();
   const token = await createToken(user.id, c.env.JWT_SECRET);
   return c.json({ token, user: {
     id: user.id, nama: user.nama, email: user.email, role: user.role, departemen: user.departemen,
@@ -98,4 +104,27 @@ app.post("/register", async (c) => {
 });
 
 app.get("/me", auth, async (c) => c.json({ data: c.get("user") }));
+
+app.patch("/password", auth, async (c) => {
+  const user = c.get("user");
+  const body = await c.req.json<any>().catch(() => ({}));
+  const current = String(body.current_password || "");
+  const next = String(body.new_password || "");
+  if (!current || !next) return c.json({ message: "Password saat ini dan password baru wajib diisi" }, 400);
+  if (next.length < 10) return c.json({ message: "Password baru minimal 10 karakter" }, 400);
+  const row = await c.env.DB.prepare("SELECT password_hash FROM users WHERE id = ? AND is_active = 1")
+    .bind(user.id).first<{ password_hash: string }>();
+  if (!row) return c.json({ message: "Akun tidak ditemukan" }, 404);
+  if (!(await verifyPassword(current, row.password_hash))) {
+    return c.json({ message: "Password saat ini salah" }, 400);
+  }
+  if (await verifyPassword(next, row.password_hash)) {
+    return c.json({ message: "Password baru tidak boleh sama dengan password lama" }, 400);
+  }
+  await c.env.DB.prepare("UPDATE users SET password_hash = ? WHERE id = ?")
+    .bind(await hashPassword(next), user.id).run();
+  await writeLog(c.env.DB, user, "CHANGE_PASSWORD", "Mengubah password akun sendiri");
+  return c.json({ message: "Password berhasil diubah" });
+});
+
 export default app;

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import type { DashboardData, Finding, User } from "../types";
@@ -52,6 +52,9 @@ export default function Dashboard({ user }: { user: User }) {
   if (error) return <ErrorState message={error} onRetry={load} />;
   if (!data) return null;
   const monthlyCutoff = data.monthly_cutoff || [];
+  const aging = data.aging || { overdue: 0, due_soon: 0, on_track: 0 };
+  const riskMatrix = data.risk_matrix || [];
+  const worklist = data.worklist || [];
 
   function kpiValue(key: string): number {
     if (!data) return 0;
@@ -133,6 +136,67 @@ export default function Dashboard({ user }: { user: User }) {
           );
         })}
       </div>
+
+      {/* AGING + RISK MATRIX */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <Panel title="Aging Action Plan Aktif">
+          <div className="grid grid-cols-3 gap-3 text-center">
+            <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-4">
+              <div className="text-[10px] uppercase tracking-wider text-red-300 font-bold">Overdue</div>
+              <div className="text-3xl font-black text-red-200 mt-1">{aging.overdue}</div>
+            </div>
+            <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-4">
+              <div className="text-[10px] uppercase tracking-wider text-amber-300 font-bold">Jatuh Tempo 7 Hari</div>
+              <div className="text-3xl font-black text-amber-200 mt-1">{aging.due_soon}</div>
+            </div>
+            <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-4">
+              <div className="text-[10px] uppercase tracking-wider text-emerald-300 font-bold">On Track</div>
+              <div className="text-3xl font-black text-emerald-200 mt-1">{aging.on_track}</div>
+            </div>
+          </div>
+        </Panel>
+        <Panel title="Matriks Risiko (Likelihood × Impact)">
+          {riskMatrix.length === 0 ? (
+            <div className="text-center py-8 text-slate-500 text-sm">Belum ada temuan dengan skor risiko.</div>
+          ) : (
+            <RiskMatrix data={riskMatrix} />
+          )}
+        </Panel>
+      </div>
+
+      {/* WORKLIST */}
+      <Panel
+        title={user.role === "PIC" ? "Worklist Saya (Prioritas)" : "Worklist Prioritas"}
+        action={
+          <Link to="/findings" className="text-xs text-teal-400 hover:text-teal-300 hover:underline font-semibold transition-colors">
+            Lihat semua →
+          </Link>
+        }
+      >
+        {worklist.length === 0 ? (
+          <div className="text-center py-6 text-slate-500 text-sm">Tidak ada action plan aktif.</div>
+        ) : (
+          <div className="divide-y divide-white/5">
+            {worklist.map((w) => (
+              <div key={w.id} className="flex items-center justify-between gap-3 py-3">
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold text-slate-200 truncate">{w.judul}</div>
+                  <div className="text-[11px] text-slate-400 truncate">{w.tindakan}</div>
+                  <div className="text-[10px] text-slate-500 mt-0.5">Target: {w.target_tanggal}</div>
+                </div>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  {w.days_overdue > 0 && (
+                    <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-red-500/20 text-red-300 border border-red-500/30">
+                      +{w.days_overdue} hari
+                    </span>
+                  )}
+                  <PillBadge text={w.status} kind="status" />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Panel>
 
       {/* DISTRIBUTION SECTION */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -326,6 +390,41 @@ function PillBadge({ text, kind }: { text: string; kind: "prioritas" | "status" 
     <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full border whitespace-nowrap backdrop-blur-sm ${cls}`}>
       {text}
     </span>
+  );
+}
+
+function RiskMatrix({ data }: { data: { likelihood: number; impact: number; n: number }[] }) {
+  const count = (likelihood: number, impact: number) =>
+    data.find((d) => d.likelihood === likelihood && d.impact === impact)?.n ?? 0;
+  const tone = (score: number) =>
+    score >= 15 ? "bg-red-500/70 text-white" : score >= 8 ? "bg-amber-500/60 text-white" : "bg-emerald-500/50 text-white";
+
+  return (
+    <div className="overflow-x-auto">
+      <div className="grid grid-cols-6 gap-1 min-w-[320px]">
+        <div />
+        {[1, 2, 3, 4, 5].map((i) => (
+          <div key={i} className="text-center text-[9px] text-slate-500 font-bold pb-1">Impact {i}</div>
+        ))}
+        {[5, 4, 3, 2, 1].map((l) => (
+          <Fragment key={l}>
+            <div className="flex items-center justify-center text-[9px] text-slate-500 font-bold pr-1">Likelihood {l}</div>
+            {[1, 2, 3, 4, 5].map((i) => {
+              const n = count(l, i);
+              return (
+                <div
+                  key={i}
+                  className={`aspect-square rounded-lg flex items-center justify-center text-xs font-black ${tone(l * i)}`}
+                  title={`Likelihood ${l} × Impact ${i}: ${n} temuan`}
+                >
+                  {n > 0 ? n : ""}
+                </div>
+              );
+            })}
+          </Fragment>
+        ))}
+      </div>
+    </div>
   );
 }
 

@@ -7,8 +7,44 @@ app.get("/", async (c) => {
   const user = c.get("user");
   if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
 
-  const rows = await c.env.DB.prepare("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 200").all();
-  return c.json({ data: rows.results });
+  const page = Math.max(1, parseInt(c.req.query("page") || "1", 10) || 1);
+  const pageSize = Math.min(100, Math.max(1, parseInt(c.req.query("page_size") || "25", 10) || 25));
+  const q = (c.req.query("q") || "").trim();
+  const action = (c.req.query("action") || "").trim();
+
+  const where: string[] = [];
+  const binds: unknown[] = [];
+  if (q) {
+    where.push("(details LIKE ? OR user_nama LIKE ? OR action LIKE ?)");
+    const like = `%${q}%`;
+    binds.push(like, like, like);
+  }
+  if (action) {
+    where.push("action = ?");
+    binds.push(action);
+  }
+  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+
+  const countRow = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM audit_logs ${whereSql}`)
+    .bind(...binds).first<{ n: number }>();
+  const total = countRow?.n ?? 0;
+
+  const rows = await c.env.DB.prepare(
+    `SELECT * FROM audit_logs ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`
+  ).bind(...binds, pageSize, (page - 1) * pageSize).all();
+
+  const actionRows = await c.env.DB.prepare(
+    "SELECT DISTINCT action FROM audit_logs ORDER BY action ASC"
+  ).all<{ action: string }>();
+
+  return c.json({
+    data: rows.results ?? [],
+    total,
+    page,
+    page_size: pageSize,
+    pages: Math.max(1, Math.ceil(total / pageSize)),
+    actions: (actionRows.results ?? []).map((r) => r.action),
+  });
 });
 
 export default app;

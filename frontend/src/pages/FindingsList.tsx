@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api } from "../lib/api";
+import { api, getToken } from "../lib/api";
 import type { Finding, User } from "../types";
 import FindingDetail from "../components/FindingDetail";
 
@@ -23,6 +23,7 @@ export default function FindingsList({ user }: { user: User }) {
   const [appliedQ, setAppliedQ] = useState("");
   const [status, setStatus] = useState(initialStatus);
   
+  const [showArchived, setShowArchived] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -37,6 +38,7 @@ export default function FindingsList({ user }: { user: User }) {
       params.set("page", String(page));
       if (appliedQ) params.set("q", appliedQ);
       if (status) params.set("status", status);
+      if (showArchived) params.set("archived", "1");
       
       const res = await api<ListResponse>(`/api/findings?${params.toString()}`);
       setItems(res.data);
@@ -49,7 +51,7 @@ export default function FindingsList({ user }: { user: User }) {
     }
   }
 
-  useEffect(() => { load(); }, [page, status, appliedQ]);
+  useEffect(() => { load(); }, [page, status, appliedQ, showArchived]);
 
   function handleSearch(e: FormEvent) {
     e.preventDefault();
@@ -73,22 +75,68 @@ export default function FindingsList({ user }: { user: User }) {
     try {
       await api(`/api/findings/${id}`, { method: "DELETE" });
       load();
-    } catch (e) { alert("Gagal menghapus"); }
+    } catch (e) { alert(e instanceof Error ? e.message : "Gagal menghapus"); }
+  }
+
+  async function handleRestore(id: string) {
+    if (!confirm("Pulihkan temuan ini dari arsip?")) return;
+    try {
+      await api(`/api/findings/${id}/restore`, { method: "PATCH" });
+      load();
+    } catch (e) { alert(e instanceof Error ? e.message : "Gagal memulihkan"); }
+  }
+
+  async function handleExport() {
+    try {
+      const token = getToken();
+      const base = (import.meta.env.VITE_API_URL as string | undefined) || "";
+      const res = await fetch(`${base}/api/findings/export`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error("Gagal export data");
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `temuan-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 30000);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Gagal export data");
+    }
   }
 
   return (
     <div className="space-y-6 animate-fadeIn">
       {/* Header */}
-      <div className="flex justify-between items-center">
-        <h2 className="text-xl font-black text-white tracking-wide">Daftar Temuan</h2>
-        {canCreate && (
-          <button 
-            onClick={() => { setShowForm(!showForm); setEditData(null); }} 
-            className="bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl px-5 py-2.5 shadow-[0_0_15px_rgba(20,184,166,0.3)] transition-all"
+      <div className="flex flex-wrap justify-between items-center gap-2">
+        <h2 className="text-xl font-black text-white tracking-wide">{showArchived ? "Arsip Temuan" : "Daftar Temuan"}</h2>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={handleExport}
+            className="bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 font-bold rounded-xl px-4 py-2.5 text-sm transition-all"
           >
-            {showForm ? "Tutup Form" : "+ Tambah Temuan"}
+            Export CSV
           </button>
-        )}
+          {canDelete && (
+            <button
+              onClick={() => { setShowArchived(!showArchived); setPage(1); setEditData(null); setShowForm(false); }}
+              className="bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 font-bold rounded-xl px-4 py-2.5 text-sm transition-all"
+            >
+              {showArchived ? "Lihat Aktif" : "Lihat Arsip"}
+            </button>
+          )}
+          {canCreate && !showArchived && (
+            <button
+              onClick={() => { setShowForm(!showForm); setEditData(null); }}
+              className="bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl px-5 py-2.5 shadow-[0_0_15px_rgba(20,184,166,0.3)] transition-all"
+            >
+              {showForm ? "Tutup Form" : "+ Tambah Temuan"}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Form Tambah/Edit */}
@@ -167,11 +215,17 @@ export default function FindingsList({ user }: { user: User }) {
                       </span>
                     </td>
                     <td className="p-4 text-right space-x-3">
-                      <button onClick={() => setSelectedId(f.id)} className="text-teal-400 hover:text-teal-300 font-bold text-xs">Detail</button>
-                      {canCreate && (
+                      {showArchived ? (
+                        canDelete && <button onClick={() => handleRestore(f.id)} className="text-emerald-400 hover:text-emerald-300 font-bold text-xs">Pulihkan</button>
+                      ) : (
                         <>
-                          <button onClick={() => handleEdit(f.id)} className="text-amber-400 hover:text-amber-300 font-bold text-xs">Edit</button>
-                          {canDelete && <button onClick={() => handleDelete(f.id)} className="text-red-400 hover:text-red-300 font-bold text-xs">Arsipkan</button>}
+                          <button onClick={() => setSelectedId(f.id)} className="text-teal-400 hover:text-teal-300 font-bold text-xs">Detail</button>
+                          {canCreate && (
+                            <>
+                              <button onClick={() => handleEdit(f.id)} className="text-amber-400 hover:text-amber-300 font-bold text-xs">Edit</button>
+                              {canDelete && <button onClick={() => handleDelete(f.id)} className="text-red-400 hover:text-red-300 font-bold text-xs">Arsipkan</button>}
+                            </>
+                          )}
                         </>
                       )}
                     </td>
@@ -222,11 +276,17 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
     judul: initialData?.judul || "",
     deskripsi: initialData?.deskripsi || "",
     action_plan: initialData?.action_plan || "",
-    tipe_risiko: initialData?.tipe_risiko || "Risiko Operasional",
+    tipe_risiko: !initialData || initialData.tipe_risiko === "Operasional"
+      ? "Risiko Operasional"
+      : initialData.tipe_risiko,
     nilai_temuan: initialData?.nilai_temuan || 0,
     prioritas: initialData?.prioritas || "Sedang",
     pic_id: initialData?.action_plans?.[0]?.pic_id || "",
     target_tanggal: initialData?.action_plans?.[0]?.target_tanggal || "",
+    sumber: initialData?.sumber || "",
+    tanggal_audit: initialData?.tanggal_audit || "",
+    likelihood: (initialData?.likelihood ?? "") as number | string,
+    impact: (initialData?.impact ?? "") as number | string,
   });
   
   const [newPt, setNewPt] = useState("");
@@ -370,6 +430,32 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
           <option value="Sedang">Sedang</option>
           <option value="Rendah">Rendah</option>
         </select>
+      </div>
+
+      <div>
+        <label className={labelClass}>Likelihood (1-5) - Opsional</label>
+        <select value={form.likelihood} onChange={e => setForm({...form, likelihood: e.target.value})} className={`${inputClass} appearance-none`}>
+          <option value="">Belum ditentukan</option>
+          {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </div>
+
+      <div>
+        <label className={labelClass}>Impact (1-5) - Opsional</label>
+        <select value={form.impact} onChange={e => setForm({...form, impact: e.target.value})} className={`${inputClass} appearance-none`}>
+          <option value="">Belum ditentukan</option>
+          {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </div>
+
+      <div>
+        <label className={labelClass}>Sumber Temuan - Opsional</label>
+        <input value={form.sumber} maxLength={100} onChange={e => setForm({...form, sumber: e.target.value})} className={inputClass} placeholder="Contoh: Audit Internal, Audit Eksternal" />
+      </div>
+
+      <div>
+        <label className={labelClass}>Tanggal Audit - Opsional</label>
+        <input type="date" value={form.tanggal_audit} onChange={e => setForm({...form, tanggal_audit: e.target.value})} className={inputClass} style={{ colorScheme: "dark" }} />
       </div>
 
       <div>

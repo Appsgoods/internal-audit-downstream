@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
 import { writeLog } from "../lib/audit";
+import { createNotification } from "../lib/notifications";
 
 const app = new Hono<Env>();
 
@@ -53,18 +54,35 @@ app.post("/:findingId", async (c) => {
   const access = await canAccessFinding(c.env.DB, findingId, user);
   if (!access.ok) return c.json({ message: access.message }, access.status);
   let planId: string | null = null;
+  let planPicId: string | null = null;
   if (body.action_plan_id) {
     planId = String(body.action_plan_id);
     const plan = await c.env.DB.prepare("SELECT id, pic_id FROM action_plans WHERE id = ? AND finding_id = ? AND archived_at IS NULL")
       .bind(planId, findingId).first<{ id: string; pic_id: string }>();
     if (!plan) return c.json({ message: "Action Plan tidak ditemukan pada temuan ini" }, 400);
     if (user.role === "PIC" && plan.pic_id !== user.id) return c.json({ message: "Anda bukan PIC untuk Action Plan ini" }, 403);
+    planPicId = plan.pic_id;
   }
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   await c.env.DB.prepare("INSERT INTO comments (id, finding_id, action_plan_id, user_id, content, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
     .bind(id, findingId, planId, user.id, content, now, now).run();
   await writeLog(c.env.DB, user, "CREATE_COMMENT", `Menambahkan komentar pada temuan ${findingId}`);
+  const owner = await c.env.DB.prepare("SELECT created_by FROM findings WHERE id = ?")
+    .bind(findingId).first<{ created_by: string }>();
+  const recipients = new Set<string>();
+  if (planPicId && planPicId !== user.id) recipients.add(planPicId);
+  if (owner?.created_by && owner.created_by !== user.id) recipients.add(owner.created_by);
+  for (const recipient of recipients) {
+    await createNotification(c.env.DB, {
+      userId: recipient,
+      findingId,
+      actionPlanId: planId,
+      type: "COMMENT",
+      title: "Komentar baru",
+      message: `${user.nama}: ${content.slice(0, 140)}`,
+    });
+  }
   return c.json({ id, message: "Komentar berhasil dikirim" }, 201);
 });
 
