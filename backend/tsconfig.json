@@ -13,5 +13,5 @@
     "noEmit": true
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["src/db/schema.ts"]
+  "exclude": ["src/**/*.test.ts","src/db/schema.ts"]
 }

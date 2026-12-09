@@ -77,30 +77,54 @@ app.post("/login", async (c) => {
   } });
 });
 
-// Pendaftaran publik hanya boleh membuat akun PIC. Hak Auditor/Admin diberikan Admin.
+// Pendaftaran publik hanya boleh membuat akun PIC dan harus disetujui Admin sebelum bisa login.
 app.post("/register", async (c) => {
   const body = await c.req.json<any>().catch(() => ({}));
   const nama = String(body.nama || "").trim();
   const email = String(body.email || "").trim().toLowerCase();
   const password = String(body.password || "");
   if (!nama || !email || !password) return c.json({ message: "Data tidak lengkap" }, 400);
+  if (nama.length > 120) return c.json({ message: "Nama terlalu panjang" }, 400);
   if (!isValidEmail(email)) return c.json({ message: "Email tidak valid" }, 400);
   if (password.length < 10) return c.json({ message: "Password minimal 10 karakter" }, 400);
+
+  const ip = c.req.header("CF-Connecting-IP")
+    || c.req.header("X-Forwarded-For")?.split(",")[0].trim()
+    || "unknown";
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const regKey = `register|${ip}`;
+  const regAttempt = await c.env.DB.prepare(
+    "SELECT failed_count, locked_until FROM login_attempts_v2 WHERE key = ?"
+  ).bind(regKey).first<{ failed_count: number; locked_until: string | null }>();
+  if (regAttempt?.locked_until && regAttempt.locked_until > nowIso) {
+    const minutes = Math.ceil((new Date(regAttempt.locked_until).getTime() - now.getTime()) / 60000);
+    return c.json({ message: `Terlalu banyak percobaan pendaftaran. Coba lagi dalam ${minutes} menit.` }, 429);
+  }
+  const prevReg = regAttempt?.locked_until && regAttempt.locked_until <= nowIso ? 0 : (regAttempt?.failed_count ?? 0);
+  const nextReg = prevReg + 1;
+  const regLocked = nextReg >= 10 ? new Date(now.getTime() + 10 * 60000).toISOString() : null;
+  await c.env.DB.prepare(
+    `INSERT INTO login_attempts_v2 (key, failed_count, locked_until) VALUES (?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET failed_count = excluded.failed_count, locked_until = excluded.locked_until`
+  ).bind(regKey, nextReg, regLocked).run();
+  if (regLocked) return c.json({ message: "Terlalu banyak percobaan pendaftaran. Coba lagi dalam 10 menit." }, 429);
+
   const exists = await c.env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
   if (exists) return c.json({ message: "Email sudah terdaftar" }, 409);
   const id = crypto.randomUUID();
   const hash = await hashPassword(password);
   try {
     await c.env.DB.prepare(
-      "INSERT INTO users (id, nama, email, password_hash, role, is_active, created_at) VALUES (?, ?, ?, ?, 'PIC', 1, ?)"
-    ).bind(id, nama, email, hash, new Date().toISOString()).run();
+      "INSERT INTO users (id, nama, email, password_hash, role, is_active, created_at) VALUES (?, ?, ?, ?, 'PIC', 0, ?)"
+    ).bind(id, nama, email, hash, nowIso).run();
   } catch (error) {
     if (String((error as Error)?.message || "").includes("UNIQUE")) {
       return c.json({ message: "Email sudah terdaftar" }, 409);
     }
     throw error;
   }
-  return c.json({ message: "Pendaftaran berhasil, silakan login" }, 201);
+  return c.json({ message: "Pendaftaran berhasil. Akun Anda menunggu persetujuan Admin sebelum dapat login." }, 201);
 });
 
 app.get("/me", auth, async (c) => c.json({ data: c.get("user") }));

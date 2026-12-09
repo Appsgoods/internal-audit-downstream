@@ -76,23 +76,54 @@ app.onError((err, c) => {
 });
 
 
+import { getCutoffWindow, getJakartaDateParts, previousPeriod } from "./lib/cutoff";
+export { getCutoffWindow, getJakartaDateParts, previousPeriod };
+
+async function createDeadlineNotifications(db: D1Database, nowIso: string) {
+  const j = getJakartaDateParts(new Date(nowIso));
+  const today = `${j.year}-${String(j.month).padStart(2,"0")}-${j.day}`;
+  const soon = new Date(Date.parse(`${today}T00:00:00.000Z`) + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const rows = await db.prepare(`
+    SELECT ap.id, ap.finding_id, ap.pic_id, ap.target_tanggal, f.judul, f.nomor
+    FROM action_plans ap
+    JOIN findings f ON f.id = ap.finding_id
+    WHERE ap.archived_at IS NULL AND f.archived_at IS NULL
+      AND ap.status != 'Terverifikasi'
+      AND (ap.target_tanggal < ? OR ap.target_tanggal <= ?)
+  `).bind(today, soon).all<{ id: string; finding_id: string; pic_id: string; target_tanggal: string; judul: string; nomor: string }>();
+
+  for (const row of rows.results ?? []) {
+    const isOverdue = row.target_tanggal < today;
+    const type = isOverdue ? "OVERDUE" : "DUE_SOON";
+    const title = isOverdue ? "Action Plan overdue" : "Action Plan mendekati jatuh tempo";
+    const message = `${row.judul} (${row.nomor}) target ${row.target_tanggal}.`;
+    const existing = await db.prepare(`
+      SELECT id FROM notifications
+      WHERE user_id = ? AND action_plan_id = ? AND type = ? AND substr(created_at,1,10) = ?
+      LIMIT 1
+    `).bind(row.pic_id, row.id, type, today).first();
+    if (existing) continue;
+    await db.prepare(
+      `INSERT INTO notifications (id, user_id, finding_id, action_plan_id, type, title, message, is_read, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`
+    ).bind(crypto.randomUUID(), row.pic_id, row.finding_id, row.id, type, title, message, nowIso).run();
+  }
+}
+
 async function generateMonthlyCutoff(db: D1Database, period: string) {
-  const [year, month] = period.split("-").map(Number);
-  const periodStart = `${period}-01`;
-  const periodEnd = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
-  // Asia/Jakarta is UTC+7; freeze at the final instant of the reporting month.
-  const cutoffEnd = new Date(Date.parse(`${periodEnd}T00:00:00.000Z`) + 24 * 60 * 60 * 1000 - 7 * 60 * 60 * 1000 - 1).toISOString();
+  const { periodStart, periodEnd, cutoffEnd } = getCutoffWindow(period);
   const now = new Date().toISOString();
   const existing = await db.prepare("SELECT id, generation_status FROM monthly_cutoffs WHERE period = ?")
     .bind(period).first<{ id: string; generation_status: string }>();
   if (existing?.generation_status === "Selesai") return;
   const cutoffId = existing?.id || crypto.randomUUID();
 
-  // Simpan header lebih dahulu agar kegagalan proses dapat dicoba ulang pada cron berikutnya.
   await db.prepare(`INSERT OR IGNORE INTO monthly_cutoffs
     (id, period, period_start, period_end, generation_status)
     VALUES (?, ?, ?, ?, 'Berjalan')`).bind(cutoffId, period, periodStart, periodEnd).run();
 
+  // Status historis diambil dari aktivitas <= cutoff. status_after (baru) diprioritaskan;
+  // untuk data lama tanpa status_after, dipetakan dari activity_type.
   await db.batch([
     db.prepare("DELETE FROM monthly_cutoff_items WHERE monthly_cutoff_id = ?").bind(cutoffId),
     db.prepare(`INSERT INTO monthly_cutoff_items
@@ -100,35 +131,46 @@ async function generateMonthlyCutoff(db: D1Database, period: string) {
        status_at_cutoff, is_on_progress, latest_pic_activity_at, verified_at)
       SELECT lower(hex(randomblob(16))), ?, ap.id, ap.finding_id, ap.pic_id,
         CASE WHEN COALESCE((
-          SELECT COALESCE(a.status_after, CASE
-            WHEN a.activity_type = 'PIC_SUBMIT' THEN 'Selesai'
-            WHEN a.activity_type = 'AUDITOR_VERIFY' THEN 'Terverifikasi'
-            WHEN a.activity_type = 'AUDITOR_RETURN' THEN 'Perlu Perbaikan'
-          END)
+          SELECT COALESCE(
+            a.status_after,
+            CASE
+              WHEN a.activity_type = 'AUDITOR_VERIFY' THEN 'Terverifikasi'
+              WHEN a.activity_type = 'AUDITOR_RETURN' THEN 'Perlu Perbaikan'
+              WHEN a.activity_type = 'PIC_SUBMIT' THEN 'Selesai'
+            END
+          )
           FROM action_plan_activities a WHERE a.action_plan_id = ap.id AND a.created_at <= ?
             AND a.activity_type IN ('PIC_SUBMIT','AUDITOR_VERIFY','AUDITOR_RETURN')
           ORDER BY a.created_at DESC LIMIT 1
-        ), ap.status) = 'Belum Jalan' THEN 'Belum' ELSE 'Sudah' END,
+        ), CASE WHEN ap.updated_at <= ? THEN ap.status ELSE 'Belum Jalan' END, 'Belum Jalan') = 'Belum Jalan'
+        THEN 'Belum' ELSE 'Sudah' END,
         COALESCE((
-          SELECT COALESCE(a.status_after, CASE
-            WHEN a.activity_type = 'PIC_SUBMIT' THEN 'Selesai'
-            WHEN a.activity_type = 'AUDITOR_VERIFY' THEN 'Terverifikasi'
-            WHEN a.activity_type = 'AUDITOR_RETURN' THEN 'Perlu Perbaikan'
-          END)
+          SELECT COALESCE(
+            a.status_after,
+            CASE
+              WHEN a.activity_type = 'AUDITOR_VERIFY' THEN 'Terverifikasi'
+              WHEN a.activity_type = 'AUDITOR_RETURN' THEN 'Perlu Perbaikan'
+              WHEN a.activity_type = 'PIC_SUBMIT' THEN 'Selesai'
+            END
+          )
           FROM action_plan_activities a WHERE a.action_plan_id = ap.id AND a.created_at <= ?
             AND a.activity_type IN ('PIC_SUBMIT','AUDITOR_VERIFY','AUDITOR_RETURN')
           ORDER BY a.created_at DESC LIMIT 1
-        ), ap.status),
+        ), CASE WHEN ap.updated_at <= ? THEN ap.status ELSE 'Belum Jalan' END, 'Belum Jalan'),
         CASE WHEN COALESCE((
-          SELECT COALESCE(a.status_after, CASE
-            WHEN a.activity_type = 'PIC_SUBMIT' THEN 'Selesai'
-            WHEN a.activity_type = 'AUDITOR_VERIFY' THEN 'Terverifikasi'
-            WHEN a.activity_type = 'AUDITOR_RETURN' THEN 'Perlu Perbaikan'
-          END)
+          SELECT COALESCE(
+            a.status_after,
+            CASE
+              WHEN a.activity_type = 'AUDITOR_VERIFY' THEN 'Terverifikasi'
+              WHEN a.activity_type = 'AUDITOR_RETURN' THEN 'Perlu Perbaikan'
+              WHEN a.activity_type = 'PIC_SUBMIT' THEN 'Selesai'
+            END
+          )
           FROM action_plan_activities a WHERE a.action_plan_id = ap.id AND a.created_at <= ?
             AND a.activity_type IN ('PIC_SUBMIT','AUDITOR_VERIFY','AUDITOR_RETURN')
           ORDER BY a.created_at DESC LIMIT 1
-        ), ap.status) IN ('Jalan','Selesai','Perlu Perbaikan') THEN 1 ELSE 0 END,
+        ), CASE WHEN ap.updated_at <= ? THEN ap.status ELSE 'Belum Jalan' END, 'Belum Jalan')
+        IN ('Jalan','Selesai','Perlu Perbaikan') THEN 1 ELSE 0 END,
         (SELECT MAX(a.created_at) FROM action_plan_activities a
           WHERE a.action_plan_id = ap.id AND a.actor_role = 'PIC' AND a.created_at <= ?),
         (SELECT MAX(a.created_at) FROM action_plan_activities a
@@ -139,7 +181,11 @@ async function generateMonthlyCutoff(db: D1Database, period: string) {
         AND (ap.archived_at IS NULL OR ap.archived_at > ?)
         AND f.created_at <= ?
         AND (f.archived_at IS NULL OR f.archived_at > ?)`).bind(
-          cutoffId, cutoffEnd, cutoffEnd, cutoffEnd, cutoffEnd, cutoffEnd,
+          cutoffId,
+          cutoffEnd, cutoffEnd,
+          cutoffEnd, cutoffEnd,
+          cutoffEnd, cutoffEnd,
+          cutoffEnd, cutoffEnd,
           cutoffEnd, cutoffEnd, cutoffEnd, cutoffEnd
         ),
   ]);
@@ -163,24 +209,34 @@ async function generateMonthlyCutoff(db: D1Database, period: string) {
 const worker = {
   fetch: app.fetch,
   async scheduled(controller: ScheduledController, env: Env["Bindings"], ctx: ExecutionContext) {
-    const dateParts = new Intl.DateTimeFormat("en-US", {
-      timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
-    }).formatToParts(new Date(controller.scheduledTime));
-    const part = (type: string) => dateParts.find((item) => item.type === type)?.value || "";
-    const year = Number(part("year"));
-    const month = Number(part("month"));
-    const day = part("day");
+    const scheduledAt = new Date(controller.scheduledTime);
+    const { year, month, day } = getJakartaDateParts(scheduledAt);
     if (!year || !month) return;
+
+    // Cron berjalan 00:00 WIB. Pada tanggal 1 WIB, snapshot-kan periode bulan sebelumnya.
+    // Idempotent: jika snapshot sudah "Selesai" tidak akan ditimpa.
     if (day === "01") {
-      const date = new Date(Date.UTC(year, month - 2, 1));
-      const period = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
-      ctx.waitUntil(generateMonthlyCutoff(env.DB, period));
-      return;
+      ctx.waitUntil(generateMonthlyCutoff(env.DB, previousPeriod(year, month)));
+    } else {
+      // Pengaman: jika tanggal 1 terlewat, pastikan periode sebelumnya tetap tersnapshot.
+      const prev = previousPeriod(year, month);
+      const prevRow = await env.DB.prepare("SELECT generation_status FROM monthly_cutoffs WHERE period = ?")
+        .bind(prev).first<{ generation_status: string }>();
+      if (!prevRow || prevRow.generation_status !== "Selesai") {
+        ctx.waitUntil(generateMonthlyCutoff(env.DB, prev));
+      }
     }
-    // Jika snapshot gagal di tanggal 1 dan masih berstatus Berjalan, coba ulang harian.
-    const pending = await env.DB.prepare("SELECT period FROM monthly_cutoffs WHERE generation_status = 'Berjalan' ORDER BY period DESC LIMIT 1")
-      .first<{ period: string }>();
-    if (pending?.period) ctx.waitUntil(generateMonthlyCutoff(env.DB, pending.period));
+
+    // Retry otomatis bila ada snapshot berstatus Berjalan (gagal/terputus sebelumnya).
+    const pending = await env.DB.prepare(
+      "SELECT period FROM monthly_cutoffs WHERE generation_status = 'Berjalan' ORDER BY period DESC LIMIT 1"
+    ).first<{ period: string }>();
+    if (pending?.period && !(day === "01" && pending.period === previousPeriod(year, month))) {
+      ctx.waitUntil(generateMonthlyCutoff(env.DB, pending.period));
+    }
+
+    // Notifikasi jatuh tempo/overdue (dedupe harian per action plan + type).
+    ctx.waitUntil(createDeadlineNotifications(env.DB, scheduledAt.toISOString()));
   },
 };
 

@@ -316,6 +316,16 @@ app.patch("/:id", async (c) => {
   const result = await c.env.DB.batch(statements);
   if (result.some((item) => !item.success)) return c.json({ message: "Perubahan temuan gagal disimpan" }, 500);
   await writeLog(c.env.DB, user, "EDIT_FINDING", `Mengedit temuan ID: ${id}`);
+  if (picId !== undefined && plan) {
+    await createNotification(c.env.DB, {
+      userId: picId,
+      findingId: id,
+      actionPlanId: plan.id,
+      type: "ASSIGNMENT",
+      title: "Penugasan Action Plan diperbarui",
+      message: "Anda ditetapkan sebagai PIC untuk Action Plan ini. Silakan tinjau tindak lanjut.",
+    });
+  }
   return c.json({ message: "Temuan diupdate" });
 });
 

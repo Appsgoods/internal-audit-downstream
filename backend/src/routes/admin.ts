@@ -26,20 +26,29 @@ app.post("/users", async (c) => {
   if (!nama || !email || !password || !role) {
     return c.json({ message: "Nama, email, password, dan role wajib diisi" }, 400);
   }
+  if (nama.length > 120) return c.json({ message: "Nama terlalu panjang" }, 400);
   if (!isValidEmail(email)) return c.json({ message: "Format email tidak valid" }, 400);
   if (password.length < 10) return c.json({ message: "Password minimal 10 karakter" }, 400);
   if (!["Admin", "Auditor", "PIC"].includes(role)) {
     return c.json({ message: "Role tidak valid" }, 400);
   }
+  if (departemen && departemen.length > 120) return c.json({ message: "Departemen terlalu panjang" }, 400);
 
   const exists = await c.env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
   if (exists) return c.json({ message: "Email sudah terdaftar" }, 409);
 
   const hash = await hashPassword(password);
   const id = crypto.randomUUID();
-  await c.env.DB.prepare(
-    "INSERT INTO users (id, nama, email, password_hash, role, departemen, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)"
-  ).bind(id, nama, email, hash, role, departemen, new Date().toISOString()).run();
+  try {
+    await c.env.DB.prepare(
+      "INSERT INTO users (id, nama, email, password_hash, role, departemen, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)"
+    ).bind(id, nama, email, hash, role, departemen, new Date().toISOString()).run();
+  } catch (error) {
+    if (String((error as Error)?.message || "").includes("UNIQUE")) {
+      return c.json({ message: "Email sudah terdaftar" }, 409);
+    }
+    throw error;
+  }
   await writeLog(c.env.DB, c.get("user"), "CREATE_USER", `Membuat akun ${email} dengan role ${role}`);
 
   return c.json({ id }, 201);

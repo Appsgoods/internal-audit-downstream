@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode, type FormEvent } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import type { User } from "../types";
 
@@ -138,6 +138,7 @@ function NotificationsBell() {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Notification[]>([]);
   const [unread, setUnread] = useState(0);
+  const navigate = useNavigate();
 
   async function load() {
     try {
@@ -184,11 +185,23 @@ function NotificationsBell() {
             ) : (
               <div className="divide-y divide-white/5">
                 {items.map((n) => (
-                  <div key={n.id} className={`px-4 py-3 ${n.is_read ? "" : "bg-teal-500/5"}`}>
+                  <button
+                    key={n.id}
+                    onClick={async () => {
+                      try {
+                        await api(`/api/notifications/${n.id}/read`, { method: "PATCH" });
+                      } catch { /* ignore */ }
+                      setItems((prev) => prev.map((x) => x.id === n.id ? { ...x, is_read: 1 } : x));
+                      setUnread((u) => Math.max(0, u - (n.is_read ? 0 : 1)));
+                      setOpen(false);
+                      if (n.finding_id) navigate(`/findings?open=${encodeURIComponent(n.finding_id)}`);
+                    }}
+                    className={`block w-full text-left px-4 py-3 hover:bg-white/5 ${n.is_read ? "" : "bg-teal-500/5"}`}
+                  >
                     <div className="text-xs font-bold text-slate-100">{n.title}</div>
                     <div className="text-[11px] text-slate-400 mt-0.5 break-words">{n.message}</div>
                     <div className="text-[10px] text-slate-600 mt-1">{new Date(n.created_at).toLocaleString("id-ID")}</div>
-                  </div>
+                  </button>
                 ))}
               </div>
             )}

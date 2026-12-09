@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
-import { validateUpload } from "../lib/validation";
+import { getSafeUploadExtension, sanitizeFileName, validateUpload, validateUploadFileName, validateUploadSignature } from "../lib/validation";
 import { writeLog } from "../lib/audit";
 
 const app = new Hono<Env>();
@@ -13,8 +13,15 @@ app.post("/upload", async (c) => {
   const actionPlanId = String(form.action_plan_id || "");
   if (!(file instanceof File) || !findingId || !actionPlanId)
     return c.json({ message: "File, ID Temuan, dan ID Action Plan wajib diisi" }, 400);
+  if (!/^[0-9a-fA-F-]{20,64}$/.test(findingId) || !/^[0-9a-fA-F-]{20,64}$/.test(actionPlanId)) {
+    return c.json({ message: "ID temuan atau action plan tidak valid" }, 400);
+  }
   const validation = validateUpload(file.type, file.size);
   if (validation) return c.json({ message: validation }, 400);
+  const nameValidation = validateUploadFileName(file.name, file.type);
+  if (nameValidation) return c.json({ message: nameValidation }, 400);
+  const signatureError = await validateUploadSignature(file, file.type);
+  if (signatureError) return c.json({ message: signatureError }, 400);
 
   const plan = await c.env.DB.prepare(`SELECT ap.id, ap.pic_id, ap.status FROM action_plans ap
     JOIN findings f ON f.id = ap.finding_id
@@ -24,14 +31,9 @@ app.post("/upload", async (c) => {
   if (user.role === "PIC" && plan.pic_id !== user.id) return c.json({ message: "Akses ditolak" }, 403);
   if (plan.status === "Terverifikasi") return c.json({ message: "Action Plan sudah diverifikasi; bukti tidak dapat diubah" }, 409);
 
-  const extByMime: Record<string,string> = {
-    "application/pdf":"pdf","image/jpeg":"jpg","image/png":"png","image/webp":"webp",
-    "application/msword":"doc","application/vnd.openxmlformats-officedocument.wordprocessingml.document":"docx",
-    "application/vnd.ms-excel":"xls","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":"xlsx",
-    "application/vnd.ms-powerpoint":"ppt","application/vnd.openxmlformats-officedocument.presentationml.presentation":"pptx",
-  };
-  const ext = extByMime[file.type];
+  const ext = getSafeUploadExtension(file.type, file.name);
   const r2Key = `evidence/${findingId}/${actionPlanId}/${crypto.randomUUID()}.${ext}`;
+  const safeName = sanitizeFileName(file.name);
   await c.env.EVIDENCE_BUCKET.put(r2Key, file.stream(), { httpMetadata: { contentType: file.type } });
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
@@ -40,36 +42,38 @@ app.post("/upload", async (c) => {
       c.env.DB.prepare(`INSERT INTO evidence_files
         (id, action_plan_id, finding_id, uploaded_by, r2_key, file_name, content_type, size_bytes, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .bind(id, actionPlanId, findingId, user.id, r2Key, file.name.slice(0,255), file.type, file.size, now),
+        .bind(id, actionPlanId, findingId, user.id, r2Key, safeName, file.type, file.size, now),
       c.env.DB.prepare(`INSERT INTO action_plan_activities
         (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, created_at)
         VALUES (?, ?, ?, ?, 'EVIDENCE_UPLOAD', ?, ?)`)
-        .bind(crypto.randomUUID(), actionPlanId, user.id, user.role, `Mengunggah bukti: ${file.name.slice(0, 200)}`, now),
+        .bind(crypto.randomUUID(), actionPlanId, user.id, user.role, `Mengunggah bukti: ${safeName.slice(0, 200)}`, now),
     ]);
   } catch (error) {
-    await c.env.EVIDENCE_BUCKET.delete(r2Key);
+    await c.env.EVIDENCE_BUCKET.delete(r2Key).catch(() => undefined);
     throw error;
   }
   try {
-    await writeLog(c.env.DB, user, "UPLOAD_EVIDENCE", `Mengunggah bukti untuk Action Plan ${actionPlanId}: ${file.name.slice(0, 200)}`);
+    await writeLog(c.env.DB, user, "UPLOAD_EVIDENCE", `Mengunggah bukti untuk Action Plan ${actionPlanId}: ${safeName.slice(0, 200)}`);
   } catch (error) {
     console.error("Audit log evidence upload failed:", error);
   }
-  return c.json({ id, file_name: file.name }, 201);
+  return c.json({ id, file_name: safeName }, 201);
 });
 
 app.get("/:id", async (c) => {
   const user = c.get("user");
+  const id = c.req.param("id");
+  if (!/^[0-9a-fA-F-]{20,64}$/.test(id)) return c.json({ message: "ID file tidak valid" }, 400);
   const ev = await c.env.DB.prepare(`SELECT ef.*, ap.pic_id FROM evidence_files ef
     JOIN action_plans ap ON ap.id = ef.action_plan_id
     JOIN findings f ON f.id = ef.finding_id
     WHERE ef.id = ? AND ap.archived_at IS NULL AND f.archived_at IS NULL`)
-    .bind(c.req.param("id")).first<any>();
+    .bind(id).first<any>();
   if (!ev) return c.json({ message: "File tidak ditemukan" }, 404);
   if (user.role === "PIC" && ev.pic_id !== user.id) return c.json({ message: "Akses ditolak" }, 403);
   const object = await c.env.EVIDENCE_BUCKET.get(ev.r2_key);
   if (!object) return c.json({ message: "File fisik tidak ditemukan" }, 404);
-  const safeName = String(ev.file_name || "evidence").replace(/[\r\n"\\]/g, "_");
+  const safeName = sanitizeFileName(String(ev.file_name || "evidence"));
   return new Response(object.body, { headers: {
     "Content-Type": ev.content_type || "application/octet-stream",
     "Content-Disposition": `attachment; filename="${safeName}"`,

@@ -15,8 +15,8 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
     e.preventDefault(); setError(null); setSuccess(null); setLoading(true);
     try {
       if (isRegister) {
-        await api("/api/auth/register", { method: "POST", body: JSON.stringify({ nama, email, password }) });
-        setSuccess("Pendaftaran berhasil! Silakan login."); setIsRegister(false); setPassword("");
+        const res = await api<{ message?: string }>("/api/auth/register", { method: "POST", body: JSON.stringify({ nama, email, password }) });
+        setSuccess(res.message || "Pendaftaran berhasil. Akun Anda menunggu persetujuan Admin sebelum dapat login."); setIsRegister(false); setPassword("");
       } else {
         const res = await api<{ token: string; user: User }>("/api/auth/login", {
           method: "POST", body: JSON.stringify({ email, password }),
@@ -41,12 +41,13 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
           {error && <div className="mb-4 bg-red-500/10 border border-red-500/50 text-red-200 p-3 rounded-xl text-sm">{error}</div>}
           {success && <div className="mb-4 bg-emerald-500/10 border border-emerald-500/50 text-emerald-200 p-3 rounded-xl text-sm">{success}</div>}
           <form onSubmit={handleSubmit} className="space-y-4">
-            {isRegister && <input type="text" required placeholder="Nama Lengkap" value={nama} onChange={(e) => setNama(e.target.value)} className={inputClass} />}
+            {isRegister && <input type="text" required maxLength={120} placeholder="Nama Lengkap" value={nama} onChange={(e) => setNama(e.target.value)} className={inputClass} />}
             <input type="email" required placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} />
             <input type="password" minLength={10} required placeholder="Password (minimal 10 karakter)" value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} />
             <button type="submit" disabled={loading} className="w-full bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl py-3">
               {loading ? "Memproses..." : (isRegister ? "Daftar sebagai PIC" : "Masuk")}
             </button>
+            {isRegister && <p className="text-[11px] text-slate-400 text-center">Akun baru memerlukan persetujuan Admin sebelum dapat digunakan.</p>}
           </form>
           <div className="mt-6 text-center">
             <button onClick={() => { setIsRegister(!isRegister); setError(null); setSuccess(null); }} className="text-sm text-teal-400 hover:text-teal-300">

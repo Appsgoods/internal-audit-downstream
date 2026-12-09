@@ -11,7 +11,7 @@ type PT = { id: string; nama: string; };
 export default function FindingsList({ user }: { user: User }) {
   const canCreate = user.role === "Admin" || user.role === "Auditor";
   const canDelete = user.role === "Admin";
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const initialStatus = searchParams.get("status") || "";
 
   const [items, setItems] = useState<Finding[]>([]);
@@ -27,7 +27,7 @@ export default function FindingsList({ user }: { user: User }) {
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(searchParams.get("open"));
   const [editData, setEditData] = useState<Finding | null>(null);
 
   async function load() {
@@ -52,6 +52,10 @@ export default function FindingsList({ user }: { user: User }) {
   }
 
   useEffect(() => { load(); }, [page, status, appliedQ, showArchived]);
+  useEffect(() => {
+    const open = searchParams.get("open");
+    if (open) setSelectedId(open);
+  }, [searchParams]);
 
   function handleSearch(e: FormEvent) {
     e.preventDefault();
@@ -259,7 +263,14 @@ export default function FindingsList({ user }: { user: User }) {
       </div>
 
       {/* Drawer Detail */}
-      {selectedId && <FindingDetail findingId={selectedId} user={user} onClose={() => setSelectedId(null)} />}
+      {selectedId && <FindingDetail findingId={selectedId} user={user} onClose={() => {
+        setSelectedId(null);
+        if (searchParams.get("open")) {
+          const next = new URLSearchParams(searchParams);
+          next.delete("open");
+          setSearchParams(next);
+        }
+      }} />}
     </div>
   );
 }

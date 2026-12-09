@@ -28,6 +28,7 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run test
       - name: Validate ordered D1 migrations
         run: |
           python3 - <<'PY'
