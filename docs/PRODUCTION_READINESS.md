@@ -15,11 +15,12 @@ Never paste Cloudflare API tokens or application secrets into chat or commit the
 
 
 ## Security & workflow gates (updated)
-- Public self-registration creates `PIC` account with `is_active=0` (pending Admin approval). Admin can activate via Admin Settings.
-- Login/registration have basic rate limiting (D1 `login_attempts_v2`) and JWT expiry is 8 hours (`HS256`).
+- Public self-registration creates a `PIC` account with `is_active=0` only after an active Admin exists. Until then, registration is rejected so a pending PIC cannot block first Admin setup. Bootstrap Admin login runs whenever no active Admin exists, including when pending registrations are already stored.
+- Login failures are counted per email and IP. An inactive account with the correct password is not counted as a failed login. Registration is limited to 10 attempts per IP per 15-minute window.
+- JWTs expire after 8 hours (`HS256`) and include `sv` (session version). Password changes increment `users.session_version` and reject older tokens. Apply migration `0006_session_version.sql` before deploying this build; existing sessions must log in again.
 - Evidence upload validates size (10MB), MIME allowlist, extension match, and file signature (magic bytes). File names are sanitized and downloads are access-controlled.
-- Monthly cut-off cron runs `0 17 * * *` UTC (= 00:00 WIB). Handler snapshots the previous Jakarta month on day 01, retries unfinished snapshots, and keeps completed snapshots immutable.
-- Due-soon/overdue notifications are deduped daily per action plan/type in the scheduled worker.
+- Monthly cut-off cron runs `0 17 * * *` UTC (= 00:00 WIB). The handler snapshots the previous Jakarta month on day 01, retries unfinished snapshots once per invocation, and keeps completed snapshots immutable.
+- PIC status `Jalan` is recorded as `PIC_PROGRESS` and does not notify auditors. Only `Selesai` notifies Admin and Auditor that verification is waiting. PIC status changes do not clear the auditor verification note.
 
 ## Verification commands
 - `cd backend && npm run typecheck`

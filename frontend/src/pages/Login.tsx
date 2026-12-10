@@ -43,7 +43,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
           <form onSubmit={handleSubmit} className="space-y-4">
             {isRegister && <input type="text" required maxLength={120} placeholder="Nama Lengkap" value={nama} onChange={(e) => setNama(e.target.value)} className={inputClass} />}
             <input type="email" required placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} />
-            <input type="password" minLength={10} required placeholder="Password (minimal 10 karakter)" value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} />
+            <input type="password" required minLength={isRegister ? 10 : undefined} placeholder={isRegister ? "Password (minimal 10 karakter)" : "Password"} value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} />
             <button type="submit" disabled={loading} className="w-full bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl py-3">
               {loading ? "Memproses..." : (isRegister ? "Daftar sebagai PIC" : "Masuk")}
             </button>

@@ -31,9 +31,9 @@ export async function auth(c: Context<Env>, next: Next) {
     return c.json({ message: "Silakan login" }, 401);
   }
 
-  let payload: { id?: unknown };
+  let payload: { id?: unknown; sv?: unknown };
   try {
-    payload = (await verify(header.slice(7), c.env.JWT_SECRET, "HS256")) as { id?: unknown };
+    payload = (await verify(header.slice(7), c.env.JWT_SECRET, "HS256")) as { id?: unknown; sv?: unknown };
   } catch {
     return c.json({ message: "Sesi tidak valid atau sudah berakhir" }, 401);
   }
@@ -41,16 +41,28 @@ export async function auth(c: Context<Env>, next: Next) {
   if (typeof payload.id !== "string" || !payload.id) {
     return c.json({ message: "Token tidak valid" }, 401);
   }
-
-  const user = await c.env.DB.prepare(
-    "SELECT id, nama, email, role, departemen FROM users WHERE id = ? AND is_active = 1"
-  ).bind(payload.id).first<Env["Variables"]["user"]>();
-
-  if (!user) {
-    return c.json({ message: "Akun tidak aktif atau tidak ditemukan" }, 401);
+  if (typeof payload.sv !== "number" || !Number.isInteger(payload.sv)) {
+    return c.json({ message: "Sesi berakhir. Silakan login kembali." }, 401);
   }
 
-  c.set("user", user);
+  const row = await c.env.DB.prepare(
+    "SELECT id, nama, email, role, departemen, session_version FROM users WHERE id = ? AND is_active = 1"
+  ).bind(payload.id).first<Env["Variables"]["user"] & { session_version: number }>();
+
+  if (!row) {
+    return c.json({ message: "Akun tidak aktif atau tidak ditemukan" }, 401);
+  }
+  if (row.session_version !== payload.sv) {
+    return c.json({ message: "Sesi berakhir. Silakan login kembali." }, 401);
+  }
+
+  c.set("user", {
+    id: row.id,
+    nama: row.nama,
+    email: row.email,
+    role: row.role,
+    departemen: row.departemen,
+  });
   await next();
 }
 

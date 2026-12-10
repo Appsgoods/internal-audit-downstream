@@ -8,6 +8,7 @@ export const users = sqliteTable("users", {
   role: text("role").notNull(),
   departemen: text("departemen"),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  sessionVersion: integer("session_version").notNull().default(1),
   createdAt: text("created_at").notNull(),
 }, (t) => [uniqueIndex("users_email_uq").on(t.email)]);
 

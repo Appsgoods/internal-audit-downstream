@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode, type FormEvent } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { api } from "../lib/api";
+import { api, setToken } from "../lib/api";
 import type { User } from "../types";
 
 type Notification = {
@@ -129,7 +129,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 lg:hidden" onClick={() => setSidebarOpen(false)} />
       )}
 
-      {showPassword && <PasswordModal onClose={() => setShowPassword(false)} />}
+      {showPassword && <PasswordModal onClose={() => setShowPassword(false)} onChanged={onLogout} />}
     </div>
   );
 }
@@ -212,7 +212,7 @@ function NotificationsBell() {
   );
 }
 
-function PasswordModal({ onClose }: { onClose: () => void }) {
+function PasswordModal({ onClose, onChanged }: { onClose: () => void; onChanged: () => void }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [saving, setSaving] = useState(false);
@@ -230,9 +230,8 @@ function PasswordModal({ onClose }: { onClose: () => void }) {
         method: "PATCH",
         body: JSON.stringify({ current_password: current, new_password: next }),
       });
-      setSuccess("Password berhasil diubah.");
-      setCurrent("");
-      setNext("");
+      setToken(null);
+      onChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal mengubah password");
     } finally {
