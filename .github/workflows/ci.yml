@@ -1,64 +1,41 @@
-name: IA-DS CI
+name: CI
 
 on:
-  push:
-    branches: [main, "fix/**", "feature/**"]
   pull_request:
     branches: [main]
+  push:
+    branches: [main, audit-fix]
 
 permissions:
   contents: read
 
-concurrency:
-  group: ia-ds-ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  backend:
+  verify:
     runs-on: ubuntu-latest
-    defaults:
-      run:
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - name: Install backend dependencies
+        run: npm ci
         working-directory: backend
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: backend/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm run test
-      - name: Validate ordered D1 migrations
-        run: |
-          python3 - <<'PY'
-          import glob, sqlite3, pathlib
-          db = sqlite3.connect(":memory:")
-          db.execute("PRAGMA foreign_keys = ON")
-          files = sorted(glob.glob("migrations/*.sql"))
-          if not files:
-              raise SystemExit("No SQL migrations found")
-          for file in files:
-              print(f"Applying {file}")
-              sql = pathlib.Path(file).read_text()
-              db.executescript(sql)
-          violations = db.execute("PRAGMA foreign_key_check").fetchall()
-          if violations:
-              raise SystemExit(f"Foreign key violations: {violations}")
-          print(f"PASS: {len(files)} migrations applied")
-          PY
-
-  frontend:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
+      - name: Install frontend dependencies
+        run: npm ci
         working-directory: frontend
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
-      - run: npm run build
+      - name: Backend typecheck and tests
+        run: npm run typecheck && npm test
+        working-directory: backend
+      - name: Apply migrations to isolated local D1
+        run: npx wrangler d1 migrations apply internal-audit-downstream --local --persist-to /tmp/ia-ds-ci
+        working-directory: backend
+      - name: Validate Worker bundle
+        run: npx wrangler deploy --dry-run
+        working-directory: backend
+      - name: Build frontend
+        run: npm run build
+        working-directory: frontend
