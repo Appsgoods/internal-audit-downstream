@@ -265,7 +265,7 @@ app.patch("/:id", async (c) => {
   if (!updates.length && picId === undefined && targetDate === undefined) return c.json({ message: "Tidak ada data untuk diubah" }, 400);
 
   // Perubahan penugasan (PIC/target) wajib tepat satu Action Plan agar penugasan lain tidak ikut berubah.
-  // Perubahan teks Action Plan tetap boleh dilakukan walau temuan memiliki banyak Action Plan.
+  // Perubahan teks Action Plan disinkronkan ke Action Plan aktif tunggal agar data tetap konsisten.
   const hasAssignmentChange = picId !== undefined || targetDate !== undefined;
   const wantsPlanTextSync = b.action_plan !== undefined;
   let plan: { id: string; status: string } | null = null;
@@ -282,8 +282,16 @@ app.patch("/:id", async (c) => {
       }
       plan = plans[0];
       if (plan.status === "Terverifikasi") return c.json({ message: "Action Plan yang sudah diverifikasi tidak dapat diubah" }, 409);
-    } else if (wantsPlanTextSync && plans.length === 1 && plans[0].status !== "Terverifikasi") {
-      plan = plans[0];
+    } else if (wantsPlanTextSync) {
+      if (plans.length > 1) {
+        return c.json({ message: "Temuan memiliki lebih dari satu Action Plan. Ubah uraian pada masing-masing Action Plan agar data tidak ambigu." }, 409);
+      }
+      if (plans.length === 1) {
+        if (plans[0].status === "Terverifikasi") {
+          return c.json({ message: "Action Plan yang sudah diverifikasi tidak dapat diubah" }, 409);
+        }
+        plan = plans[0];
+      }
     }
   }
 

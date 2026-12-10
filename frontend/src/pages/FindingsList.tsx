@@ -145,9 +145,10 @@ export default function FindingsList({ user }: { user: User }) {
 
       {/* Form Tambah/Edit */}
       {(showForm || editData) && canCreate && (
-        <FindingForm 
-          initialData={editData} 
-          onSaved={() => { setShowForm(false); setEditData(null); load(); }} 
+        <FindingForm
+          key={editData?.id ?? "new"}
+          initialData={editData}
+          onSaved={() => { setShowForm(false); setEditData(null); load(); }}
           onCancel={() => { setShowForm(false); setEditData(null); }}
         />
       )}

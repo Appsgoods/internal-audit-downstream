@@ -99,7 +99,7 @@ async function createDeadlineNotifications(db: D1Database, nowIso: string) {
     const message = `${row.judul} (${row.nomor}) target ${row.target_tanggal}.`;
     const existing = await db.prepare(`
       SELECT id FROM notifications
-      WHERE user_id = ? AND action_plan_id = ? AND type = ? AND substr(created_at,1,10) = ?
+      WHERE user_id = ? AND action_plan_id = ? AND type = ? AND substr(datetime(created_at, '+7 hours'), 1, 10) = ?
       LIMIT 1
     `).bind(row.pic_id, row.id, type, today).first();
     if (existing) continue;
