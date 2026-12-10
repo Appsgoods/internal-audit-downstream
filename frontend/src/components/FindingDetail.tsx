@@ -214,7 +214,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                               <button type="button" onClick={() => updateActionPlan(ap.id, "Selesai")} className="bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold px-3 py-2 rounded-lg">Kirim Verifikasi</button>
                             </>
                           )}
-                          {(user.role === "Auditor" || user.role === "Admin") && ap.status === "Selesai" && (
+                          {(user.role === "Auditor" || user.role === "Admin") && ap.status === "Selesai" && ap.pic_id !== user.id && (
                             <>
                               <button type="button" onClick={() => updateActionPlan(ap.id, "Terverifikasi")} className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-2 rounded-lg">Verifikasi</button>
                               <button type="button" onClick={() => { const note = window.prompt("Tuliskan catatan perbaikan untuk PIC:"); if (note?.trim()) updateActionPlan(ap.id, "Perlu Perbaikan", note); }} className="bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold px-3 py-2 rounded-lg">Kembalikan</button>

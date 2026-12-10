@@ -21,7 +21,6 @@ app.use("*", cors({
     const builtIn = [
       "http://localhost:5173",
       "http://localhost:4173",
-      "https://friendly-engine-xr5g9jj75757fjvp-5173.app.github.dev",
       "https://internal-audit-downstream.pages.dev",
       "https://i-audit-downstream.pages.dev",
     ];
@@ -138,10 +137,11 @@ async function generateMonthlyCutoff(db: D1Database, period: string) {
               WHEN a.activity_type = 'AUDITOR_VERIFY' THEN 'Terverifikasi'
               WHEN a.activity_type = 'AUDITOR_RETURN' THEN 'Perlu Perbaikan'
               WHEN a.activity_type = 'PIC_SUBMIT' THEN 'Selesai'
+              WHEN a.activity_type = 'PIC_PROGRESS' THEN 'Jalan'
             END
           )
           FROM action_plan_activities a WHERE a.action_plan_id = ap.id AND a.created_at <= ?
-            AND a.activity_type IN ('PIC_SUBMIT','AUDITOR_VERIFY','AUDITOR_RETURN')
+            AND a.activity_type IN ('PIC_SUBMIT','PIC_PROGRESS','AUDITOR_VERIFY','AUDITOR_RETURN')
           ORDER BY a.created_at DESC LIMIT 1
         ), CASE WHEN ap.updated_at <= ? THEN ap.status ELSE 'Belum Jalan' END, 'Belum Jalan') = 'Belum Jalan'
         THEN 'Belum' ELSE 'Sudah' END,
@@ -152,10 +152,11 @@ async function generateMonthlyCutoff(db: D1Database, period: string) {
               WHEN a.activity_type = 'AUDITOR_VERIFY' THEN 'Terverifikasi'
               WHEN a.activity_type = 'AUDITOR_RETURN' THEN 'Perlu Perbaikan'
               WHEN a.activity_type = 'PIC_SUBMIT' THEN 'Selesai'
+              WHEN a.activity_type = 'PIC_PROGRESS' THEN 'Jalan'
             END
           )
           FROM action_plan_activities a WHERE a.action_plan_id = ap.id AND a.created_at <= ?
-            AND a.activity_type IN ('PIC_SUBMIT','AUDITOR_VERIFY','AUDITOR_RETURN')
+            AND a.activity_type IN ('PIC_SUBMIT','PIC_PROGRESS','AUDITOR_VERIFY','AUDITOR_RETURN')
           ORDER BY a.created_at DESC LIMIT 1
         ), CASE WHEN ap.updated_at <= ? THEN ap.status ELSE 'Belum Jalan' END, 'Belum Jalan'),
         CASE WHEN COALESCE((
@@ -165,10 +166,11 @@ async function generateMonthlyCutoff(db: D1Database, period: string) {
               WHEN a.activity_type = 'AUDITOR_VERIFY' THEN 'Terverifikasi'
               WHEN a.activity_type = 'AUDITOR_RETURN' THEN 'Perlu Perbaikan'
               WHEN a.activity_type = 'PIC_SUBMIT' THEN 'Selesai'
+              WHEN a.activity_type = 'PIC_PROGRESS' THEN 'Jalan'
             END
           )
           FROM action_plan_activities a WHERE a.action_plan_id = ap.id AND a.created_at <= ?
-            AND a.activity_type IN ('PIC_SUBMIT','AUDITOR_VERIFY','AUDITOR_RETURN')
+            AND a.activity_type IN ('PIC_SUBMIT','PIC_PROGRESS','AUDITOR_VERIFY','AUDITOR_RETURN')
           ORDER BY a.created_at DESC LIMIT 1
         ), CASE WHEN ap.updated_at <= ? THEN ap.status ELSE 'Belum Jalan' END, 'Belum Jalan')
         IN ('Jalan','Selesai','Perlu Perbaikan') THEN 1 ELSE 0 END,
@@ -214,27 +216,21 @@ const worker = {
     const { year, month, day } = getJakartaDateParts(scheduledAt);
     if (!year || !month) return;
 
-    // Cron berjalan 00:00 WIB. Pada tanggal 1 WIB, snapshot-kan periode bulan sebelumnya.
-    // Idempotent: jika snapshot sudah "Selesai" tidak akan ditimpa.
+    const periods = new Set<string>();
     if (day === "01") {
-      ctx.waitUntil(generateMonthlyCutoff(env.DB, previousPeriod(year, month)));
+      periods.add(previousPeriod(year, month));
     } else {
-      // Pengaman: jika tanggal 1 terlewat, pastikan periode sebelumnya tetap tersnapshot.
       const prev = previousPeriod(year, month);
       const prevRow = await env.DB.prepare("SELECT generation_status FROM monthly_cutoffs WHERE period = ?")
         .bind(prev).first<{ generation_status: string }>();
-      if (!prevRow || prevRow.generation_status !== "Selesai") {
-        ctx.waitUntil(generateMonthlyCutoff(env.DB, prev));
-      }
+      if (!prevRow || prevRow.generation_status !== "Selesai") periods.add(prev);
     }
 
-    // Retry otomatis bila ada snapshot berstatus Berjalan (gagal/terputus sebelumnya).
     const pending = await env.DB.prepare(
       "SELECT period FROM monthly_cutoffs WHERE generation_status = 'Berjalan' ORDER BY period DESC LIMIT 1"
     ).first<{ period: string }>();
-    if (pending?.period && !(day === "01" && pending.period === previousPeriod(year, month))) {
-      ctx.waitUntil(generateMonthlyCutoff(env.DB, pending.period));
-    }
+    if (pending?.period) periods.add(pending.period);
+    for (const period of periods) ctx.waitUntil(generateMonthlyCutoff(env.DB, period));
 
     // Notifikasi jatuh tempo/overdue (dedupe harian per action plan + type).
     ctx.waitUntil(createDeadlineNotifications(env.DB, scheduledAt.toISOString()));

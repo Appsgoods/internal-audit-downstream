@@ -36,7 +36,8 @@ app.get("/export", async (c) => {
      FROM findings f WHERE ${where.join(" AND ")} ORDER BY f.created_at DESC LIMIT 5000`,
     binds).all<any>();
   const cell = (value: unknown) => {
-    const text = value == null ? "" : String(value);
+    let text = value == null ? "" : String(value);
+    if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
     return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
   const header = ["No Laporan", "Periode", "PT", "Judul", "Tipe Risiko", "Prioritas", "Nilai Temuan", "Status", "Dibuat"];
@@ -404,15 +405,24 @@ app.patch("/:id/action-plans/:planId", async (c) => {
   }
 
   const now = new Date().toISOString();
+  const isPic = user.role === "PIC";
   const verifiedAt = nextStatus === "Terverifikasi" ? now : null;
   const verifiedBy = nextStatus === "Terverifikasi" ? user.id : null;
-  const activityType = user.role === "PIC" ? "PIC_SUBMIT" : nextStatus === "Terverifikasi" ? "AUDITOR_VERIFY" : "AUDITOR_RETURN";
-  const detail = note || `Status diubah dari ${plan.status} menjadi ${nextStatus}`;
-  const transition = await c.env.DB.batch([
-    c.env.DB.prepare(`UPDATE action_plans
+  const activityType = isPic
+    ? (nextStatus === "Selesai" ? "PIC_SUBMIT" : "PIC_PROGRESS")
+    : nextStatus === "Terverifikasi" ? "AUDITOR_VERIFY" : "AUDITOR_RETURN";
+  const detail = !isPic && note ? note : `Status diubah dari ${plan.status} menjadi ${nextStatus}`;
+  const update = isPic
+    ? c.env.DB.prepare(`UPDATE action_plans
+      SET status = ?, updated_at = ?
+      WHERE id = ? AND finding_id = ? AND archived_at IS NULL AND status = ?`)
+      .bind(nextStatus, now, planId, findingId, plan.status)
+    : c.env.DB.prepare(`UPDATE action_plans
       SET status = ?, verified_by = ?, verified_at = ?, verification_note = ?, updated_at = ?
       WHERE id = ? AND finding_id = ? AND archived_at IS NULL AND status = ?`)
-      .bind(nextStatus, verifiedBy, verifiedAt, note || null, now, planId, findingId, plan.status),
+      .bind(nextStatus, verifiedBy, verifiedAt, note || null, now, planId, findingId, plan.status);
+  const transition = await c.env.DB.batch([
+    update,
     c.env.DB.prepare(`INSERT INTO action_plan_activities
       (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
       SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE changes() > 0`)
@@ -438,13 +448,13 @@ app.patch("/:id/action-plans/:planId", async (c) => {
     .bind(findingStatus, now, findingId).run();
 
   await writeLog(c.env.DB, user, activityType, `Action Plan ${planId}: ${detail}`);
-  if (user.role === "PIC") {
+  if (isPic && nextStatus === "Selesai") {
     await notifyRoles(c.env.DB, ["Admin", "Auditor"], {
       findingId,
       actionPlanId: planId,
       type: "SUBMISSION",
       title: "Tindak lanjut menunggu verifikasi",
-      message: `${user.nama} memperbarui Action Plan menjadi ${nextStatus}.`,
+      message: `${user.nama} mengirim Action Plan untuk diverifikasi.`,
     });
   } else if (nextStatus === "Terverifikasi") {
     await createNotification(c.env.DB, {

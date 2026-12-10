@@ -120,6 +120,7 @@ app.patch("/users/:id", async (c) => {
     }
     updates.push("password_hash = ?");
     binds.push(await hashPassword(String(body.password)));
+    updates.push("session_version = session_version + 1");
   }
 
   if (updates.length === 0) return c.json({ message: "Tidak ada data untuk diubah" }, 400);

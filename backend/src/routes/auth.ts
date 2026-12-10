@@ -35,46 +35,57 @@ app.post("/login", async (c) => {
     return c.json({ message: `Akun terkunci sementara. Coba lagi dalam ${minutes} menit.` }, 429);
   }
 
-  const userCount = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users").first<{ n: number }>();
-  if ((userCount?.n ?? 0) === 0) {
+  const activeAdmin = await c.env.DB.prepare(
+    "SELECT id FROM users WHERE role = 'Admin' AND is_active = 1 LIMIT 1"
+  ).first();
+  if (!activeAdmin) {
     const bootEmail = c.env.BOOTSTRAP_ADMIN_EMAIL?.toLowerCase().trim();
     const bootPass = c.env.BOOTSTRAP_ADMIN_PASSWORD;
     if (bootEmail && bootPass && bootEmail === email && bootPass === password) {
       const hash = await hashPassword(password);
-      try {
+      const existing = await c.env.DB.prepare("SELECT id FROM users WHERE email = ?")
+        .bind(email).first<{ id: string }>();
+      if (!existing) {
+        try {
+          await c.env.DB.prepare(
+            "INSERT INTO users (id, nama, email, password_hash, role, is_active, created_at) VALUES (?, ?, ?, ?, 'Admin', 1, ?)"
+          ).bind(crypto.randomUUID(), "Admin", email, hash, nowIso).run();
+        } catch (error) {
+          if (!String((error as Error)?.message || "").includes("UNIQUE")) throw error;
+        }
+      } else {
         await c.env.DB.prepare(
-          "INSERT INTO users (id, nama, email, password_hash, role, is_active, created_at) VALUES (?, ?, ?, ?, 'Admin', 1, ?)"
-        ).bind(crypto.randomUUID(), "Admin", email, hash, nowIso).run();
-      } catch (error) {
-        if (!String((error as Error)?.message || "").includes("UNIQUE")) throw error;
+          "UPDATE users SET password_hash = ?, role = 'Admin', is_active = 1, session_version = session_version + 1 WHERE id = ?"
+        ).bind(hash, existing.id).run();
       }
     }
   }
 
   const user = await c.env.DB.prepare(
-    "SELECT id, nama, email, password_hash, role, departemen, is_active FROM users WHERE email = ?"
+    "SELECT id, nama, email, password_hash, role, departemen, is_active, session_version FROM users WHERE email = ?"
   ).bind(email).first<any>();
-  const passwordOk = !!user && user.is_active === 1 && await verifyPassword(password, user.password_hash);
-
-  if (!passwordOk) {
-    const previousCount = attempt?.locked_until && attempt.locked_until <= nowIso ? 0 : (attempt?.failed_count ?? 0);
-    const nextCount = previousCount + 1;
-    const lockedUntil = nextCount >= MAX_FAILED
-      ? new Date(now.getTime() + LOCK_MINUTES * 60000).toISOString() : null;
-    await c.env.DB.prepare(
-      `INSERT INTO login_attempts_v2 (key, failed_count, locked_until) VALUES (?, ?, ?)
-       ON CONFLICT(key) DO UPDATE SET failed_count = excluded.failed_count, locked_until = excluded.locked_until`
-    ).bind(attemptKey, nextCount, lockedUntil).run();
-    return c.json({ message: lockedUntil
-      ? `Terlalu banyak percobaan gagal. Akun dikunci ${LOCK_MINUTES} menit.`
-      : "Email atau password salah" }, lockedUntil ? 429 : 401);
+  if (user && await verifyPassword(password, user.password_hash)) {
+    if (user.is_active !== 1) {
+      return c.json({ message: "Akun belum aktif. Jika baru mendaftar, tunggu persetujuan Admin." }, 403);
+    }
+    await c.env.DB.prepare("DELETE FROM login_attempts_v2 WHERE key = ?").bind(attemptKey).run();
+    const token = await createToken(user.id, c.env.JWT_SECRET, Number(user.session_version ?? 1));
+    return c.json({ token, user: {
+      id: user.id, nama: user.nama, email: user.email, role: user.role, departemen: user.departemen,
+    } });
   }
 
-  await c.env.DB.prepare("DELETE FROM login_attempts_v2 WHERE key = ?").bind(attemptKey).run();
-  const token = await createToken(user.id, c.env.JWT_SECRET);
-  return c.json({ token, user: {
-    id: user.id, nama: user.nama, email: user.email, role: user.role, departemen: user.departemen,
-  } });
+  const previousCount = attempt?.locked_until && attempt.locked_until <= nowIso ? 0 : (attempt?.failed_count ?? 0);
+  const nextCount = previousCount + 1;
+  const lockedUntil = nextCount >= MAX_FAILED
+    ? new Date(now.getTime() + LOCK_MINUTES * 60000).toISOString() : null;
+  await c.env.DB.prepare(
+    `INSERT INTO login_attempts_v2 (key, failed_count, locked_until) VALUES (?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET failed_count = excluded.failed_count, locked_until = excluded.locked_until`
+  ).bind(attemptKey, nextCount, lockedUntil).run();
+  return c.json({ message: lockedUntil
+    ? `Terlalu banyak percobaan gagal. Akun dikunci ${LOCK_MINUTES} menit.`
+    : "Email atau password salah" }, lockedUntil ? 429 : 401);
 });
 
 // Pendaftaran publik hanya boleh membuat akun PIC dan harus disetujui Admin sebelum bisa login.
@@ -88,27 +99,45 @@ app.post("/register", async (c) => {
   if (!isValidEmail(email)) return c.json({ message: "Email tidak valid" }, 400);
   if (password.length < 10) return c.json({ message: "Password minimal 10 karakter" }, 400);
 
+  const activeAdmin = await c.env.DB.prepare(
+    "SELECT id FROM users WHERE role = 'Admin' AND is_active = 1 LIMIT 1"
+  ).first();
+  if (!activeAdmin) {
+    return c.json({ message: "Pendaftaran belum dibuka. Admin sistem harus login lebih dulu." }, 403);
+  }
+
   const ip = c.req.header("CF-Connecting-IP")
     || c.req.header("X-Forwarded-For")?.split(",")[0].trim()
     || "unknown";
   const now = new Date();
   const nowIso = now.toISOString();
-  const regKey = `register|${ip}`;
-  const regAttempt = await c.env.DB.prepare(
-    "SELECT failed_count, locked_until FROM login_attempts_v2 WHERE key = ?"
-  ).bind(regKey).first<{ failed_count: number; locked_until: string | null }>();
-  if (regAttempt?.locked_until && regAttempt.locked_until > nowIso) {
-    const minutes = Math.ceil((new Date(regAttempt.locked_until).getTime() - now.getTime()) / 60000);
+  const windowMs = 15 * 60 * 1000;
+  const bucket = Math.floor(now.getTime() / windowMs);
+  const lockKey = `register-lock|${ip}`;
+  const countKey = `register|${ip}|${bucket}`;
+  const regLock = await c.env.DB.prepare(
+    "SELECT locked_until FROM login_attempts_v2 WHERE key = ?"
+  ).bind(lockKey).first<{ locked_until: string | null }>();
+  if (regLock?.locked_until && regLock.locked_until > nowIso) {
+    const minutes = Math.ceil((new Date(regLock.locked_until).getTime() - now.getTime()) / 60000);
     return c.json({ message: `Terlalu banyak percobaan pendaftaran. Coba lagi dalam ${minutes} menit.` }, 429);
   }
-  const prevReg = regAttempt?.locked_until && regAttempt.locked_until <= nowIso ? 0 : (regAttempt?.failed_count ?? 0);
-  const nextReg = prevReg + 1;
-  const regLocked = nextReg >= 10 ? new Date(now.getTime() + 10 * 60000).toISOString() : null;
+  const regAttempt = await c.env.DB.prepare(
+    "SELECT failed_count FROM login_attempts_v2 WHERE key = ?"
+  ).bind(countKey).first<{ failed_count: number }>();
+  const nextReg = (regAttempt?.failed_count ?? 0) + 1;
   await c.env.DB.prepare(
-    `INSERT INTO login_attempts_v2 (key, failed_count, locked_until) VALUES (?, ?, ?)
-     ON CONFLICT(key) DO UPDATE SET failed_count = excluded.failed_count, locked_until = excluded.locked_until`
-  ).bind(regKey, nextReg, regLocked).run();
-  if (regLocked) return c.json({ message: "Terlalu banyak percobaan pendaftaran. Coba lagi dalam 10 menit." }, 429);
+    `INSERT INTO login_attempts_v2 (key, failed_count, locked_until) VALUES (?, ?, NULL)
+     ON CONFLICT(key) DO UPDATE SET failed_count = excluded.failed_count`
+  ).bind(countKey, nextReg).run();
+  if (nextReg >= 10) {
+    const lockedUntil = new Date(now.getTime() + 10 * 60000).toISOString();
+    await c.env.DB.prepare(
+      `INSERT INTO login_attempts_v2 (key, failed_count, locked_until) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET failed_count = excluded.failed_count, locked_until = excluded.locked_until`
+    ).bind(lockKey, nextReg, lockedUntil).run();
+    return c.json({ message: "Terlalu banyak percobaan pendaftaran. Coba lagi dalam 10 menit." }, 429);
+  }
 
   const exists = await c.env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
   if (exists) return c.json({ message: "Email sudah terdaftar" }, 409);
@@ -145,10 +174,10 @@ app.patch("/password", auth, async (c) => {
   if (await verifyPassword(next, row.password_hash)) {
     return c.json({ message: "Password baru tidak boleh sama dengan password lama" }, 400);
   }
-  await c.env.DB.prepare("UPDATE users SET password_hash = ? WHERE id = ?")
+  await c.env.DB.prepare("UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?")
     .bind(await hashPassword(next), user.id).run();
   await writeLog(c.env.DB, user, "CHANGE_PASSWORD", "Mengubah password akun sendiri");
-  return c.json({ message: "Password berhasil diubah" });
+  return c.json({ message: "Password berhasil diubah. Silakan login kembali." });
 });
 
 export default app;

@@ -25,8 +25,8 @@ app.get("/", async (c) => {
   }
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
-  const countRow = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM audit_logs ${whereSql}`)
-    .bind(...binds).first<{ n: number }>();
+  const countStmt = c.env.DB.prepare(`SELECT COUNT(*) AS n FROM audit_logs ${whereSql}`);
+  const countRow = await (binds.length ? countStmt.bind(...binds) : countStmt).first<{ n: number }>();
   const total = countRow?.n ?? 0;
 
   const rows = await c.env.DB.prepare(
