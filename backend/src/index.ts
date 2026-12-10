@@ -23,6 +23,7 @@ app.use("*", cors({
       "http://localhost:4173",
       "https://friendly-engine-xr5g9jj75757fjvp-5173.app.github.dev",
       "https://internal-audit-downstream.pages.dev",
+      "https://i-audit-downstream.pages.dev",
     ];
     if (builtIn.includes(origin) || configured.includes(origin)) return origin;
     return "";
