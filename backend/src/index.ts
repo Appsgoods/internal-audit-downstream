@@ -27,6 +27,7 @@ app.use(
       "http://localhost:4173",
       "https://internal-audit-downstream.pages.dev",
       "https://i-audit-downstream.pages.dev",
+      "https://codespace-friendly-engine-xr.internal-audit-downstream.pages.dev",
       "https://friendly-engine-xr5g9jj75757fjvp-5173.app.github.dev",
     ],
     allowHeaders: ["Content-Type", "Authorization"],
