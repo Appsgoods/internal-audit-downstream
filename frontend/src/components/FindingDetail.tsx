@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, getToken } from "../lib/api";
+import { API_BASE, api, getToken, isApiConfigured } from "../lib/api";
 import { notify } from "../lib/toast";
 import type { Comment, Finding, FindingVersion, User } from "../types";
 
@@ -75,6 +75,9 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   const [activePlanId, setActivePlanId] = useState<string | null>(null);
 
   const [workflowBusy, setWorkflowBusy] = useState<string | null>(null);
+  const [planBusy, setPlanBusy] = useState<string | null>(null);
+  const [returnPlanId, setReturnPlanId] = useState<string | null>(null);
+  const [returnNote, setReturnNote] = useState("");
   const [revisionOpen, setRevisionOpen] = useState(false);
   const [revisionNote, setRevisionNote] = useState("");
   const [versionBusy, setVersionBusy] = useState<string | null>(null);
@@ -140,15 +143,21 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   }
 
   async function updateActionPlan(planId: string, status: string, verification_note?: string) {
+    if (planBusy) return;
+    setPlanBusy(planId);
     try {
       await api(`/api/findings/${findingId}/action-plans/${planId}`, {
         method: "PATCH",
         body: JSON.stringify({ status, verification_note }),
       });
       notify.success("Action Plan diperbarui");
+      setReturnPlanId(null);
+      setReturnNote("");
       await loadData();
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal memperbarui Action Plan");
+    } finally {
+      setPlanBusy(null);
     }
   }
 
@@ -187,9 +196,13 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     formData.append("action_plan_id", activePlanId);
 
     try {
+      if (!isApiConfigured) {
+        throw new Error(
+          "Konfigurasi VITE_API_URL belum diisi. Atur URL backend Workers pada environment Cloudflare Pages."
+        );
+      }
       const token = getToken();
-      const baseUrl = import.meta.env.VITE_API_URL || "";
-      const res = await fetch(`${baseUrl}/api/evidence/upload`, {
+      const res = await fetch(`${API_BASE}/api/evidence/upload`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
         body: formData,
@@ -209,9 +222,13 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
   async function downloadEvidence(evId: string, fileName: string) {
     try {
+      if (!isApiConfigured) {
+        throw new Error(
+          "Konfigurasi VITE_API_URL belum diisi. Atur URL backend Workers pada environment Cloudflare Pages."
+        );
+      }
       const token = getToken();
-      const baseUrl = import.meta.env.VITE_API_URL || "";
-      const res = await fetch(`${baseUrl}/api/evidence/${evId}`, {
+      const res = await fetch(`${API_BASE}/api/evidence/${evId}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       if (!res.ok) throw new Error("Gagal mengunduh file");
@@ -422,14 +439,44 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                               <div className="flex flex-wrap items-center gap-2">
                                 {user.role === "PIC" && ap.pic_id === user.id && ["Belum Jalan", "Jalan", "Perlu Perbaikan"].includes(ap.status) && (
                                   <>
-                                    {ap.status !== "Jalan" && <button type="button" onClick={() => updateActionPlan(ap.id, "Jalan")} className="rounded-lg bg-slate-600 px-3 py-2 text-xs font-bold text-white hover:bg-slate-500">Mulai / Proses</button>}
-                                    <button type="button" onClick={() => updateActionPlan(ap.id, "Selesai")} className="rounded-lg bg-teal-600 px-3 py-2 text-xs font-bold text-white hover:bg-teal-500">Kirim Verifikasi</button>
+                                    {ap.status !== "Jalan" && (
+                                      <button
+                                        type="button"
+                                        disabled={planBusy !== null}
+                                        onClick={() => updateActionPlan(ap.id, "Jalan")}
+                                        className="rounded-lg bg-slate-600 px-3 py-2 text-xs font-bold text-white hover:bg-slate-500 disabled:opacity-50"
+                                      >
+                                        {planBusy === ap.id ? "Memproses..." : "Mulai / Proses"}
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      disabled={planBusy !== null}
+                                      onClick={() => updateActionPlan(ap.id, "Selesai")}
+                                      className="rounded-lg bg-teal-600 px-3 py-2 text-xs font-bold text-white hover:bg-teal-500 disabled:opacity-50"
+                                    >
+                                      {planBusy === ap.id ? "Memproses..." : "Kirim Verifikasi"}
+                                    </button>
                                   </>
                                 )}
                                 {canReview && ap.status === "Selesai" && ap.pic_id !== user.id && (
                                   <>
-                                    <button type="button" onClick={() => updateActionPlan(ap.id, "Terverifikasi")} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500">Verifikasi</button>
-                                    <button type="button" onClick={() => { const note = window.prompt("Tuliskan catatan perbaikan untuk PIC:"); if (note?.trim()) updateActionPlan(ap.id, "Perlu Perbaikan", note); }} className="rounded-lg bg-amber-600 px-3 py-2 text-xs font-bold text-white hover:bg-amber-500">Kembalikan</button>
+                                    <button
+                                      type="button"
+                                      disabled={planBusy !== null}
+                                      onClick={() => updateActionPlan(ap.id, "Terverifikasi")}
+                                      className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                                    >
+                                      {planBusy === ap.id ? "Memproses..." : "Verifikasi"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={planBusy !== null}
+                                      onClick={() => { setReturnNote(""); setReturnPlanId(ap.id); }}
+                                      className="rounded-lg bg-amber-600 px-3 py-2 text-xs font-bold text-white hover:bg-amber-500 disabled:opacity-50"
+                                    >
+                                      Kembalikan
+                                    </button>
                                   </>
                                 )}
                                 {ap.status !== "Terverifikasi" && (user.role !== "PIC" || ap.pic_id === user.id) && (
@@ -595,6 +642,44 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
           </div>
         </div>
       </div>
+
+      {/* Modal kembalikan Action Plan */}
+      {returnPlanId && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!planBusy) setReturnPlanId(null); }} />
+          <div className="relative w-full max-w-lg rounded-2xl border border-white/10 bg-[#0d1f2d] p-6">
+            <h3 className="text-lg font-bold text-white">Kembalikan Action Plan</h3>
+            <p className="mt-1 text-xs text-slate-400">Tuliskan catatan perbaikan untuk PIC agar tindak lanjut dapat segera disesuaikan.</p>
+            <textarea
+              rows={4}
+              maxLength={2000}
+              autoFocus
+              value={returnNote}
+              onChange={(e) => setReturnNote(e.target.value)}
+              placeholder="Tuliskan catatan perbaikan untuk PIC..."
+              className="mt-3 w-full resize-y rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-teal-400 focus:outline-none"
+            />
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={planBusy !== null}
+                onClick={() => setReturnPlanId(null)}
+                className="rounded-xl bg-white/10 px-4 py-2.5 text-sm font-bold text-slate-200 hover:bg-white/20 disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={!returnNote.trim() || planBusy !== null}
+                onClick={() => updateActionPlan(returnPlanId, "Perlu Perbaikan", returnNote.trim())}
+                className="rounded-xl bg-amber-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-amber-500 disabled:opacity-50"
+              >
+                {planBusy === returnPlanId ? "Mengirim..." : "Kembalikan ke PIC"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal minta revisi */}
       {revisionOpen && (

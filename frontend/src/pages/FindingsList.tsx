@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api, getToken } from "../lib/api";
+import { API_BASE, api, getToken, isApiConfigured } from "../lib/api";
 import { notify } from "../lib/toast";
 import type { Finding, User } from "../types";
 import FindingDetail from "../components/FindingDetail";
@@ -100,9 +100,18 @@ export default function FindingsList({ user }: { user: User }) {
 
   async function handleExport() {
     try {
+      if (!isApiConfigured) {
+        throw new Error(
+          "Konfigurasi VITE_API_URL belum diisi. Atur URL backend Workers pada environment Cloudflare Pages."
+        );
+      }
       const token = getToken();
-      const base = (import.meta.env.VITE_API_URL as string | undefined) || "";
-      const res = await fetch(`${base}/api/findings/export`, {
+      const params = new URLSearchParams();
+      if (appliedQ) params.set("q", appliedQ);
+      if (status) params.set("status", status);
+      if (showArchived) params.set("archived", "1");
+      const query = params.toString();
+      const res = await fetch(`${API_BASE}/api/findings/export${query ? `?${query}` : ""}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) throw new Error("Gagal export data");
@@ -371,15 +380,16 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
   }, []);
 
   async function handleAddPt() {
-    if (!newPt) return;
+    const trimmedPt = newPt.trim();
+    if (!trimmedPt) return;
     try {
-      await api("/api/master/pt", { method: "POST", body: JSON.stringify({ nama: newPt }) });
+      await api("/api/master/pt", { method: "POST", body: JSON.stringify({ nama: trimmedPt }) });
       const r = await api<{ data: PT[] }>("/api/master/pt");
       setPts(r.data);
-      setForm({ ...form, nama_pt: newPt });
+      setForm({ ...form, nama_pt: trimmedPt });
       setNewPt("");
       setIsAddingPt(false);
-    } catch (e) { notify.error("Gagal menambah PT"); }
+    } catch (e) { notify.error(e instanceof Error ? e.message : "Gagal menambah PT"); }
   }
 
   async function submit(e: FormEvent) {

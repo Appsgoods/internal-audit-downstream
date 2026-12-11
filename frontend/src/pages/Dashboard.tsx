@@ -195,7 +195,11 @@ export default function Dashboard({ user }: { user: User }) {
         ) : (
           <div className="divide-y divide-white/5">
             {worklist.map((w) => (
-              <div key={w.id} className="flex items-center justify-between gap-3 py-3">
+              <Link
+                key={w.id}
+                to={`/findings?open=${encodeURIComponent(w.finding_id)}`}
+                className="flex items-center justify-between gap-3 py-3 px-2 -mx-2 rounded-xl hover:bg-white/5 transition-colors"
+              >
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-semibold text-slate-200 truncate">{w.judul}</div>
                   <div className="text-[11px] text-slate-400 truncate">{w.tindakan}</div>
@@ -209,7 +213,7 @@ export default function Dashboard({ user }: { user: User }) {
                   )}
                   <PillBadge text={w.status} kind="status" />
                 </div>
-              </div>
+              </Link>
             ))}
           </div>
         )}
@@ -305,7 +309,11 @@ export default function Dashboard({ user }: { user: User }) {
           ) : (
             <div className="divide-y divide-white/5">
               {data.recent.map((f: Finding) => (
-                <div key={f.id} className="flex items-center justify-between gap-3 py-3">
+                <Link
+                  key={f.id}
+                  to={`/findings?open=${encodeURIComponent(f.id)}`}
+                  className="flex items-center justify-between gap-3 py-3 px-2 -mx-2 rounded-xl hover:bg-white/5 transition-colors"
+                >
                   <div className="min-w-0 flex-1">
                     <div className="font-mono text-[10px] text-teal-500/80 font-semibold">{f.nomor}</div>
                     <div className="text-sm font-semibold text-slate-200 truncate">{f.judul}</div>
@@ -314,7 +322,7 @@ export default function Dashboard({ user }: { user: User }) {
                     <PillBadge text={f.prioritas} kind="prioritas" />
                     <PillBadge text={f.status} kind="status" />
                   </div>
-                </div>
+                </Link>
               ))}
             </div>
           )}

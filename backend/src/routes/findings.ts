@@ -61,19 +61,62 @@ app.get("/pics", async (c) => {
   return c.json({ data: rows.results });
 });
 
-app.get("/export", async (c) => {
-  const user = c.get("user");
-  const where = ["f.archived_at IS NULL"];
+function buildFindingFilters(
+  getQuery: (key: string) => string | undefined,
+  user: { id: string; role: string }
+): { error?: string; whereSql: string; binds: unknown[] } {
+  const q = (getQuery("q") || "").trim().slice(0, 150);
+  const status = getQuery("status") || "";
+  const priority = getQuery("prioritas") || "";
+  const wantsArchived = getQuery("archived") === "1" && user.role === "Admin";
+  const where = [wantsArchived ? "f.archived_at IS NOT NULL" : "f.archived_at IS NULL"];
   const binds: unknown[] = [];
+
+  if (q) {
+    where.push("(f.judul LIKE ? OR f.no_laporan LIKE ? OR f.nama_pt LIKE ?)");
+    binds.push(`%${q}%`, `%${q}%`, `%${q}%`);
+  }
+  if (status === "open") {
+    where.push("f.status != 'Closed'");
+  } else if (status === "overdue") {
+    const dateParts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
+    }).formatToParts(new Date());
+    const part = (type: string) => dateParts.find((item) => item.type === type)?.value || "";
+    const today = `${part("year")}-${part("month")}-${part("day")}`;
+    where.push(`EXISTS (
+      SELECT 1 FROM action_plans ap3 WHERE ap3.finding_id = f.id AND ap3.archived_at IS NULL
+      AND ap3.status != 'Terverifikasi' AND ap3.target_tanggal < ?
+    )`);
+    binds.push(today);
+  } else if (status) {
+    if (!STATUSES.includes(status)) return { error: "Filter status tidak valid", whereSql: "", binds: [] };
+    where.push("f.status = ?");
+    binds.push(status);
+  }
+
+  if (priority) {
+    if (!PRIORITIES.includes(priority)) return { error: "Filter prioritas tidak valid", whereSql: "", binds: [] };
+    where.push("f.prioritas = ?");
+    binds.push(priority);
+  }
   if (user.role === "PIC") {
-    where.push("EXISTS (SELECT 1 FROM action_plans ap WHERE ap.finding_id = f.id AND ap.pic_id = ? AND ap.archived_at IS NULL)");
+    where.push("EXISTS (SELECT 1 FROM action_plans ap2 WHERE ap2.finding_id = f.id AND ap2.pic_id = ? AND ap2.archived_at IS NULL)");
     binds.push(user.id);
   }
+
+  return { whereSql: `WHERE ${where.join(" AND ")}`, binds };
+}
+
+app.get("/export", async (c) => {
+  const user = c.get("user");
+  const filter = buildFindingFilters((key) => c.req.query(key), user);
+  if (filter.error) return c.json({ message: filter.error }, 400);
   const rows = await runQuery(c.env.DB,
     `SELECT f.no_laporan, f.periode, f.nama_pt, f.judul, f.tipe_risiko, f.prioritas,
             f.nilai_temuan, f.status, f.created_at
-     FROM findings f WHERE ${where.join(" AND ")} ORDER BY f.created_at DESC LIMIT 5000`,
-    binds).all<any>();
+     FROM findings f ${filter.whereSql} ORDER BY f.created_at DESC LIMIT 5000`,
+    filter.binds).all<any>();
   const cell = (value: unknown) => {
     let text = value == null ? "" : String(value);
     if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
@@ -149,43 +192,12 @@ app.get("/", async (c) => {
   const rawPage = Number(c.req.query("page") || 1);
   const page = Number.isFinite(rawPage) ? Math.min(100000, Math.max(1, Math.floor(rawPage))) : 1;
   const limit = 20;
-  const q = (c.req.query("q") || "").trim().slice(0, 150);
-  const status = c.req.query("status") || "";
-  const priority = c.req.query("prioritas") || "";
-  const wantsArchived = c.req.query("archived") === "1" && user.role === "Admin";
-  const where = [wantsArchived ? "f.archived_at IS NOT NULL" : "f.archived_at IS NULL"];
-  const binds: unknown[] = [];
-  if (q) { where.push("(f.judul LIKE ? OR f.no_laporan LIKE ? OR f.nama_pt LIKE ?)"); binds.push(`%${q}%`, `%${q}%`, `%${q}%`); }
-  if (status === "open") where.push("f.status != 'Closed'");
-  else if (status === "overdue") {
-    const dateParts = new Intl.DateTimeFormat("en-US", {
-      timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
-    }).formatToParts(new Date());
-    const part = (type: string) => dateParts.find((item) => item.type === type)?.value || "";
-    const today = `${part("year")}-${part("month")}-${part("day")}`;
-    where.push(`EXISTS (
-      SELECT 1 FROM action_plans ap3 WHERE ap3.finding_id = f.id AND ap3.archived_at IS NULL
-      AND ap3.status != 'Terverifikasi' AND ap3.target_tanggal < ?
-    )`);
-    binds.push(today);
-  }
-  else if (status) {
-    if (!STATUSES.includes(status)) return c.json({ message: "Filter status tidak valid" }, 400);
-    where.push("f.status = ?"); binds.push(status);
-  }
-  if (priority) {
-    if (!PRIORITIES.includes(priority)) return c.json({ message: "Filter prioritas tidak valid" }, 400);
-    where.push("f.prioritas = ?"); binds.push(priority);
-  }
-  if (user.role === "PIC") {
-    where.push("EXISTS (SELECT 1 FROM action_plans ap2 WHERE ap2.finding_id = f.id AND ap2.pic_id = ? AND ap2.archived_at IS NULL)");
-    binds.push(user.id);
-  }
-  const whereSql = "WHERE " + where.join(" AND ");
-  const totalRow = await runQuery(c.env.DB, `SELECT COUNT(*) AS n FROM findings f ${whereSql}`, binds).first<{ n: number }>();
+  const filter = buildFindingFilters((key) => c.req.query(key), user);
+  if (filter.error) return c.json({ message: filter.error }, 400);
+  const totalRow = await runQuery(c.env.DB, `SELECT COUNT(*) AS n FROM findings f ${filter.whereSql}`, filter.binds).first<{ n: number }>();
   const rows = await runQuery(c.env.DB,
-    `SELECT f.* FROM findings f ${whereSql} ORDER BY f.created_at DESC LIMIT ? OFFSET ?`,
-    [...binds, limit, (page - 1) * limit]).all<any>();
+    `SELECT f.* FROM findings f ${filter.whereSql} ORDER BY f.created_at DESC LIMIT ? OFFSET ?`,
+    [...filter.binds, limit, (page - 1) * limit]).all<any>();
   const list = (rows.results ?? []) as any[];
 
   // Agregasi diskusi untuk daftar temuan (jumlah + komentar terakhir) dengan filter visibilitas PIC.

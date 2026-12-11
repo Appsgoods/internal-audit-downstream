@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "../lib/api";
 import type { AuditLog } from "../types";
 
@@ -20,9 +20,11 @@ export default function AuditLogs() {
   const [appliedQ, setAppliedQ] = useState("");
   const [action, setAction] = useState("");
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadLogs = useCallback(() => {
     setLoading(true);
+    setError(null);
     const params = new URLSearchParams({ page: String(page), page_size: "25" });
     if (appliedQ) params.set("q", appliedQ);
     if (action) params.set("action", action);
@@ -33,9 +35,15 @@ export default function AuditLogs() {
         setTotal(res.total);
         setPages(res.pages);
       })
-      .catch(console.error)
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : "Gagal memuat audit log");
+      })
       .finally(() => setLoading(false));
   }, [page, appliedQ, action]);
+
+  useEffect(() => {
+    loadLogs();
+  }, [loadLogs]);
 
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -64,6 +72,13 @@ export default function AuditLogs() {
         </select>
         <button type="submit" className="bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl px-5 py-2.5 text-sm">Cari</button>
       </form>
+
+      {error && (
+        <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300 flex items-center justify-between gap-3">
+          <span>{error}</span>
+          <button type="button" onClick={loadLogs} className="underline font-bold whitespace-nowrap">Coba lagi</button>
+        </div>
+      )}
 
       <div className="glass-panel rounded-2xl overflow-hidden">
         {loading ? (
