@@ -14,6 +14,44 @@ function runQuery(db: D1Database, sql: string, binds: unknown[]) {
   return binds.length ? statement.bind(...binds) : statement;
 }
 
+// Menyimpan snapshot kondisi temuan sebelum perubahan agar Admin dapat memulihkan versi.
+async function snapshotFinding(
+  db: D1Database,
+  findingId: string,
+  userId: string,
+  userName: string,
+  reason: string
+) {
+  try {
+    const finding = await db.prepare("SELECT * FROM findings WHERE id = ?").bind(findingId).first<any>();
+    if (!finding) return;
+    const plans = await db.prepare(
+      "SELECT * FROM action_plans WHERE finding_id = ? AND archived_at IS NULL"
+    ).bind(findingId).all<any>();
+    const snapshot = JSON.stringify({ finding, plans: plans.results ?? [], snapshot_at: new Date().toISOString() });
+    await db.prepare(
+      `INSERT INTO finding_versions (id, finding_id, snapshot, changed_by, changed_by_nama, reason, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).bind(crypto.randomUUID(), findingId, snapshot, userId, userName, reason, new Date().toISOString()).run();
+  } catch (error) {
+    console.error("snapshotFinding failed:", error);
+  }
+}
+
+async function addFindingActivity(
+  db: D1Database,
+  findingId: string,
+  user: { id: string; role: string },
+  activityType: string,
+  detail: string | null,
+  statusAfter: string | null
+) {
+  await db.prepare(
+    `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).bind(crypto.randomUUID(), findingId, user.id, user.role, activityType, detail, statusAfter, new Date().toISOString()).run();
+}
+
 app.get("/pics", async (c) => {
   if (c.get("user").role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
   const rows = await c.env.DB.prepare(
@@ -90,7 +128,19 @@ app.get("/:id", async (c) => {
      WHERE ap.finding_id = ? AND ap.archived_at IS NULL${user.role === "PIC" ? " AND ap.pic_id = ?" : ""}
      ORDER BY a.created_at DESC LIMIT 200`,
     user.role === "PIC" ? [id, user.id] : [id]).all();
-  return c.json({ data: { ...finding, action_plans: plans.results || [], evidence_files: evidence.results || [], activities: activities.results || [] } });
+  const findingActivities = await c.env.DB.prepare(
+    `SELECT fa.id, fa.finding_id, fa.actor_user_id, fa.actor_role, fa.activity_type,
+            fa.detail, fa.status_after, fa.created_at, u.nama AS actor_nama
+     FROM finding_activities fa JOIN users u ON u.id = fa.actor_user_id
+     WHERE fa.finding_id = ? ORDER BY fa.created_at DESC LIMIT 200`
+  ).bind(id).all();
+  return c.json({ data: {
+    ...finding,
+    action_plans: plans.results || [],
+    evidence_files: evidence.results || [],
+    activities: activities.results || [],
+    finding_activities: findingActivities.results || [],
+  } });
 });
 
 app.get("/", async (c) => {
@@ -134,9 +184,39 @@ app.get("/", async (c) => {
   const totalRow = await runQuery(c.env.DB, `SELECT COUNT(*) AS n FROM findings f ${whereSql}`, binds).first<{ n: number }>();
   const rows = await runQuery(c.env.DB,
     `SELECT f.* FROM findings f ${whereSql} ORDER BY f.created_at DESC LIMIT ? OFFSET ?`,
-    [...binds, limit, (page - 1) * limit]).all();
+    [...binds, limit, (page - 1) * limit]).all<any>();
+  const list = (rows.results ?? []) as any[];
+
+  // Agregasi diskusi untuk daftar temuan (jumlah + komentar terakhir) dengan filter visibilitas PIC.
+  if (list.length) {
+    const ids = list.map((row) => row.id);
+    const placeholders = ids.map(() => "?").join(",");
+    const picFilter = user.role === "PIC"
+      ? " AND (c.action_plan_id IS NULL OR EXISTS (SELECT 1 FROM action_plans apx WHERE apx.id = c.action_plan_id AND apx.pic_id = ?))"
+      : "";
+    const agg = await c.env.DB.prepare(
+      `SELECT finding_id, content AS last_comment, created_at AS last_comment_at,
+              nama AS last_comment_by, cnt AS comment_count
+       FROM (
+         SELECT c.finding_id, c.content, c.created_at, u.nama,
+           COUNT(*) OVER (PARTITION BY c.finding_id) AS cnt,
+           ROW_NUMBER() OVER (PARTITION BY c.finding_id ORDER BY c.created_at DESC) AS rn
+         FROM comments c JOIN users u ON u.id = c.user_id
+         WHERE c.deleted_at IS NULL AND c.finding_id IN (${placeholders})${picFilter}
+       ) WHERE rn = 1`
+    ).bind(...ids, ...(user.role === "PIC" ? [user.id] : [])).all<any>();
+    const aggMap = new Map<string, any>((agg.results ?? []).map((row) => [row.finding_id, row]));
+    for (const row of list) {
+      const a = aggMap.get(row.id);
+      row.comment_count = a?.comment_count ?? 0;
+      row.last_comment = a?.last_comment ?? null;
+      row.last_comment_at = a?.last_comment_at ?? null;
+      row.last_comment_by = a?.last_comment_by ?? null;
+    }
+  }
+
   const total = totalRow?.n ?? 0;
-  return c.json({ data: rows.results, page, total, total_pages: Math.ceil(total / limit) });
+  return c.json({ data: list, page, total, total_pages: Math.ceil(total / limit) });
 });
 
 app.post("/", async (c) => {
@@ -154,23 +234,15 @@ app.post("/", async (c) => {
   const priority = String(b.prioritas || "Sedang");
   const risk = String(b.tipe_risiko || "Operasional");
   const amount = Number(b.nilai_temuan ?? 0);
-  const likelihood = b.likelihood === undefined || b.likelihood === null || b.likelihood === "" ? null : Number(b.likelihood);
-  const impact = b.impact === undefined || b.impact === null || b.impact === "" ? null : Number(b.impact);
-  const sumber = String(b.sumber || "").trim();
-  const tanggalAudit = String(b.tanggal_audit || "").trim();
   if (!judul || !deskripsi || !actionPlan || !picId || !target || !noLaporan || !periode || !namaPt)
     return c.json({ message: "Semua field wajib harus diisi" }, 400);
   if (judul.length > 250 || deskripsi.length > 10000 || actionPlan.length > 10000 ||
-      noLaporan.length > 100 || periode.length > 50 || namaPt.length > 150 || sumber.length > 100)
+      noLaporan.length > 100 || periode.length > 50 || namaPt.length > 150)
     return c.json({ message: "Panjang salah satu field melebihi batas yang diizinkan" }, 400);
   if (!isValidDate(target)) return c.json({ message: "Tanggal target tidak valid" }, 400);
-  if (tanggalAudit && !isValidDate(tanggalAudit)) return c.json({ message: "Tanggal audit tidak valid" }, 400);
   if (!PRIORITIES.includes(priority) || !RISK_TYPES.includes(risk))
     return c.json({ message: "Prioritas atau tipe risiko tidak valid" }, 400);
   if (!Number.isFinite(amount) || amount < 0) return c.json({ message: "Nilai temuan tidak valid" }, 400);
-  const validScore = (value: number | null) => value === null || (Number.isInteger(value) && value >= 1 && value <= 5);
-  if (!validScore(likelihood) || !validScore(impact))
-    return c.json({ message: "Likelihood dan impact harus bernilai 1 sampai 5" }, 400);
   const pic = await c.env.DB.prepare(
     "SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1"
   ).bind(picId).first();
@@ -182,13 +254,17 @@ app.post("/", async (c) => {
   const nomor = `IA-${now.slice(0,10).replace(/-/g,"")}-${crypto.randomUUID().slice(0,8).toUpperCase()}`;
   await c.env.DB.batch([
     c.env.DB.prepare(`INSERT INTO findings
-      (id, nomor, no_laporan, periode, nama_pt, judul, deskripsi, action_plan, prioritas, tipe_risiko, nilai_temuan, likelihood, impact, sumber, tanggal_audit, status, created_by, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Open', ?, ?, ?)`)
-      .bind(findingId, nomor, noLaporan, periode, namaPt, judul, deskripsi, actionPlan, priority, risk, amount, likelihood, impact, sumber || null, tanggalAudit || null, user.id, now, now),
+      (id, nomor, no_laporan, periode, nama_pt, judul, deskripsi, action_plan, prioritas, tipe_risiko, nilai_temuan, status, created_by, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Open', ?, ?, ?)`)
+      .bind(findingId, nomor, noLaporan, periode, namaPt, judul, deskripsi, actionPlan, priority, risk, amount, user.id, now, now),
     c.env.DB.prepare(`INSERT INTO action_plans
       (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, created_at, updated_at)
       VALUES (?, ?, ?, 'Korektif', ?, ?, 'Belum Jalan', ?, ?)`)
       .bind(planId, findingId, actionPlan, picId, target, now, now),
+    c.env.DB.prepare(`INSERT INTO finding_activities
+      (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
+      VALUES (?, ?, ?, ?, 'FINDING_CREATE', ?, 'Open', ?)`)
+      .bind(crypto.randomUUID(), findingId, user.id, user.role, `Temuan dibuat: ${judul}`, now),
   ]);
   await writeLog(c.env.DB, user, "CREATE_FINDING", `Membuat temuan: ${judul} (${nomor})`);
   await createNotification(c.env.DB, {
@@ -214,8 +290,7 @@ app.patch("/:id", async (c) => {
   const allowed: Record<string, string> = {
     judul: "judul", deskripsi: "deskripsi", action_plan: "action_plan", no_laporan: "no_laporan",
     periode: "periode", nama_pt: "nama_pt", prioritas: "prioritas", tipe_risiko: "tipe_risiko",
-    nilai_temuan: "nilai_temuan", likelihood: "likelihood", impact: "impact", sumber: "sumber",
-    tanggal_audit: "tanggal_audit",
+    nilai_temuan: "nilai_temuan",
   };
   const updates: string[] = [];
   const values: unknown[] = [];
@@ -245,21 +320,6 @@ app.patch("/:id", async (c) => {
     if (key === "nilai_temuan") {
       value = Number(value);
       if (!Number.isFinite(value) || Number(value) < 0) return c.json({ message: "Nilai temuan tidak valid" }, 400);
-    }
-    if (key === "likelihood" || key === "impact") {
-      value = value === "" || value === null ? null : Number(value);
-      if (value !== null && (!Number.isInteger(value) || Number(value) < 1 || Number(value) > 5))
-        return c.json({ message: "Likelihood dan impact harus bernilai 1 sampai 5" }, 400);
-    }
-    if (key === "sumber") {
-      value = String(value || "").trim();
-      if (String(value).length > 100) return c.json({ message: "Sumber melebihi batas karakter" }, 400);
-      if (!value) value = null;
-    }
-    if (key === "tanggal_audit") {
-      value = String(value || "").trim();
-      if (!value) value = null;
-      else if (!isValidDate(String(value))) return c.json({ message: "Tanggal audit tidak valid" }, 400);
     }
     updates.push(`${column} = ?`); values.push(value);
   }
@@ -296,6 +356,8 @@ app.patch("/:id", async (c) => {
     }
   }
 
+  await snapshotFinding(c.env.DB, id, user.id, user.nama, "Sebelum edit temuan");
+
   updates.push("updated_at = ?");
   values.push(now);
   values.push(id);
@@ -324,6 +386,7 @@ app.patch("/:id", async (c) => {
   }
   const result = await c.env.DB.batch(statements);
   if (result.some((item) => !item.success)) return c.json({ message: "Perubahan temuan gagal disimpan" }, 500);
+  await addFindingActivity(c.env.DB, id, user, "FINDING_EDIT", "Data temuan diperbarui", null);
   await writeLog(c.env.DB, user, "EDIT_FINDING", `Mengedit temuan ID: ${id}`);
   if (picId !== undefined && plan) {
     await createNotification(c.env.DB, {
@@ -367,6 +430,175 @@ app.patch("/:id/restore", async (c) => {
   ]);
   await writeLog(c.env.DB, user, "RESTORE_FINDING", `Memulihkan temuan ID: ${id}`);
   return c.json({ message: "Temuan dipulihkan" });
+});
+
+// Alur kerja level temuan: verifikasi & tutup, minta revisi, atau tutup manual.
+app.post("/:id/workflow", async (c) => {
+  const user = c.get("user");
+  if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
+  const id = c.req.param("id");
+  const finding = await c.env.DB.prepare(
+    "SELECT id, status, created_by FROM findings WHERE id = ? AND archived_at IS NULL"
+  ).bind(id).first<{ id: string; status: string; created_by: string }>();
+  if (!finding) return c.json({ message: "Temuan tidak ditemukan" }, 404);
+
+  const body = await c.req.json<any>().catch(() => ({}));
+  const action = String(body.action || "");
+  const note = typeof body.note === "string" ? body.note.trim().slice(0, 2000) : "";
+  if (!["verify", "request_revision", "close"].includes(action))
+    return c.json({ message: "Aksi alur temuan tidak valid" }, 400);
+  if (action === "close" && user.role !== "Admin")
+    return c.json({ message: "Hanya Admin yang dapat menutup temuan secara manual" }, 403);
+
+  const now = new Date().toISOString();
+  const plans = await c.env.DB.prepare(
+    "SELECT id, status FROM action_plans WHERE finding_id = ? AND archived_at IS NULL"
+  ).bind(id).all<{ id: string; status: string }>();
+  const planList = plans.results ?? [];
+
+  if (action === "verify") {
+    const unfinished = planList.filter((p) => p.status !== "Terverifikasi").length;
+    if (!planList.length) return c.json({ message: "Temuan belum memiliki Action Plan untuk diverifikasi" }, 409);
+    if (unfinished > 0)
+      return c.json({ message: `Masih ada ${unfinished} Action Plan yang belum terverifikasi. Verifikasi Action Plan terlebih dahulu.` }, 409);
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        `UPDATE findings SET status = 'Closed', verified_by = ?, verified_at = ?, closed_by = ?,
+         closed_at = ?, revision_note = NULL, updated_at = ? WHERE id = ? AND archived_at IS NULL`
+      ).bind(user.id, now, user.id, now, now, id),
+      c.env.DB.prepare(
+        `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
+         VALUES (?, ?, ?, ?, 'FINDING_VERIFY', ?, 'Closed', ?)`
+      ).bind(crypto.randomUUID(), id, user.id, user.role, note || "Temuan diverifikasi dan ditutup", now),
+    ]);
+    await writeLog(c.env.DB, user, "VERIFY_FINDING", `Memverifikasi dan menutup temuan ID: ${id}`);
+    await createNotification(c.env.DB, {
+      userId: finding.created_by,
+      findingId: id,
+      type: "FINDING_CLOSED",
+      title: "Temuan ditutup",
+      message: "Temuan telah diverifikasi dan ditutup.",
+    });
+    return c.json({ message: "Temuan berhasil diverifikasi dan ditutup", status: "Closed" });
+  }
+
+  if (action === "close") {
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        "UPDATE findings SET status = 'Closed', closed_by = ?, closed_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL"
+      ).bind(user.id, now, now, id),
+      c.env.DB.prepare(
+        `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
+         VALUES (?, ?, ?, ?, 'FINDING_CLOSE', ?, 'Closed', ?)`
+      ).bind(crypto.randomUUID(), id, user.id, user.role, note || "Temuan ditutup oleh Admin", now),
+    ]);
+    await writeLog(c.env.DB, user, "CLOSE_FINDING", `Menutup temuan ID: ${id}`);
+    return c.json({ message: "Temuan ditutup", status: "Closed" });
+  }
+
+  // request_revision
+  if (!note) return c.json({ message: "Catatan revisi wajib diisi" }, 400);
+  const reopenPlans = planList.filter((p) => p.status === "Selesai" || p.status === "Terverifikasi");
+  const statements = [
+    c.env.DB.prepare(
+      "UPDATE findings SET status = 'Perlu Perbaikan', revision_note = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL"
+    ).bind(note, now, id),
+    c.env.DB.prepare(
+      `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
+       VALUES (?, ?, ?, ?, 'FINDING_REVISION', ?, 'Perlu Perbaikan', ?)`
+    ).bind(crypto.randomUUID(), id, user.id, user.role, note, now),
+  ];
+  for (const p of reopenPlans) {
+    statements.push(
+      c.env.DB.prepare(
+        `UPDATE action_plans SET status = 'Perlu Perbaikan', verified_by = ?, verified_at = NULL,
+         verification_note = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL`
+      ).bind(user.id, note, now, p.id),
+      c.env.DB.prepare(
+        `INSERT INTO action_plan_activities (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
+         VALUES (?, ?, ?, ?, 'AUDITOR_RETURN', ?, 'Perlu Perbaikan', ?)`
+      ).bind(crypto.randomUUID(), p.id, user.id, user.role, note, now),
+    );
+  }
+  await c.env.DB.batch(statements);
+  await writeLog(c.env.DB, user, "REQUEST_FINDING_REVISION", `Meminta revisi temuan ID: ${id}`);
+
+  const recipients = new Set<string>();
+  if (finding.created_by) recipients.add(finding.created_by);
+  const picRows = await c.env.DB.prepare(
+    "SELECT DISTINCT ap.pic_id FROM action_plans ap WHERE ap.finding_id = ? AND ap.archived_at IS NULL"
+  ).bind(id).all<{ pic_id: string }>();
+  for (const row of picRows.results ?? []) recipients.add(row.pic_id);
+  for (const recipient of recipients) {
+    await createNotification(c.env.DB, {
+      userId: recipient,
+      findingId: id,
+      type: "FINDING_REVISION",
+      title: "Temuan perlu revisi",
+      message: note,
+    });
+  }
+  return c.json({ message: "Permintaan revisi dikirim", status: "Perlu Perbaikan" });
+});
+
+// Riwayat versi temuan (Admin/Auditor dapat melihat, Admin dapat memulihkan).
+app.get("/:id/versions", async (c) => {
+  const user = c.get("user");
+  if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
+  const id = c.req.param("id");
+  const exists = await c.env.DB.prepare("SELECT id FROM findings WHERE id = ?").bind(id).first();
+  if (!exists) return c.json({ message: "Temuan tidak ditemukan" }, 404);
+  const rows = await c.env.DB.prepare(
+    `SELECT id, changed_by, changed_by_nama, reason, created_at
+     FROM finding_versions WHERE finding_id = ? ORDER BY created_at DESC LIMIT 100`
+  ).bind(id).all();
+  return c.json({ data: rows.results ?? [] });
+});
+
+app.patch("/:id/versions/:versionId/restore", async (c) => {
+  const user = c.get("user");
+  if (user.role !== "Admin") return c.json({ message: "Hanya Admin yang dapat memulihkan versi" }, 403);
+  const id = c.req.param("id");
+  const versionId = c.req.param("versionId");
+  const version = await c.env.DB.prepare(
+    "SELECT snapshot FROM finding_versions WHERE id = ? AND finding_id = ?"
+  ).bind(versionId, id).first<{ snapshot: string }>();
+  if (!version) return c.json({ message: "Versi tidak ditemukan" }, 404);
+  let snapshot: any;
+  try {
+    snapshot = JSON.parse(version.snapshot);
+  } catch {
+    return c.json({ message: "Data versi tidak valid" }, 400);
+  }
+  const f = snapshot.finding ?? {};
+  if (!f.judul || !f.deskripsi) return c.json({ message: "Snapshot versi tidak lengkap" }, 400);
+
+  await snapshotFinding(c.env.DB, id, user.id, user.nama, "Sebelum restore versi");
+  const now = new Date().toISOString();
+  const statements = [
+    c.env.DB.prepare(
+      `UPDATE findings SET judul = ?, deskripsi = ?, action_plan = ?, no_laporan = ?, periode = ?,
+       nama_pt = ?, prioritas = ?, tipe_risiko = ?, nilai_temuan = ?, updated_at = ?
+       WHERE id = ? AND archived_at IS NULL`
+    ).bind(f.judul, f.deskripsi, f.action_plan ?? null, f.no_laporan ?? null, f.periode ?? null,
+      f.nama_pt ?? null, f.prioritas ?? "Sedang", f.tipe_risiko ?? "Operasional", f.nilai_temuan ?? 0, now, id),
+    c.env.DB.prepare(
+      `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
+       VALUES (?, ?, ?, ?, 'FINDING_RESTORE_VERSION', ?, NULL, ?)`
+    ).bind(crypto.randomUUID(), id, user.id, user.role, `Memulihkan versi ${versionId}`, now),
+  ];
+  const primaryPlan = await c.env.DB.prepare(
+    "SELECT id, status FROM action_plans WHERE finding_id = ? AND archived_at IS NULL ORDER BY created_at ASC LIMIT 1"
+  ).bind(id).first<{ id: string; status: string }>();
+  if (primaryPlan && primaryPlan.status !== "Terverifikasi" && f.action_plan) {
+    statements.push(
+      c.env.DB.prepare("UPDATE action_plans SET tindakan = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL")
+        .bind(String(f.action_plan), now, primaryPlan.id)
+    );
+  }
+  await c.env.DB.batch(statements);
+  await writeLog(c.env.DB, user, "RESTORE_FINDING_VERSION", `Memulihkan versi ${versionId} pada temuan ${id}`);
+  return c.json({ message: "Versi temuan dipulihkan" });
 });
 
 

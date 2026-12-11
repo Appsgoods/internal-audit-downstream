@@ -33,6 +33,11 @@ export const findings = sqliteTable("findings", {
   prioritas: text("prioritas").notNull().default("Sedang"),
   status: text("status").notNull().default("Open"),
   createdBy: text("created_by").notNull().references(() => users.id),
+  verifiedBy: text("verified_by").references(() => users.id),
+  verifiedAt: text("verified_at"),
+  closedBy: text("closed_by").references(() => users.id),
+  closedAt: text("closed_at"),
+  revisionNote: text("revision_note"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at"),
   archivedAt: text("archived_at"),
@@ -161,3 +166,24 @@ export const loginAttemptsV2 = sqliteTable("login_attempts_v2", {
   failedCount: integer("failed_count").notNull().default(0),
   lockedUntil: text("locked_until"),
 });
+
+export const findingVersions = sqliteTable("finding_versions", {
+  id: text("id").primaryKey(),
+  findingId: text("finding_id").notNull().references(() => findings.id),
+  snapshot: text("snapshot").notNull(),
+  changedBy: text("changed_by").references(() => users.id),
+  changedByNama: text("changed_by_nama"),
+  reason: text("reason"),
+  createdAt: text("created_at").notNull(),
+}, (t) => [index("finding_versions_finding_idx").on(t.findingId, t.createdAt)]);
+
+export const findingActivities = sqliteTable("finding_activities", {
+  id: text("id").primaryKey(),
+  findingId: text("finding_id").notNull().references(() => findings.id),
+  actorUserId: text("actor_user_id").notNull().references(() => users.id),
+  actorRole: text("actor_role").notNull(),
+  activityType: text("activity_type").notNull(),
+  detail: text("detail"),
+  statusAfter: text("status_after"),
+  createdAt: text("created_at").notNull(),
+}, (t) => [index("finding_activities_finding_idx").on(t.findingId, t.createdAt)]);

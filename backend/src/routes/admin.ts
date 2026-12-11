@@ -153,4 +153,41 @@ app.patch("/users/:id", async (c) => {
   return c.json({ message: "User diperbarui" });
 });
 
+// Unduh backup snapshot seluruh data inti (JSON). Password hash & session_version tidak disertakan.
+app.get("/backup", async (c) => {
+  const tables = [
+    "users", "findings", "action_plans", "action_plan_activities", "evidence_files",
+    "comments", "audit_logs", "master_pt", "notifications", "monthly_cutoffs",
+    "monthly_cutoff_items", "finding_versions", "finding_activities",
+  ];
+  const data: Record<string, unknown[]> = {};
+  const counts: Record<string, number> = {};
+  for (const table of tables) {
+    const rows = await c.env.DB.prepare(`SELECT * FROM ${table}`).all<any>();
+    let items = rows.results ?? [];
+    if (table === "users") {
+      items = items.map(({ password_hash, session_version, ...rest }) => rest);
+    }
+    data[table] = items;
+    counts[table] = items.length;
+  }
+  await writeLog(c.env.DB, c.get("user"), "BACKUP_EXPORT", "Mengunduh backup data (JSON)");
+  return c.json({ app: "IA-DS", exported_at: new Date().toISOString(), counts, data });
+});
+
+// Ringkasan seluruh bukti untuk pengelolaan kapasitas R2.
+app.get("/evidence", async (c) => {
+  const rows = await c.env.DB.prepare(`SELECT ef.id, ef.file_name, ef.content_type, ef.size_bytes, ef.created_at,
+      ef.finding_id, ef.action_plan_id, f.judul AS finding_judul, f.nomor,
+      u.nama AS uploaded_by_nama
+    FROM evidence_files ef
+    JOIN findings f ON f.id = ef.finding_id
+    JOIN users u ON u.id = ef.uploaded_by
+    ORDER BY ef.created_at DESC LIMIT 1000`).all();
+  const total = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes), 0) AS bytes FROM evidence_files"
+  ).first<{ n: number; bytes: number }>();
+  return c.json({ data: rows.results ?? [], total_count: total?.n ?? 0, total_bytes: total?.bytes ?? 0 });
+});
+
 export default app;

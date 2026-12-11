@@ -1,32 +1,102 @@
-import { FormEvent, useEffect, useState, useRef } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api } from "../lib/api";
-import type { User, Comment, Finding } from "../types";
+import { api, getToken } from "../lib/api";
+import { notify } from "../lib/toast";
+import type { Comment, Finding, FindingVersion, User } from "../types";
+
+const PRIORITY: Record<string, { badge: string; label: string; desc: string }> = {
+  Tinggi: {
+    badge: "bg-red-500/15 text-red-200 border-red-500/40",
+    label: "Prioritas Tinggi",
+    desc: "Perlu tindak lanjut segera. Berpotensi berdampak signifikan pada operasional, kepatuhan, atau keuangan.",
+  },
+  Sedang: {
+    badge: "bg-amber-500/15 text-amber-200 border-amber-500/40",
+    label: "Prioritas Sedang",
+    desc: "Ditindaklanjuti sesuai target yang disepakati tanpa mengabaikan risiko yang ada.",
+  },
+  Rendah: {
+    badge: "bg-emerald-500/15 text-emerald-200 border-emerald-500/40",
+    label: "Prioritas Rendah",
+    desc: "Dapat dijadwalkan pada siklus perbaikan berikutnya.",
+  },
+};
+
+const STATUS_HELP: Record<string, string> = {
+  Open: "Temuan baru dibuat dan menunggu PIC memulai tindak lanjut.",
+  "In Progress": "PIC sedang mengerjakan tindak lanjut.",
+  "Menunggu Verifikasi": "PIC telah mengirim tindak lanjut; menunggu verifikasi Auditor/Admin.",
+  "Perlu Perbaikan": "Tindak lanjut dikembalikan untuk diperbaiki PIC.",
+  Closed: "Temuan telah diverifikasi dan ditutup.",
+};
+
+const ACTIVITY_LABEL: Record<string, string> = {
+  FINDING_CREATE: "Temuan dibuat",
+  FINDING_EDIT: "Temuan diperbarui",
+  FINDING_VERIFY: "Temuan diverifikasi",
+  FINDING_CLOSE: "Temuan ditutup",
+  FINDING_REVISION: "Revisi diminta",
+  FINDING_RESTORE_VERSION: "Versi dipulihkan",
+  PIC_PROGRESS: "PIC memproses",
+  PIC_SUBMIT: "PIC kirim verifikasi",
+  AUDITOR_VERIFY: "Auditor verifikasi",
+  AUDITOR_RETURN: "Auditor kembalikan",
+  AUDITOR_EDIT: "Auditor edit",
+  EVIDENCE_UPLOAD: "Bukti diunggah",
+  EVIDENCE_DELETE: "Bukti dihapus",
+};
+
+const STATUS_BADGE: Record<string, string> = {
+  Open: "bg-blue-500/20 text-blue-200 border-blue-500/40",
+  "In Progress": "bg-cyan-500/20 text-cyan-200 border-cyan-500/40",
+  "Menunggu Verifikasi": "bg-purple-500/20 text-purple-200 border-purple-500/40",
+  "Perlu Perbaikan": "bg-amber-500/20 text-amber-200 border-amber-500/40",
+  Closed: "bg-emerald-500/20 text-emerald-200 border-emerald-500/40",
+};
+
+function fmtDate(value?: string | null) {
+  return value ? new Date(value).toLocaleString("id-ID") : "-";
+}
 
 export default function FindingDetail({ findingId, user, onClose }: { findingId: string; user: User; onClose: () => void; }) {
   const [finding, setFinding] = useState<Finding | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
+  const [versions, setVersions] = useState<FindingVersion[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  
+
   const [newComment, setNewComment] = useState("");
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  
+
   const [uploading, setUploading] = useState<string | null>(null);
+  const [evidenceBusy, setEvidenceBusy] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [activePlanId, setActivePlanId] = useState<string | null>(null);
+
+  const [workflowBusy, setWorkflowBusy] = useState<string | null>(null);
+  const [revisionOpen, setRevisionOpen] = useState(false);
+  const [revisionNote, setRevisionNote] = useState("");
+  const [versionBusy, setVersionBusy] = useState<string | null>(null);
+
+  const canReview = user.role === "Admin" || user.role === "Auditor";
 
   async function loadData() {
     setLoading(true);
     try {
-      const [fRes, cRes] = await Promise.all([
-        api<{ data: Finding }>(`/api/findings/${findingId}`),
-        api<{ data: Comment[] }>(`/api/comments/${findingId}`),
-      ]);
+      const tasks: Promise<unknown>[] = [
+        api<{ data: Finding }>(`/api/findings/${findingId}`).then((res) => setFinding(res.data)),
+        api<{ data: Comment[] }>(`/api/comments/${findingId}`).then((res) => setComments(res.data || [])),
+      ];
+      if (user.role !== "PIC") {
+        tasks.push(
+          api<{ data: FindingVersion[] }>(`/api/findings/${findingId}/versions`)
+            .then((res) => setVersions(res.data || []))
+            .catch(() => setVersions([]))
+        );
+      }
+      await Promise.all(tasks);
       setError(null);
-      setFinding(fRes.data);
-      setComments(cRes.data || []);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal memuat detail");
     } finally {
@@ -34,7 +104,20 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     }
   }
 
+  async function refreshComments() {
+    try {
+      const res = await api<{ data: Comment[] }>(`/api/comments/${findingId}`);
+      setComments(res.data || []);
+    } catch { /* diamkan polling error */ }
+  }
+
   useEffect(() => { loadData(); }, [findingId]);
+
+  // Sinkronisasi diskusi mendekati real-time lewat polling ringan.
+  useEffect(() => {
+    const timer = window.setInterval(refreshComments, 15000);
+    return () => window.clearInterval(timer);
+  }, [findingId]);
 
   async function submitComment(e: FormEvent) {
     e.preventDefault();
@@ -43,14 +126,16 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     try {
       if (editingCommentId) {
         await api("/api/comments/" + findingId + "/" + editingCommentId, { method: "PATCH", body: JSON.stringify({ content: newComment }) });
+        notify.success("Komentar diperbarui");
       } else {
         await api("/api/comments/" + findingId, { method: "POST", body: JSON.stringify({ content: newComment }) });
+        notify.success("Komentar terkirim");
       }
       setNewComment("");
       setEditingCommentId(null);
-      await loadData(); 
+      await refreshComments();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Gagal kirim komentar");
+      notify.error(e instanceof Error ? e.message : "Gagal kirim komentar");
     } finally { setSubmitting(false); }
   }
 
@@ -60,9 +145,28 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
         method: "PATCH",
         body: JSON.stringify({ status, verification_note }),
       });
+      notify.success("Action Plan diperbarui");
       await loadData();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Gagal memperbarui Action Plan");
+      notify.error(e instanceof Error ? e.message : "Gagal memperbarui Action Plan");
+    }
+  }
+
+  async function runWorkflow(action: "verify" | "request_revision" | "close", note?: string) {
+    setWorkflowBusy(action);
+    try {
+      const res = await api<{ message: string }>(`/api/findings/${findingId}/workflow`, {
+        method: "POST",
+        body: JSON.stringify({ action, note }),
+      });
+      notify.success(res.message || "Status temuan diperbarui");
+      setRevisionOpen(false);
+      setRevisionNote("");
+      await loadData();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal memperbarui status temuan");
+    } finally {
+      setWorkflowBusy(null);
     }
   }
 
@@ -74,7 +178,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file || !activePlanId) return;
-    if (file.size > 10 * 1024 * 1024) return alert("Maksimal 10MB");
+    if (file.size > 10 * 1024 * 1024) return notify.error("Maksimal 10MB");
 
     setUploading(activePlanId);
     const formData = new FormData();
@@ -83,7 +187,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     formData.append("action_plan_id", activePlanId);
 
     try {
-      const token = localStorage.getItem("ia_ds_token");
+      const token = getToken();
       const baseUrl = import.meta.env.VITE_API_URL || "";
       const res = await fetch(`${baseUrl}/api/evidence/upload`, {
         method: "POST",
@@ -94,221 +198,430 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
         const payload = await res.json().catch(() => ({}));
         throw new Error(payload.message || "Gagal upload bukti");
       }
-      alert("Bukti berhasil diunggah!");
-      loadData();
-    } catch (err) { alert(err instanceof Error ? err.message : "Gagal upload file"); } 
+      notify.success("Bukti berhasil diunggah");
+      await loadData();
+    } catch (err) { notify.error(err instanceof Error ? err.message : "Gagal upload file"); }
     finally {
       setUploading(null); setActivePlanId(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   }
 
-  // Menggunakan createPortal agar panel melayang di atas segalanya (tidak terpotong sidebar)
+  async function downloadEvidence(evId: string, fileName: string) {
+    try {
+      const token = getToken();
+      const baseUrl = import.meta.env.VITE_API_URL || "";
+      const res = await fetch(`${baseUrl}/api/evidence/${evId}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) throw new Error("Gagal mengunduh file");
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = fileName || "evidence";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 30000);
+    } catch {
+      notify.error("Gagal membuka file. Pastikan Anda memiliki akses.");
+    }
+  }
+
+  async function deleteEvidence(evId: string, fileName: string) {
+    if (!confirm(`Hapus bukti "${fileName}" secara permanen? File akan dihapus dari penyimpanan R2.`)) return;
+    setEvidenceBusy(evId);
+    try {
+      await api(`/api/evidence/${evId}`, { method: "DELETE" });
+      notify.success("Bukti dihapus dan penyimpanan R2 dibebaskan");
+      await loadData();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal menghapus bukti");
+    } finally {
+      setEvidenceBusy(null);
+    }
+  }
+
+  async function restoreVersion(versionId: string) {
+    if (!confirm("Pulihkan temuan ke versi ini? Perubahan saat ini akan disimpan sebagai versi baru terlebih dahulu.")) return;
+    setVersionBusy(versionId);
+    try {
+      await api(`/api/findings/${findingId}/versions/${versionId}/restore`, { method: "PATCH" });
+      notify.success("Versi temuan dipulihkan");
+      await loadData();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal memulihkan versi");
+    } finally {
+      setVersionBusy(null);
+    }
+  }
+
+  const plans = finding?.action_plans ?? [];
+  const allVerified = plans.length > 0 && plans.every((p) => p.status === "Terverifikasi");
+  const priority = finding ? PRIORITY[finding.prioritas] ?? PRIORITY.Sedang : PRIORITY.Sedang;
+  const combinedActivities = [
+    ...(finding?.finding_activities ?? []).map((a) => ({
+      id: a.id, actor_nama: a.actor_nama, actor_role: a.actor_role,
+      activity_type: a.activity_type, detail: a.detail, created_at: a.created_at,
+    })),
+    ...(finding?.activities ?? []).map((a) => ({
+      id: a.id, actor_nama: a.actor_nama, actor_role: a.actor_role,
+      activity_type: a.activity_type, detail: a.detail, created_at: a.created_at,
+    })),
+  ].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+
   return createPortal(
     <>
       <input type="file" ref={fileInputRef} className="hidden" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp" onChange={handleFileUpload} />
-      
-      {/* Backdrop Gelap */}
-      <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[100] transition-opacity" onClick={onClose}></div>
-      
-      {/* Panel Drawer (Full Height, Responsive Width) */}
-      <div className="fixed inset-y-0 right-0 w-full md:w-[600px] lg:w-[700px] bg-[#0d1f2d] border-l border-white/10 shadow-2xl z-[110] flex flex-col animate-slideIn">
-        
-        {/* Header Drawer */}
-        <div className="p-5 border-b border-white/10 bg-white/5 flex justify-between items-start flex-shrink-0">
-          <div>
-            <div className="text-teal-400 font-mono font-bold text-xs mb-1">
-              {finding?.no_laporan || "MEMUAT..."} | {finding?.nama_pt || ""}
+
+      <div className="fixed inset-0 z-[100] flex flex-col bg-[#0a111a]/98 backdrop-blur-md">
+        {/* Header layar penuh */}
+        <header className="flex flex-shrink-0 items-start justify-between gap-4 border-b border-white/10 bg-white/5 px-4 py-3 lg:px-8">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono font-bold">
+              <span className="text-teal-400">{finding?.no_laporan || "MEMUAT..."}</span>
+              <span className="text-slate-500">|</span>
+              <span className="text-slate-300">{finding?.nama_pt || ""}</span>
+              {finding && (
+                <span className={`rounded-full border px-2 py-0.5 font-sans text-[10px] font-bold ${STATUS_BADGE[finding.status] ?? "bg-white/10 text-slate-300 border-white/10"}`}>
+                  {finding.status}
+                </span>
+              )}
             </div>
-            <h2 className="text-xl font-black text-white leading-tight">{finding?.judul}</h2>
+            <h2 className="mt-1 truncate text-lg font-black text-white leading-tight lg:text-2xl">{finding?.judul}</h2>
           </div>
-          <button onClick={onClose} className="w-10 h-10 bg-white/5 hover:bg-white/20 rounded-full text-white flex items-center justify-center transition-colors">✕</button>
-        </div>
+          <div className="flex items-center gap-2">
+            <button onClick={loadData} disabled={loading} className="hidden h-10 items-center rounded-xl border border-white/10 bg-white/5 px-4 text-xs font-bold text-slate-200 hover:bg-white/10 disabled:opacity-50 sm:flex">
+              {loading ? "Memuat..." : "Muat ulang"}
+            </button>
+            <button onClick={onClose} className="flex h-10 w-10 items-center justify-center rounded-full bg-white/5 text-white transition-colors hover:bg-white/20" aria-label="Tutup">✕</button>
+          </div>
+        </header>
 
-        {/* Body Drawer (Scrollable) */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-6">
-          {loading ? (
-            <div className="text-center text-slate-400 py-10 font-bold animate-pulse">Memuat Detail Temuan...</div>
-          ) : error ? (
-            <div className="bg-red-500/10 text-red-300 p-4 rounded-xl border border-red-500/30">{error}</div>
-          ) : (
-            <>
-              {/* Info Temuan */}
-              <div>
-                <h3 className="text-xs font-bold text-teal-400 uppercase tracking-widest mb-2">Deskripsi & Rekomendasi</h3>
-                <div className="bg-black/30 p-4 rounded-xl border border-white/5 text-sm text-slate-300 space-y-3">
-                  <p><strong className="text-white">Temuan:</strong><br/>{finding?.deskripsi}</p>
-                  <p><strong className="text-white">Action Plan:</strong><br/>{finding?.action_plan}</p>
-                  <div className="flex flex-wrap gap-4 text-xs mt-3 pt-3 border-t border-white/10 text-slate-400">
-                    <span>Tipe: <strong className="text-slate-200">{finding?.tipe_risiko}</strong></span>
-                    <span>Nilai: <strong className="text-slate-200">Rp {(finding?.nilai_temuan || 0).toLocaleString("id-ID")}</strong></span>
-                    {finding?.likelihood && finding?.impact ? (
-                      <span>Skor Risiko: <strong className="text-slate-200">{finding.likelihood * finding.impact}</strong> (L{finding.likelihood} × I{finding.impact})</span>
-                    ) : null}
-                    {finding?.sumber ? <span>Sumber: <strong className="text-slate-200">{finding.sumber}</strong></span> : null}
-                    {finding?.tanggal_audit ? <span>Tanggal Audit: <strong className="text-slate-200">{finding.tanggal_audit}</strong></span> : null}
-                  </div>
-                </div>
-              </div>
+        {/* Isi */}
+        <div className="flex-1 overflow-y-auto">
+          <div className="mx-auto grid max-w-[1400px] gap-6 p-4 lg:grid-cols-[minmax(0,1fr)_minmax(360px,440px)] lg:p-8">
+            {/* KOLOM KIRI */}
+            <div className="space-y-6">
+              {loading && !finding ? (
+                <div className="py-20 text-center font-bold text-slate-400 animate-pulse">Memuat Detail Temuan...</div>
+              ) : error ? (
+                <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-red-300">{error}</div>
+              ) : finding && (
+                <>
+                  {/* Ringkasan */}
+                  <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+                    <div className="mb-4 flex flex-wrap items-center gap-2">
+                      <span className={`rounded-full border px-3 py-1 text-[11px] font-bold ${priority.badge}`}>{priority.label}</span>
+                      <span className={`rounded-full border px-3 py-1 text-[11px] font-bold ${STATUS_BADGE[finding.status] ?? "bg-white/10 text-slate-300 border-white/10"}`}>{finding.status}</span>
+                      <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] text-slate-300">{finding.tipe_risiko}</span>
+                      <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] text-slate-300">Nilai: Rp {(finding.nilai_temuan || 0).toLocaleString("id-ID")}</span>
+                    </div>
 
-              {/* Action Plan & Upload */}
-                            {/* DAFTAR BUKTI YANG SUDAH DIUPLOAD */}
-              {finding?.evidence_files && finding.evidence_files.length > 0 && (
-                <div className="mt-4">
-                  <h4 className="text-xs font-bold text-slate-400 mb-2">File Bukti Terlampir:</h4>
-                  <div className="space-y-2">
-                    {finding.evidence_files.map((ev) => (
-                      <div key={ev.id} className="flex items-center justify-between bg-black/20 p-3 rounded-lg border border-white/5">
-                        <div className="flex items-center gap-2">
-                          <span className="text-teal-400">📎</span>
-                          <span className="text-sm text-slate-200">{ev.file_name}</span>
+                    <div className="grid gap-3 rounded-xl border border-white/5 bg-black/30 p-4 text-sm text-slate-300">
+                      <div>
+                        <div className="text-[10px] font-bold uppercase tracking-widest text-teal-400">Arti Prioritas</div>
+                        <p className="mt-1 text-xs text-slate-300">{priority.desc}</p>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-bold uppercase tracking-widest text-teal-400">Arti Status</div>
+                        <p className="mt-1 text-xs text-slate-300">{STATUS_HELP[finding.status] ?? "-"}</p>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 space-y-3 text-sm text-slate-300">
+                      <p><strong className="text-white">No. Laporan:</strong> {finding.no_laporan} · <strong className="text-white">Periode:</strong> {finding.periode}</p>
+                      <div>
+                        <strong className="text-white">Deskripsi Temuan</strong>
+                        <p className="mt-1 whitespace-pre-wrap break-words text-slate-300">{finding.deskripsi}</p>
+                      </div>
+                      <div>
+                        <strong className="text-white">Action Plan / Rekomendasi</strong>
+                        <p className="mt-1 whitespace-pre-wrap break-words text-slate-300">{finding.action_plan}</p>
+                      </div>
+                      {finding.revision_note && (
+                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">
+                          <strong className="font-bold">Catatan revisi terakhir:</strong> {finding.revision_note}
                         </div>
+                      )}
+                      {(finding.verified_at || finding.closed_at) && (
+                        <p className="text-[11px] text-slate-500">
+                          {finding.verified_at ? `Diverifikasi: ${fmtDate(finding.verified_at)}` : ""}
+                          {finding.closed_at ? ` · Ditutup: ${fmtDate(finding.closed_at)}` : ""}
+                        </p>
+                      )}
+                    </div>
+                  </section>
+
+                  {/* Panel alur kerja */}
+                  {canReview && (
+                    <section className="rounded-2xl border border-teal-500/20 bg-teal-500/[0.04] p-5">
+                      <h3 className="text-xs font-bold uppercase tracking-widest text-teal-400">Verifikasi Temuan</h3>
+                      <p className="mt-1 text-xs text-slate-400">
+                        Gunakan panel ini untuk memverifikasi dan menutup temuan, meminta revisi, atau menutup secara manual (Admin).
+                      </p>
+                      <div className="mt-3 flex flex-wrap gap-2">
                         <button
-                          onClick={async () => {
-                            try {
-                              const token = localStorage.getItem("ia_ds_token");
-                              const baseUrl = import.meta.env.VITE_API_URL || "";
-                              const res = await fetch(`${baseUrl}/api/evidence/${ev.id}`, {
-                                headers: { Authorization: `Bearer ${token}` }
-                              });
-                              if (!res.ok) throw new Error("Gagal mengunduh file");
-                              const blob = await res.blob();
-                              const url = window.URL.createObjectURL(blob);
-                              const anchor = document.createElement("a");
-                              anchor.href = url;
-                              anchor.download = ev.file_name || "evidence";
-                              document.body.appendChild(anchor);
-                              anchor.click();
-                              anchor.remove();
-                              window.setTimeout(() => window.URL.revokeObjectURL(url), 30000);
-                            } catch (err) {
-                              alert("Gagal membuka file. Pastikan Anda memiliki akses.");
-                            }
-                          }}
-                          className="text-xs bg-teal-600 hover:bg-teal-500 text-white px-3 py-1.5 rounded-lg transition-colors font-bold"
+                          type="button"
+                          disabled={!allVerified || finding.status === "Closed" || workflowBusy !== null}
+                          onClick={() => runWorkflow("verify")}
+                          title={!allVerified ? "Semua Action Plan harus Terverifikasi sebelum menutup temuan" : ""}
+                          className="rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
                         >
-                          Buka File
+                          {workflowBusy === "verify" ? "Memproses..." : "Verifikasi & Tutup"}
                         </button>
+                        <button
+                          type="button"
+                          disabled={workflowBusy !== null}
+                          onClick={() => { setRevisionNote(""); setRevisionOpen(true); }}
+                          className="rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-amber-500 disabled:opacity-40"
+                        >
+                          Minta Revisi
+                        </button>
+                        {user.role === "Admin" && (
+                          <button
+                            type="button"
+                            disabled={workflowBusy !== null || finding.status === "Closed"}
+                            onClick={() => { if (confirm("Tutup temuan secara manual?")) runWorkflow("close"); }}
+                            className="rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-bold text-slate-200 transition-colors hover:bg-white/10 disabled:opacity-40"
+                          >
+                            {workflowBusy === "close" ? "Memproses..." : "Tutup Manual"}
+                          </button>
+                        )}
                       </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              <div>
-                <h3 className="text-xs font-bold text-teal-400 uppercase tracking-widest mb-3">PIC & Upload Bukti</h3>
-                <div className="space-y-3">
-                  {(!finding?.action_plans || finding.action_plans.length === 0) ? (
-                    <div className="text-sm text-slate-500 italic">Belum ada data PIC.</div>
-                  ) : (
-                    finding.action_plans.map((ap) => (
-                      <div key={ap.id} className="bg-white/5 p-4 rounded-xl border border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                        <div>
-                          <div className="text-sm font-bold text-white mb-1">PIC: {ap.pic_nama}</div>
-                          <div className="text-xs text-slate-400">Target: {ap.target_tanggal} | Status: <span className="text-teal-300">{ap.status}</span></div>
-                          {ap.verification_note && <div className="text-xs text-amber-300 mt-1">Catatan auditor: {ap.verification_note}</div>}
-                        </div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          {user.role === "PIC" && ap.pic_id === user.id && ["Belum Jalan", "Jalan", "Perlu Perbaikan"].includes(ap.status) && (
-                            <>
-                              {ap.status !== "Jalan" && <button type="button" onClick={() => updateActionPlan(ap.id, "Jalan")} className="bg-slate-600 hover:bg-slate-500 text-white text-xs font-bold px-3 py-2 rounded-lg">Mulai / Proses</button>}
-                              <button type="button" onClick={() => updateActionPlan(ap.id, "Selesai")} className="bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold px-3 py-2 rounded-lg">Kirim Verifikasi</button>
-                            </>
-                          )}
-                          {(user.role === "Auditor" || user.role === "Admin") && ap.status === "Selesai" && ap.pic_id !== user.id && (
-                            <>
-                              <button type="button" onClick={() => updateActionPlan(ap.id, "Terverifikasi")} className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-2 rounded-lg">Verifikasi</button>
-                              <button type="button" onClick={() => { const note = window.prompt("Tuliskan catatan perbaikan untuk PIC:"); if (note?.trim()) updateActionPlan(ap.id, "Perlu Perbaikan", note); }} className="bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold px-3 py-2 rounded-lg">Kembalikan</button>
-                            </>
-                          )}
-                          {ap.status !== "Terverifikasi" && (user.role !== "PIC" || ap.pic_id === user.id) ? (
-                            <button
-                              onClick={() => triggerUpload(ap.id)}
-                              disabled={uploading === ap.id}
-                              className="bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold px-4 py-2 rounded-lg transition-colors disabled:opacity-50"
-                            >
-                              {uploading === ap.id ? "Mengunggah..." : "📎 Upload Bukti"}
-                            </button>
-                          ) : null}
-                        </div>
-                      </div>
-                    ))
+                      {!allVerified && finding.status !== "Closed" && (
+                        <p className="mt-2 text-[11px] text-amber-300/80">
+                          Tombol "Verifikasi & Tutup" aktif setelah seluruh {plans.length} Action Plan berstatus Terverifikasi.
+                        </p>
+                      )}
+                    </section>
                   )}
-                </div>
-              </div>
 
-              {/* Riwayat aktivitas Action Plan */}
-              {finding?.activities && finding.activities.length > 0 && (
-                <div>
-                  <h3 className="text-xs font-bold text-teal-400 uppercase tracking-widest mb-3">Riwayat Tindak Lanjut</h3>
-                  <div className="space-y-2">
-                    {finding.activities.map((activity) => (
-                      <div key={activity.id} className="bg-white/5 border border-white/10 rounded-xl p-3">
-                        <div className="flex flex-wrap items-center gap-2 text-[10px]">
-                          <strong className="text-slate-200">{activity.actor_nama}</strong>
-                          <span className="text-slate-500">{activity.actor_role}</span>
-                          <span className="text-teal-300">{activity.activity_type.replace(/_/g, " ")}</span>
-                          <time className="ml-auto text-slate-500">{new Date(activity.created_at).toLocaleString("id-ID")}</time>
-                        </div>
-                        <p className="text-xs text-slate-300 mt-1">{activity.detail || activity.action_plan_name}</p>
+                  {/* Action Plan & bukti */}
+                  <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+                    <h3 className="mb-3 text-xs font-bold uppercase tracking-widest text-teal-400">PIC, Tindak Lanjut & Bukti</h3>
+                    {plans.length === 0 ? (
+                      <div className="text-sm italic text-slate-500">Belum ada data PIC.</div>
+                    ) : (
+                      <div className="space-y-3">
+                        {plans.map((ap) => (
+                          <div key={ap.id} className="rounded-xl border border-white/10 bg-white/5 p-4">
+                            <div className="flex flex-col justify-between gap-3 md:flex-row md:items-start">
+                              <div className="min-w-0">
+                                <div className="mb-1 text-sm font-bold text-white">PIC: {ap.pic_nama}</div>
+                                <div className="text-xs text-slate-400">Target: {ap.target_tanggal} · Status: <span className="text-teal-300">{ap.status}</span></div>
+                                <p className="mt-1 text-xs text-slate-400">{ap.tindakan}</p>
+                                {ap.verification_note && <div className="mt-1 text-xs text-amber-300">Catatan auditor: {ap.verification_note}</div>}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                {user.role === "PIC" && ap.pic_id === user.id && ["Belum Jalan", "Jalan", "Perlu Perbaikan"].includes(ap.status) && (
+                                  <>
+                                    {ap.status !== "Jalan" && <button type="button" onClick={() => updateActionPlan(ap.id, "Jalan")} className="rounded-lg bg-slate-600 px-3 py-2 text-xs font-bold text-white hover:bg-slate-500">Mulai / Proses</button>}
+                                    <button type="button" onClick={() => updateActionPlan(ap.id, "Selesai")} className="rounded-lg bg-teal-600 px-3 py-2 text-xs font-bold text-white hover:bg-teal-500">Kirim Verifikasi</button>
+                                  </>
+                                )}
+                                {canReview && ap.status === "Selesai" && ap.pic_id !== user.id && (
+                                  <>
+                                    <button type="button" onClick={() => updateActionPlan(ap.id, "Terverifikasi")} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500">Verifikasi</button>
+                                    <button type="button" onClick={() => { const note = window.prompt("Tuliskan catatan perbaikan untuk PIC:"); if (note?.trim()) updateActionPlan(ap.id, "Perlu Perbaikan", note); }} className="rounded-lg bg-amber-600 px-3 py-2 text-xs font-bold text-white hover:bg-amber-500">Kembalikan</button>
+                                  </>
+                                )}
+                                {ap.status !== "Terverifikasi" && (user.role !== "PIC" || ap.pic_id === user.id) && (
+                                  <button
+                                    onClick={() => triggerUpload(ap.id)}
+                                    disabled={uploading === ap.id}
+                                    className="rounded-lg bg-teal-600 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-teal-500 disabled:opacity-50"
+                                  >
+                                    {uploading === ap.id ? "Mengunggah..." : "Upload Bukti"}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Bukti untuk Action Plan ini */}
+                            {(finding.evidence_files ?? []).filter((ev) => (ev as { action_plan_id?: string }).action_plan_id === ap.id).length > 0 && (
+                              <div className="mt-3 space-y-2 border-t border-white/10 pt-3">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Bukti terlampir</div>
+                                {(finding.evidence_files ?? [])
+                                  .filter((ev) => (ev as { action_plan_id?: string }).action_plan_id === ap.id)
+                                  .map((ev) => (
+                                    <div key={ev.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/5 bg-black/20 p-2.5">
+                                      <span className="min-w-0 flex items-center gap-2 text-sm text-slate-200">
+                                        <span className="text-teal-400">📎</span>
+                                        <span className="truncate">{ev.file_name}</span>
+                                      </span>
+                                      <div className="flex items-center gap-2">
+                                        <button onClick={() => downloadEvidence(ev.id, ev.file_name)} className="rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-500">Buka</button>
+                                        {canReview && (
+                                          <button
+                                            onClick={() => deleteEvidence(ev.id, ev.file_name)}
+                                            disabled={evidenceBusy === ev.id}
+                                            className="rounded-lg border border-red-500/40 px-3 py-1.5 text-xs font-bold text-red-300 hover:bg-red-500/20 disabled:opacity-50"
+                                          >
+                                            {evidenceBusy === ev.id ? "..." : "Hapus"}
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  ))}
+                              </div>
+                            )}
+                          </div>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+                    )}
+                  </section>
 
-              {/* Komentar */}
-              <div>
-                <h3 className="text-xs font-bold text-teal-400 uppercase tracking-widest mb-3">Diskusi & Komentar</h3>
-                <div className="space-y-3 mb-4">
+                  {/* Riwayat */}
+                  <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+                    <h3 className="mb-3 text-xs font-bold uppercase tracking-widest text-teal-400">Riwayat Aktivitas</h3>
+                    {combinedActivities.length === 0 ? (
+                      <div className="text-sm italic text-slate-500">Belum ada aktivitas.</div>
+                    ) : (
+                      <ol className="relative space-y-3 border-l border-white/10 pl-4">
+                        {combinedActivities.map((activity) => (
+                          <li key={activity.id} className="relative">
+                            <span className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full border border-teal-400/60 bg-teal-500/40" />
+                            <div className="flex flex-wrap items-center gap-2 text-[10px]">
+                              <strong className="text-slate-200">{activity.actor_nama}</strong>
+                              <span className="rounded bg-white/10 px-1.5 py-0.5 text-slate-400">{activity.actor_role}</span>
+                              <span className="text-teal-300">{ACTIVITY_LABEL[activity.activity_type] ?? activity.activity_type.replace(/_/g, " ")}</span>
+                              <time className="ml-auto text-slate-500">{fmtDate(activity.created_at)}</time>
+                            </div>
+                            {activity.detail && <p className="mt-0.5 text-xs text-slate-400">{activity.detail}</p>}
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </section>
+
+                  {/* Versi */}
+                  {user.role !== "PIC" && (
+                    <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+                      <h3 className="mb-1 text-xs font-bold uppercase tracking-widest text-teal-400">Riwayat Versi</h3>
+                      <p className="mb-3 text-[11px] text-slate-500">Snapshot otomatis tersimpan setiap kali temuan diedit. Admin dapat memulihkan versi sebelumnya.</p>
+                      {versions.length === 0 ? (
+                        <div className="text-sm italic text-slate-500">Belum ada versi tersimpan.</div>
+                      ) : (
+                        <div className="divide-y divide-white/5">
+                          {versions.map((v) => (
+                            <div key={v.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                              <div className="min-w-0">
+                                <div className="text-xs text-slate-200">{v.reason || "Perubahan temuan"}</div>
+                                <div className="text-[10px] text-slate-500">{fmtDate(v.created_at)} · oleh {v.changed_by_nama || "sistem"}</div>
+                              </div>
+                              {user.role === "Admin" && (
+                                <button
+                                  onClick={() => restoreVersion(v.id)}
+                                  disabled={versionBusy === v.id}
+                                  className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-white/10 disabled:opacity-50"
+                                >
+                                  {versionBusy === v.id ? "Memulihkan..." : "Pulihkan"}
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  )}
+                </>
+              )}
+            </div>
+
+            {/* KOLOM KANAN: DISKUSI ala sosial media */}
+            <aside className="lg:sticky lg:top-6 lg:self-start">
+              <div className="flex max-h-[70vh] flex-col overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03] lg:h-[calc(100vh-7rem)] lg:max-h-none">
+                <div className="flex flex-shrink-0 items-center justify-between border-b border-white/10 bg-white/5 px-4 py-3">
+                  <h3 className="text-sm font-bold text-white">Diskusi Temuan</h3>
+                  <span className="text-[10px] font-bold text-slate-400">{comments.length} komentar</span>
+                </div>
+
+                <div className="flex-1 space-y-3 overflow-y-auto p-4">
                   {comments.length === 0 ? (
-                    <div className="text-xs text-slate-500 italic">Belum ada komentar.</div>
+                    <div className="py-10 text-center text-xs italic text-slate-500">Belum ada komentar. Mulai diskusi di bawah.</div>
                   ) : (
                     comments.map((c) => (
                       <div key={c.id} className="flex gap-3">
-                        <div className="w-8 h-8 rounded-full bg-teal-900 border border-teal-500/50 flex items-center justify-center text-xs font-bold text-white flex-shrink-0">
-                          {c.nama.charAt(0)}
+                        <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-teal-500/50 bg-teal-900 text-xs font-bold text-white">
+                          {c.nama.charAt(0).toUpperCase()}
                         </div>
-                        <div className="flex-1 bg-white/5 border border-white/10 rounded-xl p-3 rounded-tl-none">
-                          <div className="flex items-center gap-2 mb-1">
+                        <div className="min-w-0 flex-1 rounded-2xl rounded-tl-sm border border-white/10 bg-white/5 p-3">
+                          <div className="mb-1 flex flex-wrap items-center gap-2">
                             <span className="text-xs font-bold text-slate-200">{c.nama}</span>
-                            <span className="text-[9px] bg-white/10 px-1.5 py-0.5 rounded text-slate-400 uppercase">{c.role}</span>
-                            <span className="text-[10px] text-slate-500 ml-auto">{new Date(c.created_at).toLocaleString("id-ID")}</span>
+                            <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9px] uppercase text-slate-400">{c.role}</span>
+                            <span className="ml-auto text-[10px] text-slate-500">{fmtDate(c.created_at)}</span>
                           </div>
-                          <p className="text-sm text-slate-300 whitespace-pre-wrap break-words">{c.content}</p>
+                          <p className="whitespace-pre-wrap break-words text-sm text-slate-300">{c.content}</p>
                           {c.edited_at && <span className="text-[10px] text-slate-500"> • diedit</span>}
-                          <div className="mt-2 flex gap-3">
-                            {(c.user_id === user.id || user.role === "Admin") && <button type="button" onClick={() => { setEditingCommentId(c.id); setNewComment(c.content); }} className="text-[11px] font-bold text-amber-300">Edit</button>}
-                            {(c.user_id === user.id || user.role === "Admin" || user.role === "Auditor") && <button type="button" onClick={async () => { if (!window.confirm("Hapus komentar ini dari diskusi? Riwayat audit tetap disimpan.")) return; try { await api("/api/comments/" + findingId + "/" + c.id, { method: "DELETE" }); await loadData(); } catch (err) { alert(err instanceof Error ? err.message : "Gagal menghapus komentar"); } }} className="text-[11px] font-bold text-red-300">Hapus</button>}
+                          <div className="mt-1.5 flex gap-3">
+                            {(c.user_id === user.id || user.role === "Admin") && (
+                              <button type="button" onClick={() => { setEditingCommentId(c.id); setNewComment(c.content); }} className="text-[11px] font-bold text-amber-300">Edit</button>
+                            )}
+                            {(c.user_id === user.id || user.role === "Admin" || user.role === "Auditor") && (
+                              <button type="button" onClick={async () => { if (!window.confirm("Hapus komentar ini dari diskusi? Riwayat audit tetap disimpan.")) return; try { await api("/api/comments/" + findingId + "/" + c.id, { method: "DELETE" }); notify.success("Komentar dihapus"); await refreshComments(); } catch (err) { notify.error(err instanceof Error ? err.message : "Gagal menghapus komentar"); } }} className="text-[11px] font-bold text-red-300">Hapus</button>
+                            )}
                           </div>
                         </div>
                       </div>
                     ))
                   )}
                 </div>
-              </div>
-            </>
-          )}
-        </div>
 
-        {/* Input Komentar (Selalu di Bawah) */}
-        <div className="p-4 border-t border-white/10 bg-[#0a111a] flex-shrink-0">
-          <form onSubmit={submitComment} className="flex gap-2">
-            <textarea
-              rows={2}
-              maxLength={5000}
-              placeholder={editingCommentId ? "Edit komentar..." : "Tulis instruksi atau balasan..."}
-              value={newComment}
-              onChange={(e) => setNewComment(e.target.value)}
-              className="flex-1 resize-y bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-teal-400"
-            />
-            <button type="submit" disabled={submitting || !newComment.trim()} className="bg-teal-600 hover:bg-teal-500 text-white font-bold px-6 py-3 rounded-xl disabled:opacity-50">
-              {editingCommentId ? "Simpan Edit" : "Kirim"}
-            </button>
-            {editingCommentId && <button type="button" onClick={() => { setEditingCommentId(null); setNewComment(""); }} className="px-3 py-2 rounded-xl bg-white/10 text-slate-300 text-xs">Batal</button>}
-          </form>
+                <div className="flex-shrink-0 border-t border-white/10 bg-[#0a111a] p-3">
+                  <form onSubmit={submitComment} className="flex items-end gap-2">
+                    <textarea
+                      rows={2}
+                      maxLength={5000}
+                      placeholder={editingCommentId ? "Edit komentar..." : "Tulis komentar atau balasan..."}
+                      value={newComment}
+                      onChange={(e) => setNewComment(e.target.value)}
+                      className="flex-1 resize-y rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-teal-400 focus:outline-none"
+                    />
+                    <button type="submit" disabled={submitting || !newComment.trim()} className="rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-teal-500 disabled:opacity-50">
+                      {editingCommentId ? "Simpan" : "Kirim"}
+                    </button>
+                    {editingCommentId && <button type="button" onClick={() => { setEditingCommentId(null); setNewComment(""); }} className="rounded-xl bg-white/10 px-3 py-2.5 text-xs text-slate-300">Batal</button>}
+                  </form>
+                </div>
+              </div>
+            </aside>
+          </div>
         </div>
       </div>
+
+      {/* Modal minta revisi */}
+      {revisionOpen && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setRevisionOpen(false)} />
+          <div className="relative w-full max-w-lg rounded-2xl border border-white/10 bg-[#0d1f2d] p-6">
+            <h3 className="text-lg font-bold text-white">Minta Revisi Temuan</h3>
+            <p className="mt-1 text-xs text-slate-400">Catatan ini akan dikirim ke PIC dan pembuat temuan, serta Action Plan yang menunggu akan dikembalikan.</p>
+            <textarea
+              rows={4}
+              maxLength={2000}
+              autoFocus
+              value={revisionNote}
+              onChange={(e) => setRevisionNote(e.target.value)}
+              placeholder="Tuliskan hal yang harus diperbaiki..."
+              className="mt-3 w-full resize-y rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-teal-400 focus:outline-none"
+            />
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" onClick={() => setRevisionOpen(false)} className="rounded-xl bg-white/10 px-4 py-2.5 text-sm font-bold text-slate-200 hover:bg-white/20">Batal</button>
+              <button
+                type="button"
+                disabled={!revisionNote.trim() || workflowBusy !== null}
+                onClick={() => runWorkflow("request_revision", revisionNote.trim())}
+                className="rounded-xl bg-amber-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-amber-500 disabled:opacity-50"
+              >
+                {workflowBusy === "request_revision" ? "Mengirim..." : "Kirim Permintaan Revisi"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>,
-    document.body // Dirender langsung di body agar tidak terpengaruh container lain
+    document.body
   );
 }

@@ -150,7 +150,7 @@ function NotificationsBell() {
 
   useEffect(() => {
     load();
-    const timer = window.setInterval(load, 60000);
+    const timer = window.setInterval(load, 15000);
     return () => window.clearInterval(timer);
   }, []);
 

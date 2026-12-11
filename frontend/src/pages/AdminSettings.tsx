@@ -1,8 +1,28 @@
 import { FormEvent, useEffect, useState } from "react";
-import { api } from "../lib/api";
+import { api, getToken } from "../lib/api";
+import { notify } from "../lib/toast";
 import type { Role, User } from "../types";
 
 type AdminUser = User & { is_active: number; created_at: string };
+type EvidenceRow = {
+  id: string;
+  file_name: string;
+  content_type: string | null;
+  size_bytes: number;
+  created_at: string;
+  finding_id: string;
+  action_plan_id: string;
+  finding_judul: string;
+  nomor: string;
+  uploaded_by_nama: string;
+};
+
+function formatBytes(bytes: number) {
+  if (!bytes) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+  return `${(bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+}
 
 export default function AdminSettings({ user }: { user: User }) {
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -24,6 +44,68 @@ export default function AdminSettings({ user }: { user: User }) {
   const [editPassword, setEditPassword] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
 
+  const [evidence, setEvidence] = useState<EvidenceRow[]>([]);
+  const [evidenceTotals, setEvidenceTotals] = useState<{ count: number; bytes: number }>({ count: 0, bytes: 0 });
+  const [evidenceLoading, setEvidenceLoading] = useState(false);
+  const [evidenceBusy, setEvidenceBusy] = useState<string | null>(null);
+  const [backupBusy, setBackupBusy] = useState(false);
+
+  async function loadEvidence() {
+    setEvidenceLoading(true);
+    try {
+      const res = await api<{ data: EvidenceRow[]; total_count: number; total_bytes: number }>("/api/admin/evidence");
+      setEvidence(res.data || []);
+      setEvidenceTotals({ count: res.total_count || 0, bytes: res.total_bytes || 0 });
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal memuat daftar bukti");
+    } finally {
+      setEvidenceLoading(false);
+    }
+  }
+
+  async function downloadBackup() {
+    setBackupBusy(true);
+    try {
+      const token = getToken();
+      const base = (import.meta.env.VITE_API_URL as string | undefined) || "";
+      const res = await fetch(`${base}/api/admin/backup`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) {
+        const payload = await res.json().catch(() => ({}));
+        throw new Error(payload.message || "Gagal membuat backup");
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `backup-ia-ds-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 30000);
+      notify.success("Backup data berhasil diunduh");
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal mengunduh backup");
+    } finally {
+      setBackupBusy(false);
+    }
+  }
+
+  async function deleteEvidence(row: EvidenceRow) {
+    if (!confirm(`Hapus bukti "${row.file_name}" secara permanen dari R2?`)) return;
+    setEvidenceBusy(row.id);
+    try {
+      await api(`/api/evidence/${row.id}`, { method: "DELETE" });
+      notify.success("Bukti dihapus dan penyimpanan R2 dibebaskan");
+      await loadEvidence();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal menghapus bukti");
+    } finally {
+      setEvidenceBusy(null);
+    }
+  }
+
   async function load() {
     setLoading(true);
     setError(null);
@@ -39,6 +121,7 @@ export default function AdminSettings({ user }: { user: User }) {
 
   useEffect(() => {
     load();
+    loadEvidence();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -72,7 +155,7 @@ export default function AdminSettings({ user }: { user: User }) {
       });
       load();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Gagal mengubah status");
+      notify.error(e instanceof Error ? e.message : "Gagal mengubah status");
     }
   }
 
@@ -241,6 +324,87 @@ export default function AdminSettings({ user }: { user: User }) {
           </div>
         )}
       </div>
+
+      {/* Backup & Penyimpanan Bukti */}
+      <section className="glass-panel rounded-2xl overflow-hidden">
+        <div className="flex flex-col gap-3 border-b border-white/10 bg-white/5 p-5 md:flex-row md:items-center md:justify-between">
+          <div>
+            <h3 className="text-white font-bold">Backup & Penyimpanan Bukti</h3>
+            <p className="mt-1 text-xs text-slate-400">Unduh seluruh data (tanpa password) dan kelola file bukti di penyimpanan R2.</p>
+          </div>
+          <button
+            onClick={downloadBackup}
+            disabled={backupBusy}
+            className="rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 px-5 py-2.5 text-sm font-bold text-white transition-all hover:from-teal-500 hover:to-emerald-500 disabled:opacity-50"
+          >
+            {backupBusy ? "Menyiapkan backup…" : "Unduh Backup JSON"}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 border-b border-white/10 p-5 sm:grid-cols-3">
+          <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+            <div className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Jumlah File Bukti</div>
+            <div className="mt-1 text-xl font-black text-white">{evidenceTotals.count}</div>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+            <div className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Total Ukuran R2</div>
+            <div className="mt-1 text-xl font-black text-teal-300">{formatBytes(evidenceTotals.bytes)}</div>
+          </div>
+          <div className="col-span-2 rounded-xl border border-white/10 bg-black/20 p-3 sm:col-span-1">
+            <div className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Aksi</div>
+            <button onClick={loadEvidence} disabled={evidenceLoading} className="mt-1 text-sm font-bold text-teal-300 hover:text-teal-200 disabled:opacity-50">
+              {evidenceLoading ? "Memuat…" : "Muat ulang daftar"}
+            </button>
+          </div>
+        </div>
+
+        {evidenceLoading ? (
+          <div className="p-10 text-center text-slate-400">Memuat daftar bukti…</div>
+        ) : evidence.length === 0 ? (
+          <div className="p-10 text-center text-slate-400 italic">Belum ada file bukti yang tersimpan.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-black/20 border-b border-white/10">
+                <tr>
+                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">File</th>
+                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Temuan</th>
+                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Ukuran</th>
+                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Diunggah</th>
+                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/5">
+                {evidence.map((row) => (
+                  <tr key={row.id} className="hover:bg-white/5 transition-colors">
+                    <td className="p-4 text-slate-200">
+                      <div className="max-w-[220px] truncate font-medium" title={row.file_name}>{row.file_name}</div>
+                      <div className="text-[10px] text-slate-500">{row.uploaded_by_nama}</div>
+                    </td>
+                    <td className="p-4 text-slate-400">
+                      <div className="font-mono text-[11px] text-teal-300">{row.nomor}</div>
+                      <div className="max-w-[220px] truncate text-[11px]" title={row.finding_judul}>{row.finding_judul}</div>
+                    </td>
+                    <td className="p-4 text-slate-300 whitespace-nowrap">{formatBytes(row.size_bytes)}</td>
+                    <td className="p-4 text-slate-400 whitespace-nowrap text-xs">
+                      {new Date(row.created_at).toLocaleDateString("id-ID")}
+                    </td>
+                    <td className="p-4 text-right">
+                      <button
+                        onClick={() => deleteEvidence(row)}
+                        disabled={evidenceBusy === row.id}
+                        className="font-bold text-xs uppercase tracking-wider text-red-400 transition-colors hover:text-red-300 disabled:opacity-50"
+                      >
+                        {evidenceBusy === row.id ? "…" : "Hapus"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

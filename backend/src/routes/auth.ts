@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
 import { auth } from "../middleware/auth";
-import { hashPassword, verifyPassword } from "../lib/password";
+import { hashPassword, needsRehash, verifyPassword } from "../lib/password";
 import { createToken } from "../lib/jwt";
 import { isValidEmail } from "../lib/validation";
 import { writeLog } from "../lib/audit";
@@ -67,6 +67,10 @@ app.post("/login", async (c) => {
   if (user && await verifyPassword(password, user.password_hash)) {
     if (user.is_active !== 1) {
       return c.json({ message: "Akun belum aktif. Jika baru mendaftar, tunggu persetujuan Admin." }, 403);
+    }
+    if (needsRehash(user.password_hash)) {
+      await c.env.DB.prepare("UPDATE users SET password_hash = ? WHERE id = ?")
+        .bind(await hashPassword(password), user.id).run();
     }
     await c.env.DB.prepare("DELETE FROM login_attempts_v2 WHERE key = ?").bind(attemptKey).run();
     const token = await createToken(user.id, c.env.JWT_SECRET, Number(user.session_version ?? 1));

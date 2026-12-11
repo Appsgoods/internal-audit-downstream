@@ -49,6 +49,29 @@ export type Comment = {
 export type EvidenceFile = {
   id: string;
   file_name: string;
+  action_plan_id?: string | null;
+  content_type?: string | null;
+  size_bytes?: number | null;
+  created_at: string;
+};
+
+export type FindingActivity = {
+  id: string;
+  finding_id: string;
+  actor_user_id: string;
+  actor_role: Role;
+  activity_type: string;
+  detail: string | null;
+  status_after?: string | null;
+  created_at: string;
+  actor_nama: string;
+};
+
+export type FindingVersion = {
+  id: string;
+  changed_by: string | null;
+  changed_by_nama: string | null;
+  reason: string | null;
   created_at: string;
 };
 
@@ -63,16 +86,23 @@ export type Finding = {
   action_plan: string;
   tipe_risiko: string;
   nilai_temuan: number;
-  likelihood?: number | null;
-  impact?: number | null;
-  sumber?: string | null;
-  tanggal_audit?: string | null;
   prioritas: "Tinggi" | "Sedang" | "Rendah";
   status: string;
   created_at: string;
+  updated_at?: string | null;
+  verified_by?: string | null;
+  verified_at?: string | null;
+  closed_by?: string | null;
+  closed_at?: string | null;
+  revision_note?: string | null;
   action_plans?: ActionPlan[];
   evidence_files?: EvidenceFile[];
   activities?: ActionPlanActivity[];
+  finding_activities?: FindingActivity[];
+  comment_count?: number;
+  last_comment?: string | null;
+  last_comment_at?: string | null;
+  last_comment_by?: string | null;
 };
 
 export type DashboardData = {

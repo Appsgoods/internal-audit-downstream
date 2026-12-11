@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import type { DashboardData, Finding, User } from "../types";
@@ -53,7 +53,6 @@ export default function Dashboard({ user }: { user: User }) {
   if (!data) return null;
   const monthlyCutoff = data.monthly_cutoff || [];
   const aging = data.aging || { overdue: 0, due_soon: 0, on_track: 0 };
-  const riskMatrix = data.risk_matrix || [];
   const worklist = data.worklist || [];
 
   function kpiValue(key: string): number {
@@ -155,12 +154,30 @@ export default function Dashboard({ user }: { user: User }) {
             </div>
           </div>
         </Panel>
-        <Panel title="Matriks Risiko (Likelihood × Impact)">
-          {riskMatrix.length === 0 ? (
-            <div className="text-center py-8 text-slate-500 text-sm">Belum ada temuan dengan skor risiko.</div>
-          ) : (
-            <RiskMatrix data={riskMatrix} />
-          )}
+        <Panel title="Panduan Prioritas Temuan">
+          <div className="space-y-3 text-sm">
+            <div className="flex items-start gap-3 rounded-xl border border-red-500/20 bg-red-500/10 p-3">
+              <span className="mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full bg-red-400" />
+              <div>
+                <div className="font-bold text-red-200">Tinggi</div>
+                <p className="text-xs text-red-100/70">Perlu tindak lanjut segera, berisiko signifikan terhadap operasional/kepatuhan.</p>
+              </div>
+            </div>
+            <div className="flex items-start gap-3 rounded-xl border border-amber-500/20 bg-amber-500/10 p-3">
+              <span className="mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full bg-amber-400" />
+              <div>
+                <div className="font-bold text-amber-200">Sedang</div>
+                <p className="text-xs text-amber-100/70">Prioritas normal, ditindaklanjuti sesuai target yang disepakati.</p>
+              </div>
+            </div>
+            <div className="flex items-start gap-3 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3">
+              <span className="mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full bg-emerald-400" />
+              <div>
+                <div className="font-bold text-emerald-200">Rendah</div>
+                <p className="text-xs text-emerald-100/70">Dapat dijadwalkan pada siklus perbaikan berikutnya.</p>
+              </div>
+            </div>
+          </div>
         </Panel>
       </div>
 
@@ -390,41 +407,6 @@ function PillBadge({ text, kind }: { text: string; kind: "prioritas" | "status" 
     <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full border whitespace-nowrap backdrop-blur-sm ${cls}`}>
       {text}
     </span>
-  );
-}
-
-function RiskMatrix({ data }: { data: { likelihood: number; impact: number; n: number }[] }) {
-  const count = (likelihood: number, impact: number) =>
-    data.find((d) => d.likelihood === likelihood && d.impact === impact)?.n ?? 0;
-  const tone = (score: number) =>
-    score >= 15 ? "bg-red-500/70 text-white" : score >= 8 ? "bg-amber-500/60 text-white" : "bg-emerald-500/50 text-white";
-
-  return (
-    <div className="overflow-x-auto">
-      <div className="grid grid-cols-6 gap-1 min-w-[320px]">
-        <div />
-        {[1, 2, 3, 4, 5].map((i) => (
-          <div key={i} className="text-center text-[9px] text-slate-500 font-bold pb-1">Impact {i}</div>
-        ))}
-        {[5, 4, 3, 2, 1].map((l) => (
-          <Fragment key={l}>
-            <div className="flex items-center justify-center text-[9px] text-slate-500 font-bold pr-1">Likelihood {l}</div>
-            {[1, 2, 3, 4, 5].map((i) => {
-              const n = count(l, i);
-              return (
-                <div
-                  key={i}
-                  className={`aspect-square rounded-lg flex items-center justify-center text-xs font-black ${tone(l * i)}`}
-                  title={`Likelihood ${l} × Impact ${i}: ${n} temuan`}
-                >
-                  {n > 0 ? n : ""}
-                </div>
-              );
-            })}
-          </Fragment>
-        ))}
-      </div>
-    </div>
   );
 }
 

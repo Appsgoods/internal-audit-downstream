@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, getToken } from "../lib/api";
+import { notify } from "../lib/toast";
 import type { Finding, User } from "../types";
 import FindingDetail from "../components/FindingDetail";
 
@@ -70,7 +71,7 @@ export default function FindingsList({ user }: { user: User }) {
       setShowForm(false);
       window.scrollTo(0, 0);
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Gagal memuat data temuan untuk diedit");
+      notify.error(e instanceof Error ? e.message : "Gagal memuat data temuan untuk diedit");
     }
   }
 
@@ -78,16 +79,18 @@ export default function FindingsList({ user }: { user: User }) {
     if (!confirm("Yakin ingin menghapus temuan ini? Data akan diarsipkan.")) return;
     try {
       await api(`/api/findings/${id}`, { method: "DELETE" });
+      notify.success("Temuan diarsipkan");
       load();
-    } catch (e) { alert(e instanceof Error ? e.message : "Gagal menghapus"); }
+    } catch (e) { notify.error(e instanceof Error ? e.message : "Gagal menghapus"); }
   }
 
   async function handleRestore(id: string) {
     if (!confirm("Pulihkan temuan ini dari arsip?")) return;
     try {
       await api(`/api/findings/${id}/restore`, { method: "PATCH" });
+      notify.success("Temuan dipulihkan");
       load();
-    } catch (e) { alert(e instanceof Error ? e.message : "Gagal memulihkan"); }
+    } catch (e) { notify.error(e instanceof Error ? e.message : "Gagal memulihkan"); }
   }
 
   async function handleExport() {
@@ -108,7 +111,7 @@ export default function FindingsList({ user }: { user: User }) {
       anchor.remove();
       window.setTimeout(() => window.URL.revokeObjectURL(url), 30000);
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Gagal export data");
+      notify.error(e instanceof Error ? e.message : "Gagal export data");
     }
   }
 
@@ -199,14 +202,15 @@ export default function FindingsList({ user }: { user: User }) {
                 <th className="p-4 text-xs uppercase text-slate-400 font-bold">No. Laporan</th>
                 <th className="p-4 text-xs uppercase text-slate-400 font-bold">Judul / PT</th>
                 <th className="p-4 text-xs uppercase text-slate-400 font-bold">Status</th>
+                <th className="p-4 text-xs uppercase text-slate-400 font-bold">Diskusi</th>
                 <th className="p-4 text-xs uppercase text-slate-400 font-bold text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
               {loading ? (
-                <tr><td colSpan={4} className="p-10 text-center text-slate-400">Memuat data...</td></tr>
+                <tr><td colSpan={5} className="p-10 text-center text-slate-400">Memuat data...</td></tr>
               ) : items.length === 0 ? (
-                <tr><td colSpan={4} className="p-10 text-center text-slate-400">Tidak ada temuan yang ditemukan.</td></tr>
+                <tr><td colSpan={5} className="p-10 text-center text-slate-400">Tidak ada temuan yang ditemukan.</td></tr>
               ) : (
                 items.map((f) => (
                   <tr key={f.id} className="hover:bg-white/5 transition-colors">
@@ -226,6 +230,32 @@ export default function FindingsList({ user }: { user: User }) {
                       }`}>
                         {f.status}
                       </span>
+                    </td>
+                    <td className="p-4">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedId(f.id)}
+                        className="group flex max-w-[240px] items-start gap-2 text-left"
+                        title="Buka diskusi temuan"
+                      >
+                        <span className="mt-0.5 flex h-6 min-w-6 items-center justify-center rounded-full bg-teal-500/15 px-1.5 text-[11px] font-bold text-teal-300">
+                          {(f.comment_count ?? 0) > 99 ? "99+" : (f.comment_count ?? 0)}
+                        </span>
+                        <span className="min-w-0">
+                          {f.last_comment ? (
+                            <>
+                              <span className="block truncate text-[11px] text-slate-300 group-hover:text-white">
+                                <strong className="text-slate-200">{f.last_comment_by}:</strong> {f.last_comment}
+                              </span>
+                              <span className="text-[10px] text-slate-500">
+                                {f.last_comment_at ? new Date(f.last_comment_at).toLocaleString("id-ID") : ""}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="text-[11px] italic text-slate-500">Belum ada komentar</span>
+                          )}
+                        </span>
+                      </button>
                     </td>
                     <td className="p-4 text-right space-x-3">
                       {showArchived ? (
@@ -303,10 +333,6 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
     prioritas: initialData?.prioritas || "Sedang",
     pic_id: initialData?.action_plans?.[0]?.pic_id || "",
     target_tanggal: initialData?.action_plans?.[0]?.target_tanggal || "",
-    sumber: initialData?.sumber || "",
-    tanggal_audit: initialData?.tanggal_audit || "",
-    likelihood: (initialData?.likelihood ?? "") as number | string,
-    impact: (initialData?.impact ?? "") as number | string,
   });
   
   const [newPt, setNewPt] = useState("");
@@ -339,7 +365,7 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
       setForm({ ...form, nama_pt: newPt });
       setNewPt("");
       setIsAddingPt(false);
-    } catch (e) { alert("Gagal menambah PT"); }
+    } catch (e) { notify.error("Gagal menambah PT"); }
   }
 
   async function submit(e: FormEvent) {
@@ -348,11 +374,11 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
     if (!form.no_laporan.trim() || !form.periode.trim() || !form.nama_pt.trim() ||
         !form.judul.trim() || !form.deskripsi.trim() || !form.action_plan.trim() ||
         !form.pic_id || !form.target_tanggal) {
-      alert("Lengkapi seluruh field wajib sebelum menyimpan.");
+      notify.error("Lengkapi seluruh field wajib sebelum menyimpan.");
       return;
     }
     if (!Number.isFinite(form.nilai_temuan) || form.nilai_temuan < 0) {
-      alert("Nilai temuan harus berupa angka nol atau lebih.");
+      notify.error("Nilai temuan harus berupa angka nol atau lebih.");
       return;
     }
     const planPayload: Record<string, unknown> = { ...form };
@@ -371,7 +397,7 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
       }
       onSaved();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Gagal menyimpan");
+      notify.error(e instanceof Error ? e.message : "Gagal menyimpan");
     } finally {
       setSaving(false);
     }
@@ -450,32 +476,6 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
           <option value="Sedang">Sedang</option>
           <option value="Rendah">Rendah</option>
         </select>
-      </div>
-
-      <div>
-        <label className={labelClass}>Likelihood (1-5) - Opsional</label>
-        <select value={form.likelihood} onChange={e => setForm({...form, likelihood: e.target.value})} className={`${inputClass} appearance-none`}>
-          <option value="">Belum ditentukan</option>
-          {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
-        </select>
-      </div>
-
-      <div>
-        <label className={labelClass}>Impact (1-5) - Opsional</label>
-        <select value={form.impact} onChange={e => setForm({...form, impact: e.target.value})} className={`${inputClass} appearance-none`}>
-          <option value="">Belum ditentukan</option>
-          {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
-        </select>
-      </div>
-
-      <div>
-        <label className={labelClass}>Sumber Temuan - Opsional</label>
-        <input value={form.sumber} maxLength={100} onChange={e => setForm({...form, sumber: e.target.value})} className={inputClass} placeholder="Contoh: Audit Internal, Audit Eksternal" />
-      </div>
-
-      <div>
-        <label className={labelClass}>Tanggal Audit - Opsional</label>
-        <input type="date" value={form.tanggal_audit} onChange={e => setForm({...form, tanggal_audit: e.target.value})} className={inputClass} style={{ colorScheme: "dark" }} />
       </div>
 
       <div>

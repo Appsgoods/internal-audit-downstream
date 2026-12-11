@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout";
+import ToastHost from "./components/ToastHost";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import FindingsList from "./pages/FindingsList";
@@ -43,10 +44,13 @@ export default function App() {
 
   if (!user) {
     return (
-      <Routes>
-        <Route path="/login" element={<Login onLogin={setUser} />} />
-        <Route path="*" element={<Navigate to="/login" replace />} />
-      </Routes>
+      <>
+        <Routes>
+          <Route path="/login" element={<Login onLogin={setUser} />} />
+          <Route path="*" element={<Navigate to="/login" replace />} />
+        </Routes>
+        <ToastHost />
+      </>
     );
   }
 
@@ -63,6 +67,7 @@ export default function App() {
         )}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      <ToastHost />
     </Layout>
   );
 }

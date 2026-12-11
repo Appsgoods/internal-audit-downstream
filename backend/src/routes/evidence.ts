@@ -82,4 +82,30 @@ app.get("/:id", async (c) => {
   }});
 });
 
+// Hapus bukti permanen (objek R2 + baris DB) untuk menjaga kapasitas penyimpanan.
+// Hanya Admin/Auditor; PIC tidak boleh menghapus bukti.
+app.delete("/:id", async (c) => {
+  const user = c.get("user");
+  if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
+  const id = c.req.param("id");
+  if (!/^[0-9a-fA-F-]{20,64}$/.test(id)) return c.json({ message: "ID file tidak valid" }, 400);
+  const ev = await c.env.DB.prepare(`SELECT ef.*, ap.pic_id FROM evidence_files ef
+    JOIN action_plans ap ON ap.id = ef.action_plan_id
+    JOIN findings f ON f.id = ef.finding_id
+    WHERE ef.id = ? AND ap.archived_at IS NULL AND f.archived_at IS NULL`)
+    .bind(id).first<any>();
+  if (!ev) return c.json({ message: "File tidak ditemukan" }, 404);
+
+  await c.env.EVIDENCE_BUCKET.delete(ev.r2_key);
+  await c.env.DB.prepare("DELETE FROM evidence_files WHERE id = ?").bind(id).run();
+  await c.env.DB.prepare(`INSERT INTO action_plan_activities
+    (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, created_at)
+    VALUES (?, ?, ?, ?, 'EVIDENCE_DELETE', ?, ?)`)
+    .bind(crypto.randomUUID(), ev.action_plan_id, user.id, user.role,
+      `Menghapus bukti: ${String(ev.file_name || "").slice(0, 200)}`, new Date().toISOString()).run();
+  await writeLog(c.env.DB, user, "DELETE_EVIDENCE",
+    `Menghapus bukti ${String(ev.file_name || "")} pada Action Plan ${ev.action_plan_id}`);
+  return c.json({ message: "Bukti berhasil dihapus" });
+});
+
 export default app;
