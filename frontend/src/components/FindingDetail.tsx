@@ -75,6 +75,8 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [activePlanId, setActivePlanId] = useState<string | null>(null);
 
+  const [activityFilter, setActivityFilter] = useState("semua");
+  const [showActivities, setShowActivities] = useState(true);
   const [workflowBusy, setWorkflowBusy] = useState<string | null>(null);
   const [planBusy, setPlanBusy] = useState<string | null>(null);
   const [returnPlanId, setReturnPlanId] = useState<string | null>(null);
@@ -128,6 +130,8 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   }
 
   useEffect(() => {
+    setActivityFilter("semua");
+    setShowActivities(true);
     setFinding(null);
     setComments([]);
     setVersions([]);
@@ -314,6 +318,10 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
       activity_type: a.activity_type, detail: a.detail, created_at: a.created_at,
     })),
   ].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+  const activityTypes = Array.from(new Set(combinedActivities.map((a) => a.activity_type)));
+  const shownActivities = activityFilter === "semua"
+    ? combinedActivities
+    : combinedActivities.filter((a) => a.activity_type === activityFilter);
 
   return createPortal(
     <>
@@ -560,12 +568,39 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
                   {/* Riwayat */}
                   <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-                    <h3 className="mb-3 text-xs font-bold uppercase tracking-widest text-teal-400">Riwayat Aktivitas</h3>
-                    {combinedActivities.length === 0 ? (
+                    <div className="mb-3 flex flex-wrap items-center gap-2">
+                      <h3 className="text-xs font-bold uppercase tracking-widest text-teal-400">Riwayat Aktivitas</h3>
+                      <span className="text-[10px] text-slate-500">({combinedActivities.length} aktivitas)</span>
+                      <div className="ml-auto flex flex-wrap items-center gap-2">
+                        <select
+                          aria-label="Filter jenis aktivitas"
+                          value={activityFilter}
+                          onChange={(e) => setActivityFilter(e.target.value)}
+                          className="rounded-lg border border-white/10 bg-black/30 px-2 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-teal-400"
+                        >
+                          <option value="semua">Semua jenis</option>
+                          {activityTypes.map((type) => (
+                            <option key={type} value={type}>{ACTIVITY_LABEL[type] ?? type.replace(/_/g, " ")}</option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => setShowActivities((v) => !v)}
+                          className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-bold text-slate-200 transition-colors hover:bg-white/10"
+                        >
+                          {showActivities ? "Sembunyikan ▲" : "Tampilkan ▼"}
+                        </button>
+                      </div>
+                    </div>
+                    {!showActivities ? (
+                      <div className="text-sm italic text-slate-500">Riwayat aktivitas disembunyikan. Klik "Tampilkan" untuk melihatnya ({shownActivities.length} sesuai filter).</div>
+                    ) : combinedActivities.length === 0 ? (
                       <div className="text-sm italic text-slate-500">Belum ada aktivitas.</div>
+                    ) : shownActivities.length === 0 ? (
+                      <div className="text-sm italic text-slate-500">Tidak ada aktivitas untuk jenis ini. Coba filter lain, atau pilih "Semua jenis".</div>
                     ) : (
                       <ol className="relative space-y-3 border-l border-white/10 pl-4">
-                        {combinedActivities.map((activity) => (
+                        {shownActivities.map((activity) => (
                           <li key={activity.id} className="relative">
                             <span className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full border border-teal-400/60 bg-teal-500/40" />
                             <div className="flex flex-wrap items-center gap-2 text-[10px]">

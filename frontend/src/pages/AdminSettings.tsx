@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
-import { api, apiDownload } from "../lib/api";
+import { api, apiFetchBlob, saveBlob } from "../lib/api";
+import { createZip } from "../lib/zip";
 import { notify } from "../lib/toast";
 import type { Role, User } from "../types";
 import ConfirmDialog from "../components/ConfirmDialog";
@@ -68,12 +69,26 @@ export default function AdminSettings({ user }: { user: User }) {
   async function downloadBackup() {
     setBackupBusy(true);
     try {
-      await apiDownload(
-        "/api/admin/backup",
-        `backup-ia-ds-${new Date().toISOString().slice(0, 10)}.json`,
-        ["application/json"]
-      );
-      notify.success("Backup data berhasil diunduh");
+      const now = new Date();
+      const stamp = now.toISOString().slice(0, 10);
+      const jsonBlob = await apiFetchBlob("/api/admin/backup");
+      const jsonText = await jsonBlob.text();
+      const zip = createZip([
+        { name: `backup-ia-ds-${stamp}.json`, data: jsonText, modified: now },
+        {
+          name: "README.txt",
+          data: [
+            "Backup Internal Audit Downstream (IA-DS)",
+            `Dibuat: ${now.toLocaleString("id-ID")}`,
+            "",
+            `File backup-ia-ds-${stamp}.json berisi snapshot seluruh data inti`,
+            "(tanpa password_hash pengguna). Ekstrak ZIP ini untuk membacanya.",
+          ].join("\n") + "\n",
+          modified: now,
+        },
+      ]);
+      saveBlob(zip, `backup-ia-ds-${stamp}.zip`);
+      notify.success("Backup ZIP berhasil diunduh");
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal mengunduh backup");
     } finally {
@@ -337,14 +352,14 @@ export default function AdminSettings({ user }: { user: User }) {
         <div className="flex flex-col gap-3 border-b border-white/10 bg-white/5 p-5 md:flex-row md:items-center md:justify-between">
           <div>
             <h3 className="text-white font-bold">Backup & Penyimpanan Bukti</h3>
-            <p className="mt-1 text-xs text-slate-400">Unduh seluruh data (tanpa password) dan kelola file bukti di penyimpanan R2.</p>
+            <p className="mt-1 text-xs text-slate-400">Unduh seluruh data (tanpa password) sebagai ZIP dan kelola file bukti di penyimpanan R2.</p>
           </div>
           <button
             onClick={downloadBackup}
             disabled={backupBusy}
             className="rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 px-5 py-2.5 text-sm font-bold text-white transition-all hover:from-teal-500 hover:to-emerald-500 disabled:opacity-50"
           >
-            {backupBusy ? "Menyiapkan backup…" : "Unduh Backup JSON"}
+            {backupBusy ? "Menyiapkan backup…" : "Unduh Backup ZIP"}
           </button>
         </div>
 

@@ -141,3 +141,42 @@ export async function apiDownload(
   anchor.remove();
   window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 30000);
 }
+
+/** Mengambil respons ter-autentikasi sebagai Blob (untuk diproses lokal, mis. dibungkus ZIP). */
+export async function apiFetchBlob(path: string): Promise<Blob> {
+  const url = buildApiUrl(path);
+  const token = getToken();
+  if (!token) {
+    throw new Error("Sesi login tidak ditemukan. Silakan login kembali.");
+  }
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) {
+    const contentType = (res.headers.get("content-type") || "").toLowerCase();
+    if (contentType.includes("application/json")) {
+      const payload = await res.json().catch(() => null) as { message?: unknown } | null;
+      if (payload && typeof payload.message === "string" && payload.message) {
+        throw new Error(payload.message);
+      }
+    }
+    throw new Error(`Gagal mengambil data (${res.status})`);
+  }
+  const contentType = (res.headers.get("content-type") || "").toLowerCase();
+  if (contentType.includes("text/html")) {
+    throw new Error(
+      "Respons server berupa halaman HTML (kemungkinan mengarah ke domain frontend). Periksa konfigurasi VITE_API_URL."
+    );
+  }
+  return res.blob();
+}
+
+/** Mengunduh Blob yang sudah tersedia di browser sebagai file. */
+export function saveBlob(blob: Blob, fileName: string): void {
+  const objectUrl = window.URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 30000);
+}
