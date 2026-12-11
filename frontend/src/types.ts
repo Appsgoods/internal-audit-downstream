@@ -136,5 +136,8 @@ export type AuditLog = {
   user_role: string;
   action: string;
   details: string;
+  finding_id?: string | null;
+  finding_no_laporan?: string | null;
+  finding_judul?: string | null;
   created_at: string;
 };

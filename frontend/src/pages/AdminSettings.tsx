@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
-import { api, apiFetchBlob, saveBlob } from "../lib/api";
-import { createZip } from "../lib/zip";
+import { api, apiFetchBlob, apiResponse, saveBlob } from "../lib/api";
+import { createZip, createZipFromBlobs, uniqueZipNames } from "../lib/zip";
 import { notify } from "../lib/toast";
 import type { Role, User } from "../types";
 import ConfirmDialog from "../components/ConfirmDialog";
@@ -52,18 +52,33 @@ export default function AdminSettings({ user }: { user: User }) {
   const [evidenceBusy, setEvidenceBusy] = useState<string | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<EvidenceRow | null>(null);
+  const [downloadedIds, setDownloadedIds] = useState<Set<string>>(new Set());
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+
+  const eligibleIds = evidence.filter((row) => downloadedIds.has(row.id)).map((row) => row.id);
+  const allEligibleSelected = eligibleIds.length > 0 && eligibleIds.every((id) => selectedIds.has(id));
+  const someEligibleSelected = eligibleIds.some((id) => selectedIds.has(id));
 
   async function loadEvidence() {
     setEvidenceLoading(true);
     try {
       const res = await api<{ data: EvidenceRow[]; total_count: number; total_bytes: number }>("/api/admin/evidence");
-      setEvidence(res.data || []);
+      const rows = res.data || [];
+      setEvidence(rows);
       setEvidenceTotals({ count: res.total_count || 0, bytes: res.total_bytes || 0 });
+      const present = new Set(rows.map((row) => row.id));
+      setSelectedIds((prev) => new Set([...prev].filter((id) => present.has(id) && downloadedIds.has(id))));
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal memuat daftar bukti");
     } finally {
       setEvidenceLoading(false);
     }
+  }
+
+  function safeZipName(name: string) {
+    return name.replace(/[\\/:*?"<>|\r\n]/g, "_").trim() || "evidence";
   }
 
   async function downloadBackup() {
@@ -73,26 +88,93 @@ export default function AdminSettings({ user }: { user: User }) {
       const stamp = now.toISOString().slice(0, 10);
       const jsonBlob = await apiFetchBlob("/api/admin/backup");
       const jsonText = await jsonBlob.text();
-      const zip = createZip([
-        { name: `backup-ia-ds-${stamp}.json`, data: jsonText, modified: now },
-        {
-          name: "README.txt",
-          data: [
-            "Backup Internal Audit Downstream (IA-DS)",
-            `Dibuat: ${now.toLocaleString("id-ID")}`,
-            "",
-            `File backup-ia-ds-${stamp}.json berisi snapshot seluruh data inti`,
-            "(tanpa password_hash pengguna). Ekstrak ZIP ini untuk membacanya.",
-          ].join("\n") + "\n",
-          modified: now,
-        },
+
+      type EvidenceFileEntry = { id: string; file_name: string; download_url: string };
+      const manifestRes = await apiResponse("/api/admin/evidence-files");
+      const manifest = await manifestRes.json() as { data?: EvidenceFileEntry[] };
+      const files = manifest.data || [];
+
+      const entries: { name: string; blob: Blob; }[] = [];
+      const succeeded: string[] = [];
+      const failed: { id: string; file_name: string; reason: string }[] = [];
+      for (const file of files) {
+        try {
+          const blob = await apiFetchBlob(file.download_url);
+          entries.push({ name: `evidence/${safeZipName(file.file_name)}`, blob });
+          succeeded.push(file.id);
+        } catch (e) {
+          failed.push({ id: file.id, file_name: file.file_name, reason: e instanceof Error ? e.message : "Gagal diunduh" });
+        }
+      }
+
+      const uniqueEntries = uniqueZipNames(entries);
+      const readme = [
+        "Backup Internal Audit Downstream (IA-DS)",
+        `Dibuat: ${now.toLocaleString("id-ID")}`,
+        "",
+        `backup-ia-ds-${stamp}.json — snapshot seluruh data inti (tanpa password_hash pengguna).`,
+        `evidence/ — ${succeeded.length} file bukti asli hasil upload PIC dari penyimpanan R2.`,
+        failed.length ? `Gagal diunduh: ${failed.map((f) => `${f.file_name} (${f.reason})`).join("; ")}` : "Semua file bukti berhasil disertakan.",
+        "",
+        "Hanya bukti yang berhasil disertakan pada ZIP ini yang dapat dipilih untuk dihapus massal di panel Admin.",
+      ].join("\n") + "\n";
+
+      const zip = await createZipFromBlobs([
+        ...uniqueEntries,
+        { name: `backup-ia-ds-${stamp}.json`, blob: new Blob([jsonText], { type: "application/json" }), modified: now },
+        { name: "README.txt", blob: new Blob([readme], { type: "text/plain" }), modified: now },
       ]);
       saveBlob(zip, `backup-ia-ds-${stamp}.zip`);
-      notify.success("Backup ZIP berhasil diunduh");
+      setDownloadedIds(new Set(succeeded));
+      setSelectedIds(new Set());
+      if (failed.length) {
+        notify.error(`Backup ZIP terunduh dengan ${failed.length} bukti gagal disertakan. Lihat README.txt untuk detailnya.`);
+      } else {
+        notify.success(`Backup ZIP berhasil diunduh (${succeeded.length} file bukti disertakan)`);
+      }
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal mengunduh backup");
     } finally {
       setBackupBusy(false);
+    }
+  }
+
+  function toggleSelectAllDownloaded() {
+    setSelectedIds(() => (allEligibleSelected ? new Set<string>() : new Set(eligibleIds)));
+  }
+
+  function toggleSelect(id: string) {
+    if (!downloadedIds.has(id)) return;
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function confirmBulkDelete() {
+    const targets = evidence.filter((row) => selectedIds.has(row.id) && downloadedIds.has(row.id));
+    if (!targets.length) return;
+    setBulkBusy(true);
+    let ok = 0;
+    const failedNames: string[] = [];
+    try {
+      for (const row of targets) {
+        try {
+          await api(`/api/evidence/${row.id}`, { method: "DELETE" });
+          ok += 1;
+        } catch {
+          failedNames.push(row.file_name);
+        }
+      }
+      if (ok) notify.success(`${ok} bukti yang sudah diunduh berhasil dihapus`);
+      if (failedNames.length) notify.error(`${failedNames.length} bukti gagal dihapus: ${failedNames.join(", ")}`);
+      setBulkDeleteOpen(false);
+      setSelectedIds(new Set());
+      await loadEvidence();
+    } finally {
+      setBulkBusy(false);
     }
   }
 
@@ -103,6 +185,11 @@ export default function AdminSettings({ user }: { user: User }) {
       await api(`/api/evidence/${deleteTarget.id}`, { method: "DELETE" });
       notify.success("Bukti dihapus dan penyimpanan R2 dibebaskan");
       setDeleteTarget(null);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(deleteTarget.id);
+        return next;
+      });
       await loadEvidence();
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal menghapus bukti");
@@ -352,14 +439,14 @@ export default function AdminSettings({ user }: { user: User }) {
         <div className="flex flex-col gap-3 border-b border-white/10 bg-white/5 p-5 md:flex-row md:items-center md:justify-between">
           <div>
             <h3 className="text-white font-bold">Backup & Penyimpanan Bukti</h3>
-            <p className="mt-1 text-xs text-slate-400">Unduh seluruh data (tanpa password) sebagai ZIP dan kelola file bukti di penyimpanan R2.</p>
+            <p className="mt-1 text-xs text-slate-400">Unduh seluruh data (tanpa password) beserta file bukti asli sebagai ZIP, lalu kelola file bukti di penyimpanan R2.</p>
           </div>
           <button
             onClick={downloadBackup}
             disabled={backupBusy}
             className="rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 px-5 py-2.5 text-sm font-bold text-white transition-all hover:from-teal-500 hover:to-emerald-500 disabled:opacity-50"
           >
-            {backupBusy ? "Menyiapkan backup…" : "Unduh Backup ZIP"}
+            {backupBusy ? "Menyiapkan backup…" : "Unduh Backup ZIP (termasuk bukti)"}
           </button>
         </div>
 
@@ -385,46 +472,90 @@ export default function AdminSettings({ user }: { user: User }) {
         ) : evidence.length === 0 ? (
           <div className="p-10 text-center text-slate-400 italic">Belum ada file bukti yang tersimpan.</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-black/20 border-b border-white/10">
-                <tr>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">File</th>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Temuan</th>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Ukuran</th>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Diunggah</th>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/5">
-                {evidence.map((row) => (
-                  <tr key={row.id} className="hover:bg-white/5 transition-colors">
-                    <td className="p-4 text-slate-200">
-                      <div className="max-w-[220px] truncate font-medium" title={row.file_name}>{row.file_name}</div>
-                      <div className="text-[10px] text-slate-500">{row.uploaded_by_nama}</div>
-                    </td>
-                    <td className="p-4 text-slate-400">
-                      <div className="font-mono text-[11px] text-teal-300">{row.nomor}</div>
-                      <div className="max-w-[220px] truncate text-[11px]" title={row.finding_judul}>{row.finding_judul}</div>
-                    </td>
-                    <td className="p-4 text-slate-300 whitespace-nowrap">{formatBytes(row.size_bytes)}</td>
-                    <td className="p-4 text-slate-400 whitespace-nowrap text-xs">
-                      {new Date(row.created_at).toLocaleDateString("id-ID")}
-                    </td>
-                    <td className="p-4 text-right">
-                      <button
-                        onClick={() => setDeleteTarget(row)}
-                        disabled={evidenceBusy === row.id}
-                        className="font-bold text-xs uppercase tracking-wider text-red-400 transition-colors hover:text-red-300 disabled:opacity-50"
-                      >
-                        {evidenceBusy === row.id ? "…" : "Hapus"}
-                      </button>
-                    </td>
+          <>
+            <div className="flex flex-wrap items-center gap-3 border-b border-white/10 bg-black/20 px-5 py-3 text-xs text-slate-400">
+              <span>
+                {downloadedIds.size === 0
+                  ? "Belum ada bukti yang diunduh pada sesi ini. Unduh Backup ZIP terlebih dahulu agar file bukti asli masuk ke ZIP dan dapat dipilih untuk dihapus massal."
+                  : `${downloadedIds.size} bukti berhasil masuk ZIP sesi ini • ${selectedIds.size} dipilih untuk dihapus`}
+              </span>
+              <button
+                type="button"
+                onClick={() => setBulkDeleteOpen(true)}
+                disabled={bulkBusy || selectedIds.size === 0}
+                className="ml-auto rounded-lg bg-red-600/80 px-3 py-1.5 font-bold text-white transition-colors hover:bg-red-500 disabled:opacity-40"
+              >
+                Hapus yang Dipilih ({selectedIds.size})
+              </button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-black/20 border-b border-white/10">
+                  <tr>
+                    <th className="p-4 w-10">
+                      <input
+                        type="checkbox"
+                        aria-label="Pilih semua bukti yang sudah diunduh"
+                        checked={allEligibleSelected}
+                        ref={(el) => { if (el) el.indeterminate = !allEligibleSelected && someEligibleSelected; }}
+                        onChange={toggleSelectAllDownloaded}
+                        disabled={eligibleIds.length === 0 || bulkBusy}
+                        title={eligibleIds.length === 0 ? "Tidak ada bukti yang sudah diunduh pada sesi ini" : "Pilih semua bukti yang sudah masuk ZIP"}
+                      />
+                    </th>
+                    <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">File</th>
+                    <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Temuan</th>
+                    <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Ukuran</th>
+                    <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Diunggah</th>
+                    <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold text-right">Aksi</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {evidence.map((row) => {
+                    const downloaded = downloadedIds.has(row.id);
+                    return (
+                      <tr key={row.id} className="hover:bg-white/5 transition-colors">
+                        <td className="p-4">
+                          <input
+                            type="checkbox"
+                            aria-label={`Pilih ${row.file_name} untuk dihapus`}
+                            checked={selectedIds.has(row.id)}
+                            onChange={() => toggleSelect(row.id)}
+                            disabled={!downloaded || bulkBusy}
+                            title={downloaded ? "Bukti sudah masuk ZIP sesi ini" : "Belum masuk ZIP sesi ini — unduh Backup ZIP dulu"}
+                          />
+                        </td>
+                        <td className="p-4 text-slate-200">
+                          <div className="max-w-[220px] truncate font-medium" title={row.file_name}>{row.file_name}</div>
+                          <div className="text-[10px] text-slate-500">
+                            {row.uploaded_by_nama}
+                            {downloaded && <span className="ml-2 text-emerald-300">• sudah di ZIP</span>}
+                          </div>
+                        </td>
+                        <td className="p-4 text-slate-400">
+                          <div className="font-mono text-[11px] text-teal-300">{row.nomor}</div>
+                          <div className="max-w-[220px] truncate text-[11px]" title={row.finding_judul}>{row.finding_judul}</div>
+                        </td>
+                        <td className="p-4 text-slate-300 whitespace-nowrap">{formatBytes(row.size_bytes)}</td>
+                        <td className="p-4 text-slate-400 whitespace-nowrap text-xs">
+                          {new Date(row.created_at).toLocaleDateString("id-ID")}
+                        </td>
+                        <td className="p-4 text-right">
+                          <button
+                            onClick={() => setDeleteTarget(row)}
+                            disabled={evidenceBusy === row.id}
+                            className="font-bold text-xs uppercase tracking-wider text-red-400 transition-colors hover:text-red-300 disabled:opacity-50"
+                          >
+                            {evidenceBusy === row.id ? "…" : "Hapus"}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
 
@@ -437,6 +568,17 @@ export default function AdminSettings({ user }: { user: User }) {
         busy={evidenceBusy !== null}
         onCancel={() => { if (!evidenceBusy) setDeleteTarget(null); }}
         onConfirm={confirmDeleteEvidence}
+      />
+
+      <ConfirmDialog
+        open={bulkDeleteOpen}
+        title="Hapus Bukti Terpilih"
+        message={`Hapus ${selectedIds.size} bukti yang sudah berhasil diunduh ke ZIP ini secara permanen dari penyimpanan R2? Tindakan ini tidak dapat dibatalkan.`}
+        confirmLabel={`Hapus ${selectedIds.size} Bukti`}
+        tone="danger"
+        busy={bulkBusy}
+        onCancel={() => { if (!bulkBusy) setBulkDeleteOpen(false); }}
+        onConfirm={confirmBulkDelete}
       />
     </div>
   );

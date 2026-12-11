@@ -30,6 +30,29 @@ function dosDateTime(date: Date) {
 
 export type ZipEntry = { name: string; data: string | Uint8Array; modified?: Date };
 
+export type ZipSource = { name: string; blob: Blob; modified?: Date };
+
+export async function createZipFromBlobs(entries: ZipSource[]): Promise<Blob> {
+  const materialized: ZipEntry[] = [];
+  for (const entry of entries) {
+    materialized.push({ name: entry.name, data: new Uint8Array(await entry.blob.arrayBuffer()), modified: entry.modified });
+  }
+  return createZip(materialized);
+}
+
+export function uniqueZipNames(entries: ZipSource[]): ZipSource[] {
+  const seen = new Map<string, number>();
+  return entries.map((entry) => {
+    const count = (seen.get(entry.name) ?? 0) + 1;
+    seen.set(entry.name, count);
+    if (count === 1) return entry;
+    const dot = entry.name.lastIndexOf(".");
+    const base = dot > 0 ? entry.name.slice(0, dot) : entry.name;
+    const ext = dot > 0 ? entry.name.slice(dot) : "";
+    return { ...entry, name: `${base} (${count})${ext}` };
+  });
+}
+
 export function createZip(entries: ZipEntry[]): Blob {
   const encoder = textEncoder;
   const chunks: Uint8Array[] = [];

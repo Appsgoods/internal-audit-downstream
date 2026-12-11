@@ -190,4 +190,18 @@ app.get("/evidence", async (c) => {
   return c.json({ data: rows.results ?? [], total_count: total?.n ?? 0, total_bytes: total?.bytes ?? 0 });
 });
 
+// Daftar bukti untuk backup ZIP: metadata + URL unduhan file fisik dari R2
+// agar browser dapat memasukkan file asli hasil upload PIC ke dalam ZIP.
+app.get("/evidence-files", async (c) => {
+  const rows = await c.env.DB.prepare(
+    `SELECT ef.id, ef.file_name FROM evidence_files ef ORDER BY ef.created_at ASC`
+  ).all<{ id: string; file_name: string }>();
+  const files = (rows.results ?? []).map((row) => ({
+    id: row.id,
+    file_name: row.file_name,
+    download_url: `/api/evidence/${row.id}`,
+  }));
+  return c.json({ data: files });
+});
+
 export default app;

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
 import { getSafeUploadExtension, sanitizeFileName, validateUpload, validateUploadFileName, validateUploadSignature } from "../lib/validation";
-import { writeLog } from "../lib/audit";
+import { findingAuditLabel, getFindingRef, writeLog } from "../lib/audit";
 import { canDeleteEvidence, canViewEvidence, isFindingLockedForPlanMutation } from "../lib/finding-status";
 
 const app = new Hono<Env>();
@@ -57,7 +57,9 @@ app.post("/upload", async (c) => {
     throw error;
   }
   try {
-    await writeLog(c.env.DB, user, "UPLOAD_EVIDENCE", `Mengunggah bukti untuk Action Plan ${actionPlanId}: ${safeName.slice(0, 200)}`);
+    const findingRef = await getFindingRef(c.env.DB, findingId);
+    await writeLog(c.env.DB, user, "UPLOAD_EVIDENCE",
+      `Mengunggah bukti pada ${findingAuditLabel(findingRef)}: ${safeName.slice(0, 200)}`, findingId);
   } catch (error) {
     console.error("Audit log evidence upload failed:", error);
   }
@@ -131,9 +133,9 @@ app.delete("/:id", async (c) => {
       .bind(crypto.randomUUID(), ev.action_plan_id, user.id, user.role,
         `Menghapus bukti: ${fileName.slice(0, 200)}`, now),
     c.env.DB.prepare(
-      "INSERT INTO audit_logs (id, user_id, user_nama, user_role, action, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO audit_logs (id, user_id, user_nama, user_role, action, details, finding_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
     ).bind(crypto.randomUUID(), user.id, user.nama, user.role, "DELETE_EVIDENCE",
-      `Menghapus bukti ${fileName} pada Action Plan ${ev.action_plan_id}`, now),
+      `Menghapus bukti ${fileName}`, ev.finding_id || null, now),
   ]);
   if (batchResult.some((item) => !item.success)) {
     return c.json({ message: "Penghapusan bukti gagal disimpan" }, 500);

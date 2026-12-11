@@ -15,22 +15,26 @@ app.get("/", async (c) => {
   const where: string[] = [];
   const binds: unknown[] = [];
   if (q) {
-    where.push("(details LIKE ? OR user_nama LIKE ? OR action LIKE ?)");
+    where.push("(al.details LIKE ? OR al.user_nama LIKE ? OR al.action LIKE ? OR f.no_laporan LIKE ? OR f.judul LIKE ?)");
     const like = `%${q}%`;
-    binds.push(like, like, like);
+    binds.push(like, like, like, like, like);
   }
   if (action) {
-    where.push("action = ?");
+    where.push("al.action = ?");
     binds.push(action);
   }
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
-  const countStmt = c.env.DB.prepare(`SELECT COUNT(*) AS n FROM audit_logs ${whereSql}`);
+  const countStmt = c.env.DB.prepare(`SELECT COUNT(*) AS n FROM audit_logs al LEFT JOIN findings f ON f.id = al.finding_id ${whereSql}`);
   const countRow = await (binds.length ? countStmt.bind(...binds) : countStmt).first<{ n: number }>();
   const total = countRow?.n ?? 0;
 
   const rows = await c.env.DB.prepare(
-    `SELECT * FROM audit_logs ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`
+    `SELECT al.*, f.no_laporan AS finding_no_laporan, f.judul AS finding_judul
+     FROM audit_logs al
+     LEFT JOIN findings f ON f.id = al.finding_id
+     ${whereSql}
+     ORDER BY al.created_at DESC LIMIT ? OFFSET ?`
   ).bind(...binds, pageSize, (page - 1) * pageSize).all();
 
   const actionRows = await c.env.DB.prepare(

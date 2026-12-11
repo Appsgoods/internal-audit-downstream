@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
-import { writeLog } from "../lib/audit";
+import { findingAuditLabel, getFindingRef, writeLog } from "../lib/audit";
 import { isValidDate } from "../lib/validation";
 import { createNotification, notifyRoles } from "../lib/notifications";
 import { deriveFindingStatus, getActionPlanNotificationKind, isFindingLockedForPlanMutation } from "../lib/finding-status";
@@ -279,7 +279,7 @@ app.post("/", async (c) => {
       VALUES (?, ?, ?, ?, 'FINDING_CREATE', ?, 'Open', ?)`)
       .bind(crypto.randomUUID(), findingId, user.id, user.role, `Temuan dibuat: ${judul}`, now),
   ]);
-  await writeLog(c.env.DB, user, "CREATE_FINDING", `Membuat temuan: ${judul} (${nomor})`);
+  await writeLog(c.env.DB, user, "CREATE_FINDING", `Membuat temuan: ${findingAuditLabel({ no_laporan: noLaporan, judul })}`, findingId);
   await createNotification(c.env.DB, {
     userId: picId,
     findingId,
@@ -400,7 +400,8 @@ app.patch("/:id", async (c) => {
   const result = await c.env.DB.batch(statements);
   if (result.some((item) => !item.success)) return c.json({ message: "Perubahan temuan gagal disimpan" }, 500);
   await addFindingActivity(c.env.DB, id, user, "FINDING_EDIT", "Data temuan diperbarui", null);
-  await writeLog(c.env.DB, user, "EDIT_FINDING", `Mengedit temuan ID: ${id}`);
+  const editRef = await getFindingRef(c.env.DB, id);
+  await writeLog(c.env.DB, user, "EDIT_FINDING", `Mengedit temuan ${findingAuditLabel(editRef)}`, id);
   if (picId !== undefined && plan) {
     await createNotification(c.env.DB, {
       userId: picId,
@@ -425,7 +426,8 @@ app.delete("/:id", async (c) => {
     c.env.DB.prepare("UPDATE findings SET archived_at = ?, updated_at = ? WHERE id = ?").bind(now, now, id),
     c.env.DB.prepare("UPDATE action_plans SET archived_at = ?, updated_at = ? WHERE finding_id = ? AND archived_at IS NULL").bind(now, now, id),
   ]);
-  await writeLog(c.env.DB, user, "ARCHIVE_FINDING", `Mengarsipkan temuan ID: ${id}`);
+  const archiveRef = await getFindingRef(c.env.DB, id);
+  await writeLog(c.env.DB, user, "ARCHIVE_FINDING", `Mengarsipkan temuan ${findingAuditLabel(archiveRef)}`, id);
   return c.json({ message: "Temuan diarsipkan" });
 });
 
@@ -441,7 +443,8 @@ app.patch("/:id/restore", async (c) => {
     c.env.DB.prepare("UPDATE findings SET archived_at = NULL, updated_at = ? WHERE id = ?").bind(now, id),
     c.env.DB.prepare("UPDATE action_plans SET archived_at = NULL, updated_at = ? WHERE finding_id = ? AND archived_at IS NOT NULL").bind(now, id),
   ]);
-  await writeLog(c.env.DB, user, "RESTORE_FINDING", `Memulihkan temuan ID: ${id}`);
+  const restoreRef = await getFindingRef(c.env.DB, id);
+  await writeLog(c.env.DB, user, "RESTORE_FINDING", `Memulihkan temuan ${findingAuditLabel(restoreRef)}`, id);
   return c.json({ message: "Temuan dipulihkan" });
 });
 
@@ -485,7 +488,8 @@ app.post("/:id/workflow", async (c) => {
          VALUES (?, ?, ?, ?, 'FINDING_VERIFY', ?, 'Closed', ?)`
       ).bind(crypto.randomUUID(), id, user.id, user.role, note || "Temuan diverifikasi dan ditutup", now),
     ]);
-    await writeLog(c.env.DB, user, "VERIFY_FINDING", `Memverifikasi dan menutup temuan ID: ${id}`);
+    const verifyRef = await getFindingRef(c.env.DB, id);
+    await writeLog(c.env.DB, user, "VERIFY_FINDING", `Memverifikasi dan menutup temuan ${findingAuditLabel(verifyRef)}`, id);
     await createNotification(c.env.DB, {
       userId: finding.created_by,
       findingId: id,
@@ -507,7 +511,8 @@ app.post("/:id/workflow", async (c) => {
          VALUES (?, ?, ?, ?, 'FINDING_CLOSE', ?, 'Closed', ?)`
       ).bind(crypto.randomUUID(), id, user.id, user.role, note || "Temuan ditutup oleh Admin", now),
     ]);
-    await writeLog(c.env.DB, user, "CLOSE_FINDING", `Menutup temuan ID: ${id}`);
+    const closeRef = await getFindingRef(c.env.DB, id);
+    await writeLog(c.env.DB, user, "CLOSE_FINDING", `Menutup temuan ${findingAuditLabel(closeRef)}`, id);
     return c.json({ message: "Temuan ditutup", status: "Closed" });
   }
 
@@ -538,7 +543,8 @@ app.post("/:id/workflow", async (c) => {
     );
   }
   await c.env.DB.batch(statements);
-  await writeLog(c.env.DB, user, "REQUEST_FINDING_REVISION", `Meminta revisi temuan ID: ${id}`);
+  const revisionRef = await getFindingRef(c.env.DB, id);
+  await writeLog(c.env.DB, user, "REQUEST_FINDING_REVISION", `Meminta revisi temuan ${findingAuditLabel(revisionRef)}`, id);
 
   const recipients = new Set<string>();
   if (finding.created_by) recipients.add(finding.created_by);
@@ -618,7 +624,8 @@ app.patch("/:id/versions/:versionId/restore", async (c) => {
     );
   }
   await c.env.DB.batch(statements);
-  await writeLog(c.env.DB, user, "RESTORE_FINDING_VERSION", `Memulihkan versi ${versionId} pada temuan ${id}`);
+  const restoreVersionRef = await getFindingRef(c.env.DB, id);
+  await writeLog(c.env.DB, user, "RESTORE_FINDING_VERSION", `Memulihkan versi pada temuan ${findingAuditLabel(restoreVersionRef)}`, id);
   return c.json({ message: "Versi temuan dipulihkan" });
 });
 
@@ -699,7 +706,8 @@ app.patch("/:id/action-plans/:planId", async (c) => {
   await c.env.DB.prepare("UPDATE findings SET status = ?, updated_at = ? WHERE id = ?")
     .bind(findingStatus, now, findingId).run();
 
-  await writeLog(c.env.DB, user, activityType, `Action Plan ${planId}: ${detail}`);
+  const planFindingRef = await getFindingRef(c.env.DB, findingId);
+  await writeLog(c.env.DB, user, activityType, `${findingAuditLabel(planFindingRef)} — Action Plan: ${detail}`, findingId);
   const notificationKind = getActionPlanNotificationKind(isPic, nextStatus);
   if (notificationKind === "SUBMISSION") {
     await notifyRoles(c.env.DB, ["Admin", "Auditor"], {

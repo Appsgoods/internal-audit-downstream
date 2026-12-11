@@ -142,6 +142,27 @@ export async function apiDownload(
   window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 30000);
 }
 
+/** Mengambil respons JSON ter-autentikasi (untuk manifest/dll). */
+export async function apiResponse(path: string): Promise<Response> {
+  const url = buildApiUrl(path);
+  const token = getToken();
+  if (!token) {
+    throw new Error("Sesi login tidak ditemukan. Silakan login kembali.");
+  }
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) {
+    const contentType = (res.headers.get("content-type") || "").toLowerCase();
+    if (contentType.includes("application/json")) {
+      const payload = await res.json().catch(() => null) as { message?: unknown } | null;
+      if (payload && typeof payload.message === "string" && payload.message) {
+        throw new Error(payload.message);
+      }
+    }
+    throw new Error(`Gagal mengambil data (${res.status})`);
+  }
+  return res;
+}
+
 /** Mengambil respons ter-autentikasi sebagai Blob (untuk diproses lokal, mis. dibungkus ZIP). */
 export async function apiFetchBlob(path: string): Promise<Blob> {
   const url = buildApiUrl(path);

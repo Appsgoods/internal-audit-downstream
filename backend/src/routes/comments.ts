@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
-import { writeLog } from "../lib/audit";
+import { findingAuditLabel, getFindingRef, writeLog } from "../lib/audit";
 import { createNotification } from "../lib/notifications";
 
 const app = new Hono<Env>();
@@ -67,7 +67,8 @@ app.post("/:findingId", async (c) => {
   const now = new Date().toISOString();
   await c.env.DB.prepare("INSERT INTO comments (id, finding_id, action_plan_id, user_id, content, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
     .bind(id, findingId, planId, user.id, content, now, now).run();
-  await writeLog(c.env.DB, user, "CREATE_COMMENT", `Menambahkan komentar pada temuan ${findingId}`);
+  const createRef = await getFindingRef(c.env.DB, findingId);
+  await writeLog(c.env.DB, user, "CREATE_COMMENT", `Menambahkan komentar pada temuan ${findingAuditLabel(createRef)}`, findingId);
   const owner = await c.env.DB.prepare("SELECT created_by FROM findings WHERE id = ?")
     .bind(findingId).first<{ created_by: string }>();
   const recipients = new Set<string>();
@@ -103,7 +104,8 @@ app.patch("/:findingId/:commentId", async (c) => {
   const now = new Date().toISOString();
   await c.env.DB.prepare("UPDATE comments SET content = ?, updated_at = ?, edited_at = ? WHERE id = ? AND deleted_at IS NULL")
     .bind(content, now, now, commentId).run();
-  await writeLog(c.env.DB, user, "EDIT_COMMENT", `Mengedit komentar ${commentId} pada temuan ${findingId}`);
+  const editRef = await getFindingRef(c.env.DB, findingId);
+  await writeLog(c.env.DB, user, "EDIT_COMMENT", `Mengedit komentar pada temuan ${findingAuditLabel(editRef)}`, findingId);
   return c.json({ message: "Komentar diperbarui" });
 });
 
@@ -121,7 +123,8 @@ app.delete("/:findingId/:commentId", async (c) => {
   const now = new Date().toISOString();
   await c.env.DB.prepare("UPDATE comments SET deleted_at = ?, deleted_by = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL")
     .bind(now, user.id, now, commentId).run();
-  await writeLog(c.env.DB, user, "ARCHIVE_COMMENT", `Mengarsipkan komentar ${commentId} pada temuan ${findingId}`);
+  const archiveRef = await getFindingRef(c.env.DB, findingId);
+  await writeLog(c.env.DB, user, "ARCHIVE_COMMENT", `Mengarsipkan komentar pada temuan ${findingAuditLabel(archiveRef)}`, findingId);
   return c.json({ message: "Komentar dihapus dari diskusi. Riwayat tetap tersimpan." });
 });
 

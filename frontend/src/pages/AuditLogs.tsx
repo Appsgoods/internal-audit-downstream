@@ -65,7 +65,7 @@ export default function AuditLogs() {
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Cari detail / user / aksi..."
+          placeholder="Cari No. Laporan, judul temuan, detail, user, aksi..."
           className="flex-1 min-w-[200px] bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-teal-400"
         />
         <select
@@ -97,6 +97,7 @@ export default function AuditLogs() {
                   <th className="p-4 text-xs text-slate-400 font-bold">Waktu</th>
                   <th className="p-4 text-xs text-slate-400 font-bold">User</th>
                   <th className="p-4 text-xs text-slate-400 font-bold">Aksi</th>
+                  <th className="p-4 text-xs text-slate-400 font-bold">No. Laporan / Judul Temuan</th>
                   <th className="p-4 text-xs text-slate-400 font-bold">Detail</th>
                 </tr>
               </thead>
@@ -106,10 +107,20 @@ export default function AuditLogs() {
                     <td className="p-4 text-slate-400 whitespace-nowrap">{new Date(log.created_at).toLocaleString("id-ID")}</td>
                     <td className="p-4 text-slate-200"><strong>{log.user_nama}</strong> <span className="text-[10px] bg-white/10 px-1 rounded">{log.user_role}</span></td>
                     <td className="p-4"><span className="text-teal-400 font-bold">{log.action}</span></td>
+                    <td className="p-4">
+                      {log.finding_no_laporan || log.finding_judul ? (
+                        <>
+                          {log.finding_no_laporan && <div className="font-mono text-[11px] text-teal-300">{log.finding_no_laporan}</div>}
+                          {log.finding_judul && <div className="max-w-[260px] truncate text-xs text-slate-300" title={log.finding_judul}>{log.finding_judul}</div>}
+                        </>
+                      ) : (
+                        <span className="text-slate-500">—</span>
+                      )}
+                    </td>
                     <td className="p-4 text-slate-300">{log.details}</td>
                   </tr>
                 ))}
-                {logs.length === 0 && <tr><td colSpan={4} className="p-6 text-center text-slate-500">Belum ada aktivitas.</td></tr>}
+                {logs.length === 0 && <tr><td colSpan={5} className="p-6 text-center text-slate-500">Belum ada aktivitas.</td></tr>}
               </tbody>
             </table>
           </div>
