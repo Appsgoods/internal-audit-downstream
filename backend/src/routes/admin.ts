@@ -107,14 +107,26 @@ app.patch("/users/:id", async (c) => {
   if (body.nama !== undefined) {
     const nama = String(body.nama).trim();
     if (!nama) return c.json({ message: "Nama tidak boleh kosong" }, 400);
+    if (nama.length > 120) return c.json({ message: "Nama terlalu panjang" }, 400);
     updates.push("nama = ?");
     binds.push(nama);
   }
-  if (body.departemen !== undefined) {
-    updates.push("departemen = ?");
-    binds.push(body.departemen ? String(body.departemen).trim() : null);
+  if (body.email !== undefined) {
+    const email = String(body.email).trim().toLowerCase();
+    if (!email) return c.json({ message: "Email tidak boleh kosong" }, 400);
+    if (!isValidEmail(email)) return c.json({ message: "Format email tidak valid" }, 400);
+    const exists = await c.env.DB.prepare("SELECT id FROM users WHERE email = ? AND id != ?").bind(email, id).first();
+    if (exists) return c.json({ message: "Email sudah digunakan pengguna lain" }, 409);
+    updates.push("email = ?");
+    binds.push(email);
   }
-  if (body.password !== undefined) {
+  if (body.departemen !== undefined) {
+    const dep = body.departemen ? String(body.departemen).trim() : null;
+    if (dep && dep.length > 120) return c.json({ message: "Departemen terlalu panjang" }, 400);
+    updates.push("departemen = ?");
+    binds.push(dep);
+  }
+  if (body.password !== undefined && String(body.password).length > 0) {
     if (String(body.password).length < 10) {
       return c.json({ message: "Password minimal 10 karakter" }, 400);
     }

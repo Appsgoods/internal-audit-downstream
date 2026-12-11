@@ -112,6 +112,13 @@ export default function FindingsList({ user }: { user: User }) {
     }
   }
 
+  const accessHint =
+    user.role === "Admin"
+      ? "Akses Admin: melihat semua temuan (termasuk arsip), menambah/mengedit, mengarsipkan/memulihkan, dan export data sesuai filter."
+      : user.role === "Auditor"
+        ? "Akses Auditor: melihat semua temuan aktif, menambah/mengedit, memberi verifikasi/perbaikan pada Action Plan, dan export data. Tidak dapat mengarsipkan/memulihkan temuan."
+        : "Akses PIC: melihat hanya temuan yang ditugaskan kepada Anda, memperbarui status Action Plan dan mengunggah bukti, serta export data milik Anda. Tidak dapat menambah/mengedit/arsip temuan.";
+
   return (
     <div className="space-y-6 animate-fadeIn">
       {/* Header */}
@@ -142,6 +149,7 @@ export default function FindingsList({ user }: { user: User }) {
           )}
         </div>
       </div>
+      <p className="text-xs text-slate-400 -mt-4">{accessHint}</p>
 
       {/* Form Tambah/Edit */}
       {(showForm || editData) && canCreate && (

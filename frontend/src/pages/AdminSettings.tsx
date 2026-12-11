@@ -16,6 +16,14 @@ export default function AdminSettings({ user }: { user: User }) {
   const [departemen, setDepartemen] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editNama, setEditNama] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [editRole, setEditRole] = useState<Role>("PIC");
+  const [editDepartemen, setEditDepartemen] = useState("");
+  const [editPassword, setEditPassword] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+
   async function load() {
     setLoading(true);
     setError(null);
@@ -65,6 +73,35 @@ export default function AdminSettings({ user }: { user: User }) {
       load();
     } catch (e) {
       alert(e instanceof Error ? e.message : "Gagal mengubah status");
+    }
+  }
+
+  function startEdit(u: AdminUser) {
+    setEditingId(u.id);
+    setEditNama(u.nama || "");
+    setEditEmail(u.email || "");
+    setEditRole((u.role as Role) || "PIC");
+    setEditDepartemen(u.departemen || "");
+    setEditPassword("");
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+  }
+
+  async function saveEdit(u: AdminUser) {
+    setSavingEdit(true);
+    setError(null);
+    try {
+      const body: any = { nama: editNama, email: editEmail, role: editRole, departemen: editDepartemen };
+      if (editPassword.trim().length >= 10) body.password = editPassword.trim();
+      await api(`/api/admin/users/${u.id}`, { method: "PATCH", body: JSON.stringify(body) });
+      setEditingId(null);
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal memperbarui user");
+    } finally {
+      setSavingEdit(false);
     }
   }
 
@@ -143,35 +180,60 @@ export default function AdminSettings({ user }: { user: User }) {
                             <tbody className="divide-y divide-white/5">
                 {users.map((u) => (
                   <tr key={u.id} className="hover:bg-white/5 transition-colors">
-                    <td className="p-4 text-slate-200 font-medium">{u.nama}</td>
-                    <td className="p-4 text-slate-400">{u.email}</td>
-                    <td className="p-4">
-                      <span className="bg-teal-500/20 text-teal-300 border border-teal-500/30 px-2.5 py-1 rounded-full text-[10px] font-bold">
-                        {u.role}
-                      </span>
-                    </td>
-                    <td className="p-4">
-                      <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
-                        u.is_active === 1 
-                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' 
-                          : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
-                      }`}>
-                        {u.is_active === 1 ? "Aktif" : "Pending (Belum Disetujui)"}
-                      </span>
-                    </td>
-                    <td className="p-4 text-right">
-                      <button
-                        onClick={() => toggleActive(u)}
-                        disabled={u.id === user.id}
-                        className={`font-bold text-xs uppercase tracking-wider transition-colors ${
-                          u.is_active === 1 
-                            ? 'text-red-400 hover:text-red-300 disabled:text-slate-600' 
-                            : 'text-teal-400 hover:text-teal-300'
-                        }`}
-                      >
-                        {u.is_active === 1 ? "Nonaktifkan" : "Aktifkan Akun"}
-                      </button>
-                    </td>
+                    {editingId === u.id ? (
+                      <>
+                        <td className="p-4"><input className={inputClass} value={editNama} onChange={(e) => setEditNama(e.target.value)} /></td>
+                        <td className="p-4"><input className={inputClass} type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} /></td>
+                        <td className="p-4">
+                          <select className={inputClass} value={editRole} onChange={(e) => setEditRole(e.target.value as Role)}>
+                            <option value="PIC">PIC</option>
+                            <option value="Auditor">Auditor</option>
+                            <option value="Admin">Admin</option>
+                          </select>
+                        </td>
+                        <td className="p-4 text-slate-400 text-xs">
+                          <input className={inputClass} placeholder="Departemen" value={editDepartemen} onChange={(e) => setEditDepartemen(e.target.value)} />
+                          <input className={inputClass + " mt-2"} type="password" placeholder="Password baru (opsional, min 10)" value={editPassword} onChange={(e) => setEditPassword(e.target.value)} />
+                        </td>
+                        <td className="p-4 text-right space-x-2">
+                          <button onClick={() => saveEdit(u)} disabled={savingEdit} className="text-teal-400 hover:text-teal-300 font-bold text-xs uppercase tracking-wider disabled:opacity-50">{savingEdit ? "…" : "Simpan"}</button>
+                          <button onClick={cancelEdit} className="text-slate-400 hover:text-slate-200 font-bold text-xs uppercase tracking-wider">Batal</button>
+                        </td>
+                      </>
+                    ) : (
+                      <>
+                        <td className="p-4 text-slate-200 font-medium">{u.nama}</td>
+                        <td className="p-4 text-slate-400">{u.email}</td>
+                        <td className="p-4">
+                          <span className="bg-teal-500/20 text-teal-300 border border-teal-500/30 px-2.5 py-1 rounded-full text-[10px] font-bold">
+                            {u.role}
+                          </span>
+                        </td>
+                        <td className="p-4">
+                          <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
+                            u.is_active === 1 
+                              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' 
+                              : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                          }`}>
+                            {u.is_active === 1 ? "Aktif" : "Pending (Belum Disetujui)"}
+                          </span>
+                        </td>
+                        <td className="p-4 text-right space-x-3">
+                          <button onClick={() => startEdit(u)} className="text-slate-200 hover:text-white font-bold text-xs uppercase tracking-wider">Edit</button>
+                          <button
+                            onClick={() => toggleActive(u)}
+                            disabled={u.id === user.id}
+                            className={`font-bold text-xs uppercase tracking-wider transition-colors ${
+                              u.is_active === 1 
+                                ? 'text-red-400 hover:text-red-300 disabled:text-slate-600' 
+                                : 'text-teal-400 hover:text-teal-300'
+                            }`}
+                          >
+                            {u.is_active === 1 ? "Nonaktifkan" : "Aktifkan Akun"}
+                          </button>
+                        </td>
+                      </>
+                    )}
                   </tr>
                 ))}
               </tbody>
