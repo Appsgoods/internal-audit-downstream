@@ -36,8 +36,11 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-slate-600">
-        Memuat…
+      <div className="min-h-screen bg-[#0a111a] flex flex-col items-center justify-center gap-3 text-slate-200">
+        <div className="h-10 w-10 rounded-2xl border border-teal-500/40 bg-teal-500/10 flex items-center justify-center text-sm font-black text-teal-300 animate-pulse">
+          IA
+        </div>
+        <span className="text-sm font-medium text-slate-300">Memuat aplikasi…</span>
       </div>
     );
   }

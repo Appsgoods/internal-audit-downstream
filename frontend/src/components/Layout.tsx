@@ -34,17 +34,23 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
   const [logoError, setLogoError] = useState(false);
   const location = useLocation();
   const meta = PAGE_META[location.pathname] ?? { title: "IA-DS", subtitle: "" };
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setSidebarOpen(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [sidebarOpen]);
   
   const initials = user.nama.split(" ").map((s) => s[0]).slice(0, 2).join("").toUpperCase();
 
   return (
     <div 
-      className="h-screen flex overflow-hidden bg-[#0a111a]"
+      className="h-screen flex overflow-hidden bg-[#0a111a] bg-cover bg-center lg:bg-fixed"
       style={{
         backgroundImage: "url('/assets/bg-factory.jpg')",
-        backgroundSize: "cover",
-        backgroundPosition: "center",
-        backgroundAttachment: "fixed"
       }}
     >
       {/* Overlay Gelap Global */}
@@ -157,6 +163,15 @@ function NotificationsBell() {
     return () => window.clearInterval(timer);
   }, []);
 
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
   async function markAll() {
     try {
       await api("/api/notifications/read-all", { method: "PATCH" });
@@ -178,7 +193,7 @@ function NotificationsBell() {
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 mt-2 w-80 max-h-[70vh] overflow-y-auto rounded-2xl border border-white/10 bg-[#0d1f2d] shadow-2xl z-50">
+          <div className="absolute right-0 mt-2 w-[min(88vw,20rem)] max-h-[70vh] overflow-y-auto rounded-2xl border border-white/10 bg-[#0d1f2d] shadow-2xl z-50">
             <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
               <span className="text-sm font-bold text-white">Notifikasi</span>
               <button onClick={markAll} className="text-[11px] text-teal-300 hover:text-teal-200 font-semibold">Tandai semua</button>
@@ -221,6 +236,14 @@ function PasswordModal({ onClose, onChanged }: { onClose: () => void; onChanged:
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" && !saving) onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [saving, onClose]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();

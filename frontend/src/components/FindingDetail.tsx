@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { API_BASE, api, getToken, isApiConfigured } from "../lib/api";
 import { notify } from "../lib/toast";
 import type { Comment, Finding, FindingVersion, User } from "../types";
+import ConfirmDialog from "./ConfirmDialog";
 
 const PRIORITY: Record<string, { badge: string; label: string; desc: string }> = {
   Tinggi: {
@@ -81,6 +82,14 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   const [revisionOpen, setRevisionOpen] = useState(false);
   const [revisionNote, setRevisionNote] = useState("");
   const [versionBusy, setVersionBusy] = useState<string | null>(null);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    tone: "danger" | "warning" | "primary";
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const canReview = user.role === "Admin" || user.role === "Auditor";
 
@@ -121,6 +130,25 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     const timer = window.setInterval(refreshComments, 15000);
     return () => window.clearInterval(timer);
   }, [findingId]);
+
+  // Tutup modal teratas atau drawer detail saat menekan Escape.
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      if (confirmState) return;
+      if (returnPlanId) {
+        if (!planBusy) setReturnPlanId(null);
+        return;
+      }
+      if (revisionOpen) {
+        if (!workflowBusy) setRevisionOpen(false);
+        return;
+      }
+      onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmState, returnPlanId, planBusy, revisionOpen, workflowBusy, onClose]);
 
   async function submitComment(e: FormEvent) {
     e.preventDefault();
@@ -246,32 +274,46 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     }
   }
 
-  async function deleteEvidence(evId: string, fileName: string) {
-    if (!confirm(`Hapus bukti "${fileName}" secara permanen? File akan dihapus dari penyimpanan R2.`)) return;
-    setEvidenceBusy(evId);
-    try {
-      await api(`/api/evidence/${evId}`, { method: "DELETE" });
-      notify.success("Bukti dihapus dan penyimpanan R2 dibebaskan");
-      await loadData();
-    } catch (e) {
-      notify.error(e instanceof Error ? e.message : "Gagal menghapus bukti");
-    } finally {
-      setEvidenceBusy(null);
-    }
+  function deleteEvidence(evId: string, fileName: string) {
+    setConfirmState({
+      title: "Hapus Bukti Permanen",
+      message: `Hapus bukti "${fileName}" secara permanen? File akan dihapus dari penyimpanan R2.`,
+      confirmLabel: "Hapus Bukti",
+      tone: "danger",
+      onConfirm: async () => {
+        setEvidenceBusy(evId);
+        try {
+          await api(`/api/evidence/${evId}`, { method: "DELETE" });
+          notify.success("Bukti dihapus dan penyimpanan R2 dibebaskan");
+          await loadData();
+        } catch (e) {
+          notify.error(e instanceof Error ? e.message : "Gagal menghapus bukti");
+        } finally {
+          setEvidenceBusy(null);
+        }
+      },
+    });
   }
 
-  async function restoreVersion(versionId: string) {
-    if (!confirm("Pulihkan temuan ke versi ini? Perubahan saat ini akan disimpan sebagai versi baru terlebih dahulu.")) return;
-    setVersionBusy(versionId);
-    try {
-      await api(`/api/findings/${findingId}/versions/${versionId}/restore`, { method: "PATCH" });
-      notify.success("Versi temuan dipulihkan");
-      await loadData();
-    } catch (e) {
-      notify.error(e instanceof Error ? e.message : "Gagal memulihkan versi");
-    } finally {
-      setVersionBusy(null);
-    }
+  function restoreVersion(versionId: string) {
+    setConfirmState({
+      title: "Pulihkan Versi Temuan",
+      message: "Pulihkan temuan ke versi ini? Perubahan saat ini akan disimpan sebagai versi baru terlebih dahulu.",
+      confirmLabel: "Pulihkan Versi",
+      tone: "warning",
+      onConfirm: async () => {
+        setVersionBusy(versionId);
+        try {
+          await api(`/api/findings/${findingId}/versions/${versionId}/restore`, { method: "PATCH" });
+          notify.success("Versi temuan dipulihkan");
+          await loadData();
+        } catch (e) {
+          notify.error(e instanceof Error ? e.message : "Gagal memulihkan versi");
+        } finally {
+          setVersionBusy(null);
+        }
+      },
+    });
   }
 
   const plans = finding?.action_plans ?? [];
@@ -400,7 +442,13 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                           <button
                             type="button"
                             disabled={workflowBusy !== null || finding.status === "Closed"}
-                            onClick={() => { if (confirm("Tutup temuan secara manual?")) runWorkflow("close"); }}
+                            onClick={() => setConfirmState({
+                              title: "Tutup Temuan Manual",
+                              message: "Tutup temuan ini secara manual? Status temuan akan langsung berubah menjadi Closed.",
+                              confirmLabel: "Tutup Manual",
+                              tone: "warning",
+                              onConfirm: () => runWorkflow("close"),
+                            })}
                             className="rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-bold text-slate-200 transition-colors hover:bg-white/10 disabled:opacity-40"
                           >
                             {workflowBusy === "close" ? "Memproses..." : "Tutup Manual"}
@@ -612,7 +660,27 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                               <button type="button" onClick={() => { setEditingCommentId(c.id); setNewComment(c.content); }} className="text-[11px] font-bold text-amber-300">Edit</button>
                             )}
                             {(c.user_id === user.id || user.role === "Admin" || user.role === "Auditor") && (
-                              <button type="button" onClick={async () => { if (!window.confirm("Hapus komentar ini dari diskusi? Riwayat audit tetap disimpan.")) return; try { await api("/api/comments/" + findingId + "/" + c.id, { method: "DELETE" }); notify.success("Komentar dihapus"); await refreshComments(); } catch (err) { notify.error(err instanceof Error ? err.message : "Gagal menghapus komentar"); } }} className="text-[11px] font-bold text-red-300">Hapus</button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmState({
+                                  title: "Hapus Komentar",
+                                  message: "Hapus komentar ini dari diskusi? Riwayat audit tetap disimpan.",
+                                  confirmLabel: "Hapus Komentar",
+                                  tone: "danger",
+                                  onConfirm: async () => {
+                                    try {
+                                      await api("/api/comments/" + findingId + "/" + c.id, { method: "DELETE" });
+                                      notify.success("Komentar dihapus");
+                                      await refreshComments();
+                                    } catch (err) {
+                                      notify.error(err instanceof Error ? err.message : "Gagal menghapus komentar");
+                                    }
+                                  },
+                                })}
+                                className="text-[11px] font-bold text-red-300"
+                              >
+                                Hapus
+                              </button>
                             )}
                           </div>
                         </div>
@@ -711,6 +779,26 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
           </div>
         </div>
       )}
+      {/* Modal konfirmasi aksi */}
+      <ConfirmDialog
+        open={confirmState !== null}
+        title={confirmState?.title || ""}
+        message={confirmState?.message || ""}
+        confirmLabel={confirmState?.confirmLabel}
+        tone={confirmState?.tone}
+        busy={confirmBusy}
+        onCancel={() => { if (!confirmBusy) setConfirmState(null); }}
+        onConfirm={async () => {
+          if (!confirmState) return;
+          setConfirmBusy(true);
+          try {
+            await confirmState.onConfirm();
+          } finally {
+            setConfirmBusy(false);
+            setConfirmState(null);
+          }
+        }}
+      />
     </>,
     document.body
   );

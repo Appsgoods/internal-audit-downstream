@@ -65,7 +65,7 @@ export default function AuditLogs() {
         <select
           value={action}
           onChange={(e) => { setAction(e.target.value); setPage(1); }}
-          className="bg-black/30 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-teal-400"
+          className="bg-black/30 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-teal-400 select-chevron"
         >
           <option value="">Semua Aksi</option>
           {actions.map((a) => <option key={a} value={a}>{a}</option>)}

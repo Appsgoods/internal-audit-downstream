@@ -1,7 +1,8 @@
 import { FormEvent, useEffect, useState } from "react";
-import { api, getToken } from "../lib/api";
+import { API_BASE, api, getToken, isApiConfigured } from "../lib/api";
 import { notify } from "../lib/toast";
 import type { Role, User } from "../types";
+import ConfirmDialog from "../components/ConfirmDialog";
 
 type AdminUser = User & { is_active: number; created_at: string };
 type EvidenceRow = {
@@ -49,6 +50,7 @@ export default function AdminSettings({ user }: { user: User }) {
   const [evidenceLoading, setEvidenceLoading] = useState(false);
   const [evidenceBusy, setEvidenceBusy] = useState<string | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<EvidenceRow | null>(null);
 
   async function loadEvidence() {
     setEvidenceLoading(true);
@@ -66,9 +68,13 @@ export default function AdminSettings({ user }: { user: User }) {
   async function downloadBackup() {
     setBackupBusy(true);
     try {
+      if (!isApiConfigured) {
+        throw new Error(
+          "Konfigurasi VITE_API_URL belum diisi. Atur URL backend Workers pada environment Cloudflare Pages."
+        );
+      }
       const token = getToken();
-      const base = (import.meta.env.VITE_API_URL as string | undefined) || "";
-      const res = await fetch(`${base}/api/admin/backup`, {
+      const res = await fetch(`${API_BASE}/api/admin/backup`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) {
@@ -92,12 +98,13 @@ export default function AdminSettings({ user }: { user: User }) {
     }
   }
 
-  async function deleteEvidence(row: EvidenceRow) {
-    if (!confirm(`Hapus bukti "${row.file_name}" secara permanen dari R2?`)) return;
-    setEvidenceBusy(row.id);
+  async function confirmDeleteEvidence() {
+    if (!deleteTarget) return;
+    setEvidenceBusy(deleteTarget.id);
     try {
-      await api(`/api/evidence/${row.id}`, { method: "DELETE" });
+      await api(`/api/evidence/${deleteTarget.id}`, { method: "DELETE" });
       notify.success("Bukti dihapus dan penyimpanan R2 dibebaskan");
+      setDeleteTarget(null);
       await loadEvidence();
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal menghapus bukti");
@@ -173,13 +180,24 @@ export default function AdminSettings({ user }: { user: User }) {
   }
 
   async function saveEdit(u: AdminUser) {
+    const trimmedPassword = editPassword.trim();
+    if (trimmedPassword.length > 0 && trimmedPassword.length < 10) {
+      setError("Password baru minimal 10 karakter");
+      return;
+    }
     setSavingEdit(true);
     setError(null);
     try {
-      const body: any = { nama: editNama, email: editEmail, role: editRole, departemen: editDepartemen };
-      if (editPassword.trim().length >= 10) body.password = editPassword.trim();
+      const body: Record<string, unknown> = {
+        nama: editNama,
+        email: editEmail,
+        role: editRole,
+        departemen: editDepartemen,
+      };
+      if (trimmedPassword.length >= 10) body.password = trimmedPassword;
       await api(`/api/admin/users/${u.id}`, { method: "PATCH", body: JSON.stringify(body) });
       setEditingId(null);
+      notify.success("Data pengguna diperbarui");
       load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal memperbarui user");
@@ -222,7 +240,7 @@ export default function AdminSettings({ user }: { user: User }) {
         </div>
         <div>
           <label className="block text-xs font-bold text-slate-300 mb-1">Role / Hak Akses</label>
-          <select value={role} onChange={(e) => setRole(e.target.value as Role)} className={`${inputClass} appearance-none`}>
+          <select value={role} onChange={(e) => setRole(e.target.value as Role)} className={`${inputClass} select-chevron`}>
             <option value="PIC">PIC (Auditee)</option>
             <option value="Auditor">Internal Auditor</option>
             <option value="Admin">Administrator</option>
@@ -265,20 +283,20 @@ export default function AdminSettings({ user }: { user: User }) {
                   <tr key={u.id} className="hover:bg-white/5 transition-colors">
                     {editingId === u.id ? (
                       <>
-                        <td className="p-4"><input className={inputClass} value={editNama} onChange={(e) => setEditNama(e.target.value)} /></td>
-                        <td className="p-4"><input className={inputClass} type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} /></td>
-                        <td className="p-4">
-                          <select className={inputClass} value={editRole} onChange={(e) => setEditRole(e.target.value as Role)}>
+                        <td className="p-4 min-w-[160px]"><input className={inputClass} value={editNama} onChange={(e) => setEditNama(e.target.value)} /></td>
+                        <td className="p-4 min-w-[200px]"><input className={inputClass} type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} /></td>
+                        <td className="p-4 min-w-[130px]">
+                          <select className={`${inputClass} select-chevron`} value={editRole} onChange={(e) => setEditRole(e.target.value as Role)}>
                             <option value="PIC">PIC</option>
                             <option value="Auditor">Auditor</option>
                             <option value="Admin">Admin</option>
                           </select>
                         </td>
-                        <td className="p-4 text-slate-400 text-xs">
+                        <td className="p-4 min-w-[200px] text-slate-400 text-xs">
                           <input className={inputClass} placeholder="Departemen" value={editDepartemen} onChange={(e) => setEditDepartemen(e.target.value)} />
                           <input className={inputClass + " mt-2"} type="password" placeholder="Password baru (opsional, min 10)" value={editPassword} onChange={(e) => setEditPassword(e.target.value)} />
                         </td>
-                        <td className="p-4 text-right space-x-2">
+                        <td className="p-4 text-right whitespace-nowrap space-x-2">
                           <button onClick={() => saveEdit(u)} disabled={savingEdit} className="text-teal-400 hover:text-teal-300 font-bold text-xs uppercase tracking-wider disabled:opacity-50">{savingEdit ? "…" : "Simpan"}</button>
                           <button onClick={cancelEdit} className="text-slate-400 hover:text-slate-200 font-bold text-xs uppercase tracking-wider">Batal</button>
                         </td>
@@ -391,7 +409,7 @@ export default function AdminSettings({ user }: { user: User }) {
                     </td>
                     <td className="p-4 text-right">
                       <button
-                        onClick={() => deleteEvidence(row)}
+                        onClick={() => setDeleteTarget(row)}
                         disabled={evidenceBusy === row.id}
                         className="font-bold text-xs uppercase tracking-wider text-red-400 transition-colors hover:text-red-300 disabled:opacity-50"
                       >
@@ -405,6 +423,17 @@ export default function AdminSettings({ user }: { user: User }) {
           </div>
         )}
       </section>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Hapus Bukti Permanen"
+        message={deleteTarget ? `Hapus bukti "${deleteTarget.file_name}" secara permanen dari penyimpanan R2?` : ""}
+        confirmLabel="Hapus Bukti"
+        tone="danger"
+        busy={evidenceBusy !== null}
+        onCancel={() => { if (!evidenceBusy) setDeleteTarget(null); }}
+        onConfirm={confirmDeleteEvidence}
+      />
     </div>
   );
 }

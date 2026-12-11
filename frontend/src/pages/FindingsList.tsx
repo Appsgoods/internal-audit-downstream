@@ -4,6 +4,7 @@ import { API_BASE, api, getToken, isApiConfigured } from "../lib/api";
 import { notify } from "../lib/toast";
 import type { Finding, User } from "../types";
 import FindingDetail from "../components/FindingDetail";
+import ConfirmDialog from "../components/ConfirmDialog";
 
 type ListResponse = { data: Finding[]; page: number; total_pages: number; };
 type PIC = { id: string; nama: string; };
@@ -30,6 +31,14 @@ export default function FindingsList({ user }: { user: User }) {
   const [showForm, setShowForm] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(searchParams.get("open"));
   const [editData, setEditData] = useState<Finding | null>(null);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    tone: "danger" | "warning" | "primary";
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   async function load() {
     setLoading(true);
@@ -80,22 +89,36 @@ export default function FindingsList({ user }: { user: User }) {
     }
   }
 
-  async function handleDelete(id: string) {
-    if (!confirm("Yakin ingin menghapus temuan ini? Data akan diarsipkan.")) return;
-    try {
-      await api(`/api/findings/${id}`, { method: "DELETE" });
-      notify.success("Temuan diarsipkan");
-      load();
-    } catch (e) { notify.error(e instanceof Error ? e.message : "Gagal menghapus"); }
+  function handleDelete(id: string) {
+    setConfirmState({
+      title: "Arsipkan Temuan",
+      message: "Yakin ingin mengarsipkan temuan ini? Temuan dapat dipulihkan kembali dari halaman Arsip.",
+      confirmLabel: "Arsipkan",
+      tone: "danger",
+      onConfirm: async () => {
+        try {
+          await api(`/api/findings/${id}`, { method: "DELETE" });
+          notify.success("Temuan diarsipkan");
+          load();
+        } catch (e) { notify.error(e instanceof Error ? e.message : "Gagal menghapus"); }
+      },
+    });
   }
 
-  async function handleRestore(id: string) {
-    if (!confirm("Pulihkan temuan ini dari arsip?")) return;
-    try {
-      await api(`/api/findings/${id}/restore`, { method: "PATCH" });
-      notify.success("Temuan dipulihkan");
-      load();
-    } catch (e) { notify.error(e instanceof Error ? e.message : "Gagal memulihkan"); }
+  function handleRestore(id: string) {
+    setConfirmState({
+      title: "Pulihkan Temuan",
+      message: "Pulihkan temuan ini dari arsip agar kembali aktif?",
+      confirmLabel: "Pulihkan",
+      tone: "primary",
+      onConfirm: async () => {
+        try {
+          await api(`/api/findings/${id}/restore`, { method: "PATCH" });
+          notify.success("Temuan dipulihkan");
+          load();
+        } catch (e) { notify.error(e instanceof Error ? e.message : "Gagal memulihkan"); }
+      },
+    });
   }
 
   async function handleExport() {
@@ -198,7 +221,7 @@ export default function FindingsList({ user }: { user: User }) {
             else next.delete("status");
             setSearchParams(next, { replace: true });
           }}
-          className="bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-white focus:outline-none appearance-none"
+          className="bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-teal-400 select-chevron"
         >
           <option value="">Semua Status</option>
           <option value="open">Belum Closed</option>
@@ -333,6 +356,26 @@ export default function FindingsList({ user }: { user: User }) {
         }
         load();
       }} />}
+
+      <ConfirmDialog
+        open={confirmState !== null}
+        title={confirmState?.title || ""}
+        message={confirmState?.message || ""}
+        confirmLabel={confirmState?.confirmLabel}
+        tone={confirmState?.tone}
+        busy={confirmBusy}
+        onCancel={() => { if (!confirmBusy) setConfirmState(null); }}
+        onConfirm={async () => {
+          if (!confirmState) return;
+          setConfirmBusy(true);
+          try {
+            await confirmState.onConfirm();
+          } finally {
+            setConfirmBusy(false);
+            setConfirmState(null);
+          }
+        }}
+      />
     </div>
   );
 }
@@ -451,7 +494,7 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
         <label className={labelClass}>Nama PT</label>
         {!isAddingPt ? (
           <div className="flex gap-2">
-            <select required value={form.nama_pt} onChange={e => setForm({...form, nama_pt: e.target.value})} className={`${inputClass} appearance-none`}>
+            <select required value={form.nama_pt} onChange={e => setForm({...form, nama_pt: e.target.value})} className={`${inputClass} select-chevron`}>
               <option value="">Pilih PT...</option>
               {pts.map(p => <option key={p.id} value={p.nama}>{p.nama}</option>)}
             </select>
@@ -483,7 +526,7 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
 
       <div>
         <label className={labelClass}>Tipe Risiko</label>
-        <select value={form.tipe_risiko} onChange={e => setForm({...form, tipe_risiko: e.target.value})} className={`${inputClass} appearance-none`}>
+        <select value={form.tipe_risiko} onChange={e => setForm({...form, tipe_risiko: e.target.value})} className={`${inputClass} select-chevron`}>
           <option>Risiko Kepatuhan</option><option>Risiko Keuangan</option><option>Risiko Legal</option><option>Risiko Operasional</option>
         </select>
       </div>
@@ -495,7 +538,7 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
 
       <div>
         <label className={labelClass}>Prioritas</label>
-        <select value={form.prioritas} onChange={e => setForm({...form, prioritas: e.target.value as "Tinggi" | "Sedang" | "Rendah"})} className={`${inputClass} appearance-none`}>
+        <select value={form.prioritas} onChange={e => setForm({...form, prioritas: e.target.value as "Tinggi" | "Sedang" | "Rendah"})} className={`${inputClass} select-chevron`}>
           <option value="Tinggi">Tinggi</option>
           <option value="Sedang">Sedang</option>
           <option value="Rendah">Rendah</option>
@@ -504,7 +547,7 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
 
       <div>
         <label className={labelClass}>PIC (Penanggung Jawab)</label>
-        <select required value={form.pic_id} onChange={e => setForm({...form, pic_id: e.target.value})} className={`${inputClass} appearance-none`}>
+        <select required value={form.pic_id} onChange={e => setForm({...form, pic_id: e.target.value})} className={`${inputClass} select-chevron`}>
           <option value="">Pilih PIC...</option>
           {pics.map(p => <option key={p.id} value={p.id}>{p.nama}</option>)}
         </select>

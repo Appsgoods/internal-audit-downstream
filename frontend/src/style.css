@@ -10,6 +10,15 @@
     /* Warna dasar gelap elegan */
     @apply bg-[#0a111a] text-slate-200 antialiased;
   }
+
+  select {
+    color-scheme: dark;
+  }
+
+  select option {
+    background-color: #0d1f2d;
+    color: #e2e8f0;
+  }
   
   /* Scrollbar mewah */
   ::-webkit-scrollbar {
@@ -36,6 +45,15 @@
   /* Efek Kaca Mewah */
   .glass-panel {
     @apply bg-white/5 backdrop-blur-xl border border-white/10 shadow-[0_8px_32px_0_rgba(0,0,0,0.3)];
+  }
+
+  .select-chevron {
+    appearance: none;
+    padding-right: 2.5rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%2394a3b8' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 1.15rem 1.15rem;
   }
    @keyframes slideIn {
   from { transform: translateX(100%); }
