@@ -40,8 +40,144 @@ jobs:
         run: npm run build
         working-directory: frontend
 
-  deploy:
+  # Tahap 1 rilis produksi: verifikasi target database, lalu backup/export
+  # D1 remote sebagai artefak. Job ini gagal (dan tahap berikutnya tidak
+  # berjalan) bila database_id pada wrangler.toml tidak cocok dengan
+  # database bernama sama di akun Cloudflare, atau bila backup gagal.
+  backup:
     needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Validate Cloudflare credentials
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "CLOUDFLARE_API_TOKEN dan CLOUDFLARE_ACCOUNT_ID wajib diset di GitHub Secrets."
+            exit 1
+          fi
+      - name: Verify D1 database_id against wrangler.toml
+        run: |
+          EXPECTED_NAME=$(grep -E '^[[:space:]]*database_name[[:space:]]*=' wrangler.toml | head -n 1 | cut -d '"' -f 2)
+          EXPECTED_ID=$(grep -E '^[[:space:]]*database_id[[:space:]]*=' wrangler.toml | head -n 1 | cut -d '"' -f 2)
+          if [ -z "$EXPECTED_NAME" ] || [ -z "$EXPECTED_ID" ]; then
+            echo "database_name/database_id tidak ditemukan di wrangler.toml."
+            exit 1
+          fi
+          RESPONSE=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database?name=$EXPECTED_NAME")
+          ACTUAL_ID=$(printf '%s' "$RESPONSE" | python3 -c 'import json,sys; r=json.load(sys.stdin).get("result") or []; print(r[0]["uuid"] if r else "")')
+          if [ -z "$ACTUAL_ID" ]; then
+            echo "Database D1 bernama $EXPECTED_NAME tidak ditemukan di akun Cloudflare ini."
+            exit 1
+          fi
+          if [ "$ACTUAL_ID" != "$EXPECTED_ID" ]; then
+            echo "database_id tidak cocok: wrangler.toml=$EXPECTED_ID, Cloudflare=$ACTUAL_ID. Migrasi dibatalkan."
+            exit 1
+          fi
+          echo "Target terverifikasi: $EXPECTED_NAME ($EXPECTED_ID)."
+        working-directory: backend
+      - name: Install backend dependencies
+        run: npm ci
+        working-directory: backend
+      - name: Export D1 backup before any remote migration
+        run: |
+          STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+          OUT="d1-backup-${STAMP}-${GITHUB_SHA::7}.sql"
+          npx wrangler d1 export internal-audit-downstream --remote --output "$OUT"
+          test -s "$OUT"
+          sha256sum "$OUT" | tee "$OUT.sha256"
+        working-directory: backend
+      - name: Upload D1 backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: d1-backup-${{ github.sha }}
+          path: |
+            backend/d1-backup-*.sql
+            backend/d1-backup-*.sql.sha256
+          if-no-files-found: error
+          retention-days: 90
+
+  # Tahap 2 rilis produksi: migrasi D1 remote. Job ini terikat ke GitHub
+  # Environment "production-migration" — konfigurasikan required reviewers
+  # pada Settings > Environments agar migrasi hanya berjalan setelah
+  # approval manual. Backup dari job sebelumnya wajib terunduh di sini.
+  migrate:
+    needs: backup
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production-migration
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Validate Cloudflare credentials
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "CLOUDFLARE_API_TOKEN dan CLOUDFLARE_ACCOUNT_ID wajib diset di GitHub Secrets."
+            exit 1
+          fi
+      - name: Verify D1 database_id against wrangler.toml
+        run: |
+          EXPECTED_NAME=$(grep -E '^[[:space:]]*database_name[[:space:]]*=' wrangler.toml | head -n 1 | cut -d '"' -f 2)
+          EXPECTED_ID=$(grep -E '^[[:space:]]*database_id[[:space:]]*=' wrangler.toml | head -n 1 | cut -d '"' -f 2)
+          if [ -z "$EXPECTED_NAME" ] || [ -z "$EXPECTED_ID" ]; then
+            echo "database_name/database_id tidak ditemukan di wrangler.toml."
+            exit 1
+          fi
+          RESPONSE=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database?name=$EXPECTED_NAME")
+          ACTUAL_ID=$(printf '%s' "$RESPONSE" | python3 -c 'import json,sys; r=json.load(sys.stdin).get("result") or []; print(r[0]["uuid"] if r else "")')
+          if [ -z "$ACTUAL_ID" ]; then
+            echo "Database D1 bernama $EXPECTED_NAME tidak ditemukan di akun Cloudflare ini."
+            exit 1
+          fi
+          if [ "$ACTUAL_ID" != "$EXPECTED_ID" ]; then
+            echo "database_id tidak cocok: wrangler.toml=$EXPECTED_ID, Cloudflare=$ACTUAL_ID. Migrasi dibatalkan."
+            exit 1
+          fi
+          echo "Target terverifikasi: $EXPECTED_NAME ($EXPECTED_ID)."
+        working-directory: backend
+      - name: Install backend dependencies
+        run: npm ci
+        working-directory: backend
+      - name: Download D1 backup artifact
+        uses: actions/download-artifact@v4
+        with:
+          pattern: d1-backup-*
+          path: d1-backup
+          merge-multiple: true
+      - name: Confirm backup artifact exists
+        run: |
+          ls -la d1-backup
+          test -n "$(ls d1-backup/*.sql 2>/dev/null)"
+          echo "Backup pra-migrasi terkonfirmasi ada."
+      - name: Apply D1 remote migrations
+        run: npx wrangler d1 migrations apply internal-audit-downstream --remote
+        working-directory: backend
+
+  # Tahap 3 rilis produksi: deploy Worker + frontend, hanya setelah
+  # migrasi remote berhasil. VITE_API_URL wajib berasal dari variable
+  # repository (tanpa fallback hardcoded), dan /health di-smoke-test.
+  release:
+    needs: migrate
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency:
@@ -50,6 +186,7 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      VITE_API_URL: ${{ vars.VITE_API_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -65,23 +202,37 @@ jobs:
             echo "CLOUDFLARE_API_TOKEN dan CLOUDFLARE_ACCOUNT_ID wajib diset di GitHub Secrets."
             exit 1
           fi
+      - name: Require production VITE_API_URL variable
+        run: |
+          if [ -z "$VITE_API_URL" ]; then
+            echo "Variable repository VITE_API_URL belum diset. Build produksi dibatalkan (tidak ada fallback hardcoded)."
+            exit 1
+          fi
       - name: Install backend dependencies
         run: npm ci
         working-directory: backend
       - name: Install frontend dependencies
         run: npm ci
         working-directory: frontend
-      - name: Apply D1 remote migrations
-        run: npx wrangler d1 migrations apply internal-audit-downstream --remote
-        working-directory: backend
       - name: Deploy Cloudflare Worker
         run: npm run deploy
         working-directory: backend
       - name: Build frontend for production
         run: npm run build
         working-directory: frontend
-        env:
-          VITE_API_URL: ${{ vars.VITE_API_URL || 'https://internal-audit-downstream-backend.yudatriutomo6.workers.dev' }}
       - name: Deploy Cloudflare Pages
         run: ../backend/node_modules/.bin/wrangler pages deploy dist --project-name=internal-audit-downstream --branch=main
         working-directory: frontend
+      - name: Smoke test deployed Worker health endpoint
+        run: |
+          HEALTH_URL="${VITE_API_URL%/}/health"
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS "$HEALTH_URL"; then
+              echo "Smoke test /health lolos pada percobaan $attempt."
+              exit 0
+            fi
+            echo "Percobaan $attempt gagal, mencoba lagi dalam 6 detik..."
+            sleep 6
+          done
+          echo "Smoke test /health gagal setelah 10 percobaan."
+          exit 1

@@ -28,3 +28,41 @@ export function getJakartaDateParts(date = new Date()) {
   const part = (type: string) => parts.find((item) => item.type === type)?.value || "";
   return { year: Number(part("year")), month: Number(part("month")), day: part("day") };
 }
+
+function isValidPeriod(period: string) {
+  const match = /^(\d{4})-(\d{2})$/.exec(period);
+  if (!match) return false;
+  const month = Number(match[2]);
+  return month >= 1 && month <= 12;
+}
+
+function nextPeriod(period: string) {
+  const [year, month] = period.split("-").map(Number);
+  const d = new Date(Date.UTC(year, month, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+// Semua periode yang harus dibuat/di-backfill sampai targetPeriod (inklusif),
+// secara kronologis: periode yang belum ada barisnya atau statusnya bukan
+// "Selesai", mulai dari periode tertua yang sudah tercatat. Periode setelah
+// targetPeriod diabaikan. Bila belum ada catatan sama sekali (instalasi
+// baru), hanya targetPeriod yang dibuat.
+export function periodsToBackfill(
+  existing: { period: string; generation_status: string }[],
+  targetPeriod: string,
+): string[] {
+  if (!isValidPeriod(targetPeriod)) throw new Error("Periode cut-off tidak valid");
+  const known = new Map<string, string>();
+  for (const row of existing) {
+    if (isValidPeriod(row.period) && row.period <= targetPeriod) {
+      known.set(row.period, row.generation_status);
+    }
+  }
+  if (known.size === 0) return [targetPeriod];
+  const start = [...known.keys()].sort()[0] as string;
+  const periods: string[] = [];
+  for (let period = start; period <= targetPeriod; period = nextPeriod(period)) {
+    if (known.get(period) !== "Selesai") periods.push(period);
+  }
+  return periods;
+}

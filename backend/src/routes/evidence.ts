@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
 import { getSafeUploadExtension, sanitizeFileName, validateUpload, validateUploadFileName, validateUploadSignature } from "../lib/validation";
 import { writeLog } from "../lib/audit";
-import { canDeleteEvidence, isFindingLockedForPlanMutation } from "../lib/finding-status";
+import { canDeleteEvidence, canViewEvidence, isFindingLockedForPlanMutation } from "../lib/finding-status";
 
 const app = new Hono<Env>();
 
@@ -76,12 +76,12 @@ app.get("/:id", async (c) => {
     WHERE ef.id = ?`)
     .bind(id).first<any>();
   if (!ev) return c.json({ message: "File tidak ditemukan" }, 404);
-  const delCheck = canDeleteEvidence(user.role, {
+  const viewCheck = canViewEvidence(user.role, {
     isArchived: Boolean(ev.plan_archived_at || ev.finding_archived_at),
     findingStatus: String(ev.finding_status || ""),
     planStatus: String(ev.plan_status || ""),
   });
-  if (!delCheck.ok) return c.json({ message: delCheck.message }, delCheck.status);
+  if (!viewCheck.ok) return c.json({ message: viewCheck.message }, viewCheck.status);
   if (user.role === "PIC" && ev.pic_id !== user.id) return c.json({ message: "Akses ditolak" }, 403);
   const object = await c.env.EVIDENCE_BUCKET.get(ev.r2_key);
   if (!object) return c.json({ message: "File fisik tidak ditemukan" }, 404);
@@ -116,15 +116,33 @@ app.delete("/:id", async (c) => {
   });
   if (!delCheck.ok) return c.json({ message: delCheck.message }, delCheck.status);
 
-  await c.env.EVIDENCE_BUCKET.delete(ev.r2_key);
-  await c.env.DB.prepare("DELETE FROM evidence_files WHERE id = ?").bind(id).run();
-  await c.env.DB.prepare(`INSERT INTO action_plan_activities
-    (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, created_at)
-    VALUES (?, ?, ?, ?, 'EVIDENCE_DELETE', ?, ?)`)
-    .bind(crypto.randomUUID(), ev.action_plan_id, user.id, user.role,
-      `Menghapus bukti: ${String(ev.file_name || "").slice(0, 200)}`, new Date().toISOString()).run();
-  await writeLog(c.env.DB, user, "DELETE_EVIDENCE",
-    `Menghapus bukti ${String(ev.file_name || "")} pada Action Plan ${ev.action_plan_id}`);
+  // Hapus baris bukti, jejak aktivitas, dan audit log dalam satu batch DB
+  // (atomik). Objek R2 baru dihapus sesudah batch commit berhasil, sehingga
+  // kegagalan DB tidak pernah meninggalkan file hilang tanpa jejak audit.
+  // Kegagalan hapus R2 sesudah commit dicatat untuk dibersihkan manual dan
+  // tidak mengubah respons sukses.
+  const now = new Date().toISOString();
+  const fileName = String(ev.file_name || "");
+  const batchResult = await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM evidence_files WHERE id = ?").bind(id),
+    c.env.DB.prepare(`INSERT INTO action_plan_activities
+      (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, created_at)
+      VALUES (?, ?, ?, ?, 'EVIDENCE_DELETE', ?, ?)`)
+      .bind(crypto.randomUUID(), ev.action_plan_id, user.id, user.role,
+        `Menghapus bukti: ${fileName.slice(0, 200)}`, now),
+    c.env.DB.prepare(
+      "INSERT INTO audit_logs (id, user_id, user_nama, user_role, action, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    ).bind(crypto.randomUUID(), user.id, user.nama, user.role, "DELETE_EVIDENCE",
+      `Menghapus bukti ${fileName} pada Action Plan ${ev.action_plan_id}`, now),
+  ]);
+  if (batchResult.some((item) => !item.success)) {
+    return c.json({ message: "Penghapusan bukti gagal disimpan" }, 500);
+  }
+  try {
+    await c.env.EVIDENCE_BUCKET.delete(ev.r2_key);
+  } catch (error) {
+    console.error("Evidence R2 delete failed after DB commit (orphan object needs cleanup):", ev.r2_key, error);
+  }
   return c.json({ message: "Bukti berhasil dihapus" });
 });
 

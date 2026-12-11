@@ -74,3 +74,26 @@ export function canDeleteEvidence(
   }
   return { ok: true };
 }
+
+/**
+ * Menentukan apakah file bukti boleh dilihat/diunduh.
+ * Sengaja berbeda dari canDeleteEvidence: status plan Selesai/Terverifikasi
+ * tidak menghalangi pembacaan, karena bukti yang menunggu verifikasi justru
+ * harus dapat dibuka Auditor. Bukti milik temuan/plan yang terarsip hanya
+ * dapat dilihat Admin. Batas kepemilikan PIC per Action Plan diperiksa
+ * pemanggil secara terpisah.
+ */
+export function canViewEvidence(
+  userRole: string,
+  opts: {
+    isArchived: boolean;
+    findingStatus: string;
+    planStatus: string;
+  }
+): { ok: true } | { ok: false; status: 404 | 409; message: string } {
+  if (opts.isArchived) {
+    if (userRole === "Admin") return { ok: true };
+    return { ok: false, status: 404, message: "File tidak ditemukan" };
+  }
+  return { ok: true };
+}

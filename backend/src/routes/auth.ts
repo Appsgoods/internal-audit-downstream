@@ -10,6 +10,16 @@ const app = new Hono<Env>();
 const MAX_FAILED = 5;
 const LOCK_MINUTES = 5;
 
+function timingSafeEqualText(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const ab = enc.encode(a);
+  const bb = enc.encode(b);
+  if (ab.length !== bb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ab.length; i++) diff |= ab[i] ^ bb[i];
+  return diff === 0;
+}
+
 app.post("/login", async (c) => {
   if (!c.env.JWT_SECRET || c.env.JWT_SECRET.length < 32) return c.json({ message: "Konfigurasi keamanan server belum lengkap" }, 503);
   const body: { email?: string; password?: string } =
@@ -35,28 +45,29 @@ app.post("/login", async (c) => {
     return c.json({ message: `Akun terkunci sementara. Coba lagi dalam ${minutes} menit.` }, 429);
   }
 
+  // Bootstrap hanya untuk first-user yang sah: email bootstrap belum memiliki
+  // akun apa pun dan belum ada Admin aktif. Tidak pernah menimpa akun yang
+  // sudah ada (password/role akun lama tidak diubah di jalur ini).
   const activeAdmin = await c.env.DB.prepare(
     "SELECT id FROM users WHERE role = 'Admin' AND is_active = 1 LIMIT 1"
   ).first();
   if (!activeAdmin) {
     const bootEmail = c.env.BOOTSTRAP_ADMIN_EMAIL?.toLowerCase().trim();
     const bootPass = c.env.BOOTSTRAP_ADMIN_PASSWORD;
-    if (bootEmail && bootPass && bootEmail === email && bootPass === password) {
+    const bootUser = await c.env.DB.prepare("SELECT id FROM users WHERE email = ?")
+      .bind(email).first<{ id: string }>();
+    if (bootEmail && bootPass && !bootUser
+      && bootEmail === email && timingSafeEqualText(bootPass, password)) {
       const hash = await hashPassword(password);
-      const existing = await c.env.DB.prepare("SELECT id FROM users WHERE email = ?")
-        .bind(email).first<{ id: string }>();
-      if (!existing) {
-        try {
-          await c.env.DB.prepare(
-            "INSERT INTO users (id, nama, email, password_hash, role, is_active, created_at) VALUES (?, ?, ?, ?, 'Admin', 1, ?)"
-          ).bind(crypto.randomUUID(), "Admin", email, hash, nowIso).run();
-        } catch (error) {
-          if (!String((error as Error)?.message || "").includes("UNIQUE")) throw error;
-        }
-      } else {
+      const newAdminId = crypto.randomUUID();
+      try {
         await c.env.DB.prepare(
-          "UPDATE users SET password_hash = ?, role = 'Admin', is_active = 1, session_version = session_version + 1 WHERE id = ?"
-        ).bind(hash, existing.id).run();
+          "INSERT INTO users (id, nama, email, password_hash, role, is_active, created_at) VALUES (?, ?, ?, ?, 'Admin', 1, ?)"
+        ).bind(newAdminId, "Admin", email, hash, nowIso).run();
+        await writeLog(c.env.DB, { id: newAdminId, nama: "Admin", role: "Admin" },
+          "BOOTSTRAP_ADMIN_CREATE", "Membuat Admin pertama melalui bootstrap login");
+      } catch (error) {
+        if (!String((error as Error)?.message || "").includes("UNIQUE")) throw error;
       }
     }
   }
@@ -110,6 +121,14 @@ app.post("/register", async (c) => {
     return c.json({ message: "Pendaftaran belum dibuka. Admin sistem harus login lebih dulu." }, 403);
   }
 
+  // Periksa duplikat email sebelum mencatat percobaan: request dengan email
+  // yang sudah terdaftar ditolak 409 tanpa menghabiskan kuota rate-limit IP
+  // ini, sehingga percobaan duplikat tidak dapat mengunci pendaftaran
+  // pengguna sah lain dari IP yang sama. Rate-limit hanya menghitung
+  // percobaan pendaftaran yang lolos validasi duplikat.
+  const exists = await c.env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  if (exists) return c.json({ message: "Email sudah terdaftar" }, 409);
+
   const ip = c.req.header("CF-Connecting-IP")
     || c.req.header("X-Forwarded-For")?.split(",")[0].trim()
     || "unknown";
@@ -143,8 +162,6 @@ app.post("/register", async (c) => {
     return c.json({ message: "Terlalu banyak percobaan pendaftaran. Coba lagi dalam 10 menit." }, 429);
   }
 
-  const exists = await c.env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
-  if (exists) return c.json({ message: "Email sudah terdaftar" }, 409);
   const id = crypto.randomUUID();
   const hash = await hashPassword(password);
   try {

@@ -76,7 +76,7 @@ app.onError((err, c) => {
 });
 
 
-import { getCutoffWindow, getJakartaDateParts, previousPeriod } from "./lib/cutoff";
+import { getCutoffWindow, getJakartaDateParts, periodsToBackfill, previousPeriod } from "./lib/cutoff";
 export { getCutoffWindow, getJakartaDateParts, previousPeriod };
 
 async function createDeadlineNotifications(db: D1Database, nowIso: string) {
@@ -216,21 +216,25 @@ const worker = {
     const { year, month, day } = getJakartaDateParts(scheduledAt);
     if (!year || !month) return;
 
-    const periods = new Set<string>();
-    if (day === "01") {
-      periods.add(previousPeriod(year, month));
-    } else {
-      const prev = previousPeriod(year, month);
-      const prevRow = await env.DB.prepare("SELECT generation_status FROM monthly_cutoffs WHERE period = ?")
-        .bind(prev).first<{ generation_status: string }>();
-      if (!prevRow || prevRow.generation_status !== "Selesai") periods.add(prev);
-    }
-
-    const pending = await env.DB.prepare(
-      "SELECT period FROM monthly_cutoffs WHERE generation_status = 'Berjalan' ORDER BY period DESC LIMIT 1"
-    ).first<{ period: string }>();
-    if (pending?.period) periods.add(pending.period);
-    for (const period of periods) ctx.waitUntil(generateMonthlyCutoff(env.DB, period));
+    const targetPeriod = previousPeriod(year, month);
+    const existing = await env.DB.prepare(
+      "SELECT period, generation_status FROM monthly_cutoffs WHERE period <= ? ORDER BY period ASC"
+    ).bind(targetPeriod).all<{ period: string; generation_status: string }>();
+    // Backfill semua periode yang hilang/belum Selesai sampai bulan
+    // sebelumnya, secara kronologis. generateMonthlyCutoff idempotent
+    // (periode Selesai dilewati; periode Berjalan digenerate ulang dari
+    // awal), jadi kegagalan pada satu periode tidak menghalangi periode
+    // berikutnya dan akan dicoba lagi pada run cron berikutnya.
+    const periods = periodsToBackfill(existing.results ?? [], targetPeriod);
+    ctx.waitUntil((async () => {
+      for (const period of periods) {
+        try {
+          await generateMonthlyCutoff(env.DB, period);
+        } catch (error) {
+          console.error(`Backfill cut-off periode ${period} gagal:`, error);
+        }
+      }
+    })());
 
     // Notifikasi jatuh tempo/overdue (dedupe harian per action plan + type).
     ctx.waitUntil(createDeadlineNotifications(env.DB, scheduledAt.toISOString()));

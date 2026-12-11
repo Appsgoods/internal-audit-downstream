@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   canDeleteEvidence,
+  canViewEvidence,
   deriveFindingStatus,
   getActionPlanNotificationKind,
   isFindingLockedForPlanMutation,
@@ -70,5 +71,28 @@ test("canDeleteEvidence protects active Selesai/Terverifikasi plans and lets Adm
   assert.deepEqual(
     canDeleteEvidence("Admin", { isArchived: false, findingStatus: "Closed", planStatus: "Terverifikasi" }),
     { ok: true }
+  );
+});
+
+test("canViewEvidence lets every role open Selesai/Terverifikasi evidence on active findings", () => {
+  assert.deepEqual(
+    canViewEvidence("Auditor", { isArchived: false, findingStatus: "Menunggu Verifikasi", planStatus: "Selesai" }),
+    { ok: true }
+  );
+  assert.deepEqual(
+    canViewEvidence("PIC", { isArchived: false, findingStatus: "In Progress", planStatus: "Terverifikasi" }),
+    { ok: true }
+  );
+  assert.deepEqual(
+    canViewEvidence("Admin", { isArchived: true, findingStatus: "Open", planStatus: "Terverifikasi" }),
+    { ok: true }
+  );
+  assert.equal(
+    canViewEvidence("Auditor", { isArchived: true, findingStatus: "Open", planStatus: "Terverifikasi" }).ok,
+    false
+  );
+  assert.equal(
+    canViewEvidence("PIC", { isArchived: true, findingStatus: "Open", planStatus: "Belum Jalan" }).ok,
+    false
   );
 });
