@@ -1,6 +1,6 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { API_BASE, api, getToken, isApiConfigured } from "../lib/api";
+import { api, apiDownload } from "../lib/api";
 import { notify } from "../lib/toast";
 import type { Finding, User } from "../types";
 import FindingDetail from "../components/FindingDetail";
@@ -26,7 +26,9 @@ export default function FindingsList({ user }: { user: User }) {
   const [status, setStatus] = useState(urlStatus);
   
   const [showArchived, setShowArchived] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [loading, setLoading] = useState(false);
+  const loadSeqRef = useRef(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(searchParams.get("open"));
@@ -41,6 +43,7 @@ export default function FindingsList({ user }: { user: User }) {
   const [confirmBusy, setConfirmBusy] = useState(false);
 
   async function load() {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setLoadError(null);
     try {
@@ -51,13 +54,15 @@ export default function FindingsList({ user }: { user: User }) {
       if (showArchived) params.set("archived", "1");
       
       const res = await api<ListResponse>(`/api/findings?${params.toString()}`);
+      if (loadSeqRef.current !== seq) return;
       setItems(res.data);
       setTotalPages(Math.max(1, res.total_pages || 1));
       if (res.page > res.total_pages && res.total_pages > 0) setPage(res.total_pages);
     } catch (e) { 
+      if (loadSeqRef.current !== seq) return;
       setLoadError(e instanceof Error ? e.message : "Gagal memuat daftar temuan"); 
     } finally { 
-      setLoading(false); 
+      if (loadSeqRef.current === seq) setLoading(false); 
     }
   }
 
@@ -122,33 +127,23 @@ export default function FindingsList({ user }: { user: User }) {
   }
 
   async function handleExport() {
+    if (exporting) return;
+    setExporting(true);
     try {
-      if (!isApiConfigured) {
-        throw new Error(
-          "Konfigurasi VITE_API_URL belum diisi. Atur URL backend Workers pada environment Cloudflare Pages."
-        );
-      }
-      const token = getToken();
       const params = new URLSearchParams();
       if (appliedQ) params.set("q", appliedQ);
       if (status) params.set("status", status);
       if (showArchived) params.set("archived", "1");
       const query = params.toString();
-      const res = await fetch(`${API_BASE}/api/findings/export${query ? `?${query}` : ""}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (!res.ok) throw new Error("Gagal export data");
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `temuan-${new Date().toISOString().slice(0, 10)}.csv`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => window.URL.revokeObjectURL(url), 30000);
+      await apiDownload(
+        `/api/findings/export${query ? `?${query}` : ""}`,
+        `temuan-${new Date().toISOString().slice(0, 10)}.csv`,
+        ["text/csv"]
+      );
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal export data");
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -167,13 +162,26 @@ export default function FindingsList({ user }: { user: User }) {
         <div className="flex flex-wrap gap-2">
           <button
             onClick={handleExport}
-            className="bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 font-bold rounded-xl px-4 py-2.5 text-sm transition-all"
+            disabled={exporting}
+            className="bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 font-bold rounded-xl px-4 py-2.5 text-sm transition-all disabled:opacity-50"
           >
-            Export CSV
+            {exporting ? "Mengexport..." : "Export CSV"}
           </button>
           {canDelete && (
             <button
-              onClick={() => { setShowArchived(!showArchived); setPage(1); setEditData(null); setShowForm(false); }}
+              onClick={() => {
+                const nextArchived = !showArchived;
+                setShowArchived(nextArchived);
+                setStatus("");
+                setPage(1);
+                setEditData(null);
+                setShowForm(false);
+                if (searchParams.get("status")) {
+                  const next = new URLSearchParams(searchParams);
+                  next.delete("status");
+                  setSearchParams(next, { replace: true });
+                }
+              }}
               className="bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 font-bold rounded-xl px-4 py-2.5 text-sm transition-all"
             >
               {showArchived ? "Lihat Aktif" : "Lihat Arsip"}
@@ -277,30 +285,20 @@ export default function FindingsList({ user }: { user: User }) {
                       </span>
                     </td>
                     <td className="p-4">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedId(f.id)}
-                        className="group flex max-w-[240px] items-start gap-2 text-left"
-                        title="Buka diskusi temuan"
-                      >
-                        <span className="mt-0.5 flex h-6 min-w-6 items-center justify-center rounded-full bg-teal-500/15 px-1.5 text-[11px] font-bold text-teal-300">
-                          {(f.comment_count ?? 0) > 99 ? "99+" : (f.comment_count ?? 0)}
-                        </span>
-                        <span className="min-w-0">
-                          {f.last_comment ? (
-                            <>
-                              <span className="block truncate text-[11px] text-slate-300 group-hover:text-white">
-                                <strong className="text-slate-200">{f.last_comment_by}:</strong> {f.last_comment}
-                              </span>
-                              <span className="text-[10px] text-slate-500">
-                                {f.last_comment_at ? new Date(f.last_comment_at).toLocaleString("id-ID") : ""}
-                              </span>
-                            </>
-                          ) : (
-                            <span className="text-[11px] italic text-slate-500">Belum ada komentar</span>
-                          )}
-                        </span>
-                      </button>
+                      {showArchived ? (
+                        <div className="flex max-w-[240px] items-start gap-2 text-left opacity-75" title="Diskusi hanya dapat dibuka untuk temuan aktif">
+                          <CommentPreview finding={f} />
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedId(f.id)}
+                          className="group flex max-w-[240px] items-start gap-2 text-left"
+                          title="Buka diskusi temuan"
+                        >
+                          <CommentPreview finding={f} interactive />
+                        </button>
+                      )}
                     </td>
                     <td className="p-4 text-right space-x-3">
                       {showArchived ? (
@@ -347,7 +345,7 @@ export default function FindingsList({ user }: { user: User }) {
       </div>
 
       {/* Drawer Detail */}
-      {selectedId && <FindingDetail findingId={selectedId} user={user} onClose={() => {
+      {selectedId && <FindingDetail key={selectedId} findingId={selectedId} user={user} onClose={() => {
         setSelectedId(null);
         if (searchParams.get("open")) {
           const next = new URLSearchParams(searchParams);
@@ -424,7 +422,10 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
 
   async function handleAddPt() {
     const trimmedPt = newPt.trim();
-    if (!trimmedPt) return;
+    if (!trimmedPt) {
+      notify.info("Masukkan nama PT terlebih dahulu");
+      return;
+    }
     try {
       await api("/api/master/pt", { method: "POST", body: JSON.stringify({ nama: trimmedPt }) });
       const r = await api<{ data: PT[] }>("/api/master/pt");
@@ -438,9 +439,10 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (saving) return;
+    const needsPlanFields = !initialData || (initialData.action_plans?.length ?? 0) > 0;
     if (!form.no_laporan.trim() || !form.periode.trim() || !form.nama_pt.trim() ||
         !form.judul.trim() || !form.deskripsi.trim() || !form.action_plan.trim() ||
-        !form.pic_id || !form.target_tanggal) {
+        (needsPlanFields && (!form.pic_id || !form.target_tanggal))) {
       notify.error("Lengkapi seluruh field wajib sebelum menyimpan.");
       return;
     }
@@ -451,8 +453,8 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
     const planPayload: Record<string, unknown> = { ...form };
     if (initialData) {
       const oldPlan = initialData.action_plans?.[0];
-      if (oldPlan && form.pic_id === oldPlan.pic_id) delete planPayload.pic_id;
-      if (oldPlan && form.target_tanggal === oldPlan.target_tanggal) delete planPayload.target_tanggal;
+      if (!oldPlan || form.pic_id === oldPlan.pic_id) delete planPayload.pic_id;
+      if (!oldPlan || form.target_tanggal === oldPlan.target_tanggal) delete planPayload.target_tanggal;
       if (form.action_plan === initialData.action_plan) delete planPayload.action_plan;
     }
     setSaving(true);
@@ -566,5 +568,30 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
         </button>
       </div>
     </form>
+  );
+}
+
+function CommentPreview({ finding, interactive = false }: { finding: Finding; interactive?: boolean }) {
+  const count = finding.comment_count ?? 0;
+  return (
+    <>
+      <span className="mt-0.5 flex h-6 min-w-6 items-center justify-center rounded-full bg-teal-500/15 px-1.5 text-[11px] font-bold text-teal-300">
+        {count > 99 ? "99+" : count}
+      </span>
+      <span className="min-w-0">
+        {finding.last_comment ? (
+          <>
+            <span className={`block truncate text-[11px] text-slate-300 ${interactive ? "group-hover:text-white" : ""}`}>
+              <strong className="text-slate-200">{finding.last_comment_by}:</strong> {finding.last_comment}
+            </span>
+            <span className="text-[10px] text-slate-500">
+              {finding.last_comment_at ? new Date(finding.last_comment_at).toLocaleString("id-ID") : ""}
+            </span>
+          </>
+        ) : (
+          <span className="text-[11px] italic text-slate-500">Belum ada komentar</span>
+        )}
+      </span>
+    </>
   );
 }

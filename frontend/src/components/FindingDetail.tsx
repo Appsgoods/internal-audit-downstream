@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { API_BASE, api, getToken, isApiConfigured } from "../lib/api";
+import { api, apiDownload, apiUpload } from "../lib/api";
 import { notify } from "../lib/toast";
 import type { Comment, Finding, FindingVersion, User } from "../types";
 import ConfirmDialog from "./ConfirmDialog";
@@ -93,37 +93,54 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
   const canReview = user.role === "Admin" || user.role === "Auditor";
 
+  const loadSeqRef = useRef(0);
+
   async function loadData() {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
-      const tasks: Promise<unknown>[] = [
-        api<{ data: Finding }>(`/api/findings/${findingId}`).then((res) => setFinding(res.data)),
-        api<{ data: Comment[] }>(`/api/comments/${findingId}`).then((res) => setComments(res.data || [])),
-      ];
-      if (user.role !== "PIC") {
-        tasks.push(
-          api<{ data: FindingVersion[] }>(`/api/findings/${findingId}/versions`)
-            .then((res) => setVersions(res.data || []))
-            .catch(() => setVersions([]))
-        );
-      }
-      await Promise.all(tasks);
+      const findingReq = api<{ data: Finding }>(`/api/findings/${findingId}`);
+      const commentsReq = api<{ data: Comment[] }>(`/api/comments/${findingId}`);
+      const versionsReq = user.role !== "PIC"
+        ? api<{ data: FindingVersion[] }>(`/api/findings/${findingId}/versions`).catch(() => ({ data: [] as FindingVersion[] }))
+        : Promise.resolve({ data: [] as FindingVersion[] });
+
+      const [findingRes, commentsRes, versionsRes] = await Promise.all([findingReq, commentsReq, versionsReq]);
+      if (loadSeqRef.current !== seq) return;
+      setFinding(findingRes.data);
+      setComments(commentsRes.data || []);
+      setVersions(versionsRes.data || []);
       setError(null);
     } catch (e) {
+      if (loadSeqRef.current !== seq) return;
       setError(e instanceof Error ? e.message : "Gagal memuat detail");
     } finally {
-      setLoading(false);
+      if (loadSeqRef.current === seq) setLoading(false);
     }
   }
 
   async function refreshComments() {
+    const seq = loadSeqRef.current;
     try {
       const res = await api<{ data: Comment[] }>(`/api/comments/${findingId}`);
-      setComments(res.data || []);
+      if (loadSeqRef.current === seq) setComments(res.data || []);
     } catch { /* diamkan polling error */ }
   }
 
-  useEffect(() => { loadData(); }, [findingId]);
+  useEffect(() => {
+    setFinding(null);
+    setComments([]);
+    setVersions([]);
+    setError(null);
+    setNewComment("");
+    setEditingCommentId(null);
+    setReturnPlanId(null);
+    setReturnNote("");
+    setRevisionOpen(false);
+    setRevisionNote("");
+    setConfirmState(null);
+    loadData();
+  }, [findingId]);
 
   // Sinkronisasi diskusi mendekati real-time lewat polling ringan.
   useEffect(() => {
@@ -224,21 +241,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     formData.append("action_plan_id", activePlanId);
 
     try {
-      if (!isApiConfigured) {
-        throw new Error(
-          "Konfigurasi VITE_API_URL belum diisi. Atur URL backend Workers pada environment Cloudflare Pages."
-        );
-      }
-      const token = getToken();
-      const res = await fetch(`${API_BASE}/api/evidence/upload`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData,
-      });
-      if (!res.ok) {
-        const payload = await res.json().catch(() => ({}));
-        throw new Error(payload.message || "Gagal upload bukti");
-      }
+      await apiUpload("/api/evidence/upload", formData);
       notify.success("Bukti berhasil diunggah");
       await loadData();
     } catch (err) { notify.error(err instanceof Error ? err.message : "Gagal upload file"); }
@@ -250,27 +253,9 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
   async function downloadEvidence(evId: string, fileName: string) {
     try {
-      if (!isApiConfigured) {
-        throw new Error(
-          "Konfigurasi VITE_API_URL belum diisi. Atur URL backend Workers pada environment Cloudflare Pages."
-        );
-      }
-      const token = getToken();
-      const res = await fetch(`${API_BASE}/api/evidence/${evId}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (!res.ok) throw new Error("Gagal mengunduh file");
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = fileName || "evidence";
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => window.URL.revokeObjectURL(url), 30000);
-    } catch {
-      notify.error("Gagal membuka file. Pastikan Anda memiliki akses.");
+      await apiDownload(`/api/evidence/${evId}`, fileName || "evidence");
+    } catch (err) {
+      notify.error(err instanceof Error ? err.message : "Gagal membuka file. Pastikan Anda memiliki akses.");
     }
   }
 
@@ -485,7 +470,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                 {ap.verification_note && <div className="mt-1 text-xs text-amber-300">Catatan auditor: {ap.verification_note}</div>}
                               </div>
                               <div className="flex flex-wrap items-center gap-2">
-                                {user.role === "PIC" && ap.pic_id === user.id && ["Belum Jalan", "Jalan", "Perlu Perbaikan"].includes(ap.status) && (
+                                {finding.status !== "Closed" && user.role === "PIC" && ap.pic_id === user.id && ["Belum Jalan", "Jalan", "Perlu Perbaikan"].includes(ap.status) && (
                                   <>
                                     {ap.status !== "Jalan" && (
                                       <button
@@ -527,7 +512,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                     </button>
                                   </>
                                 )}
-                                {ap.status !== "Terverifikasi" && (user.role !== "PIC" || ap.pic_id === user.id) && (
+                                {finding.status !== "Closed" && ap.status !== "Terverifikasi" && (user.role !== "PIC" || ap.pic_id === user.id) && (
                                   <button
                                     onClick={() => triggerUpload(ap.id)}
                                     disabled={uploading === ap.id}
@@ -553,7 +538,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                       </span>
                                       <div className="flex items-center gap-2">
                                         <button onClick={() => downloadEvidence(ev.id, ev.file_name)} className="rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-500">Buka</button>
-                                        {canReview && (
+                                        {canReview && finding.status !== "Closed" && ap.status !== "Terverifikasi" && ap.status !== "Selesai" && (
                                           <button
                                             onClick={() => deleteEvidence(ev.id, ev.file_name)}
                                             disabled={evidenceBusy === ev.id}
@@ -752,7 +737,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
       {/* Modal minta revisi */}
       {revisionOpen && (
         <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setRevisionOpen(false)} />
+          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!workflowBusy) setRevisionOpen(false); }} />
           <div className="relative w-full max-w-lg rounded-2xl border border-white/10 bg-[#0d1f2d] p-6">
             <h3 className="text-lg font-bold text-white">Minta Revisi Temuan</h3>
             <p className="mt-1 text-xs text-slate-400">Catatan ini akan dikirim ke PIC dan pembuat temuan, serta Action Plan yang menunggu akan dikembalikan.</p>
@@ -766,7 +751,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
               className="mt-3 w-full resize-y rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-teal-400 focus:outline-none"
             />
             <div className="mt-4 flex justify-end gap-2">
-              <button type="button" onClick={() => setRevisionOpen(false)} className="rounded-xl bg-white/10 px-4 py-2.5 text-sm font-bold text-slate-200 hover:bg-white/20">Batal</button>
+              <button type="button" disabled={workflowBusy !== null} onClick={() => setRevisionOpen(false)} className="rounded-xl bg-white/10 px-4 py-2.5 text-sm font-bold text-slate-200 hover:bg-white/20 disabled:opacity-50">Batal</button>
               <button
                 type="button"
                 disabled={!revisionNote.trim() || workflowBusy !== null}

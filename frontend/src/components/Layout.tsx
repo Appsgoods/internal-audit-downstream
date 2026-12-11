@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode, type FormEvent } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { api, setToken } from "../lib/api";
+import { notify } from "../lib/toast";
 import type { User } from "../types";
 
 type Notification = {
@@ -235,7 +236,6 @@ function PasswordModal({ onClose, onChanged }: { onClose: () => void; onChanged:
   const [next, setNext] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -248,7 +248,6 @@ function PasswordModal({ onClose, onChanged }: { onClose: () => void; onChanged:
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    setSuccess(null);
     if (next.length < 10) { setError("Password baru minimal 10 karakter"); return; }
     setSaving(true);
     try {
@@ -257,6 +256,7 @@ function PasswordModal({ onClose, onChanged }: { onClose: () => void; onChanged:
         body: JSON.stringify({ current_password: current, new_password: next }),
       });
       setToken(null);
+      notify.success("Password berhasil diubah. Silakan login kembali.");
       onChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal mengubah password");
@@ -269,11 +269,10 @@ function PasswordModal({ onClose, onChanged }: { onClose: () => void; onChanged:
 
   return (
     <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!saving) onClose(); }} />
       <form onSubmit={submit} className="relative w-full max-w-md glass-panel rounded-2xl p-6 space-y-4">
         <h3 className="text-white font-bold text-lg">Ganti Password</h3>
         {error && <div className="bg-red-500/10 border border-red-500/40 text-red-200 p-3 rounded-xl text-sm">{error}</div>}
-        {success && <div className="bg-emerald-500/10 border border-emerald-500/40 text-emerald-200 p-3 rounded-xl text-sm">{success}</div>}
         <div>
           <label className="block text-xs font-bold text-slate-300 mb-1">Password Saat Ini</label>
           <input required type="password" value={current} onChange={(e) => setCurrent(e.target.value)} className={inputClass} />
@@ -286,7 +285,7 @@ function PasswordModal({ onClose, onChanged }: { onClose: () => void; onChanged:
           <button type="submit" disabled={saving} className="flex-1 bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl py-3 disabled:opacity-50">
             {saving ? "Menyimpan..." : "Simpan"}
           </button>
-          <button type="button" onClick={onClose} className="px-6 bg-white/10 hover:bg-white/20 rounded-xl text-white font-bold">Tutup</button>
+          <button type="button" disabled={saving} onClick={onClose} className="px-6 bg-white/10 hover:bg-white/20 rounded-xl text-white font-bold disabled:opacity-50">Tutup</button>
         </div>
       </form>
     </div>

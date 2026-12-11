@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { deriveFindingStatus, getActionPlanNotificationKind } from "./finding-status.ts";
+import {
+  canDeleteEvidence,
+  deriveFindingStatus,
+  getActionPlanNotificationKind,
+  isFindingLockedForPlanMutation,
+} from "./finding-status.ts";
 
 test("deriveFindingStatus keeps finding in Menunggu Verifikasi when all plans are Terverifikasi", () => {
   const status = deriveFindingStatus(
@@ -42,4 +47,28 @@ test("getActionPlanNotificationKind does not send RETURNED when PIC clicks Mulai
   assert.equal(getActionPlanNotificationKind(true, "Selesai"), "SUBMISSION");
   assert.equal(getActionPlanNotificationKind(false, "Terverifikasi"), "VERIFIED");
   assert.equal(getActionPlanNotificationKind(false, "Perlu Perbaikan"), "RETURNED");
+});
+
+test("isFindingLockedForPlanMutation locks Closed findings", () => {
+  assert.equal(isFindingLockedForPlanMutation("Closed"), true);
+  assert.equal(isFindingLockedForPlanMutation("Menunggu Verifikasi"), false);
+});
+
+test("canDeleteEvidence protects active Selesai/Terverifikasi plans and lets Admin clean archived/Closed", () => {
+  assert.deepEqual(
+    canDeleteEvidence("Admin", { isArchived: true, findingStatus: "Open", planStatus: "Terverifikasi" }),
+    { ok: true }
+  );
+  assert.equal(
+    canDeleteEvidence("Auditor", { isArchived: true, findingStatus: "Open", planStatus: "Terverifikasi" }).ok,
+    false
+  );
+  assert.equal(
+    canDeleteEvidence("Admin", { isArchived: false, findingStatus: "In Progress", planStatus: "Selesai" }).ok,
+    false
+  );
+  assert.deepEqual(
+    canDeleteEvidence("Admin", { isArchived: false, findingStatus: "Closed", planStatus: "Terverifikasi" }),
+    { ok: true }
+  );
 });

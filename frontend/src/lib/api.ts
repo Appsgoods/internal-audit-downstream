@@ -12,25 +12,17 @@ export function setToken(token: string | null): void {
   else localStorage.removeItem(TOKEN_KEY);
 }
 
-export async function api<T = unknown>(
-  path: string,
-  init: RequestInit = {}
-): Promise<T> {
+function buildApiUrl(path: string): string {
   if (!isApiConfigured) {
     throw new Error(
       "Konfigurasi VITE_API_URL belum diisi. Atur URL backend Workers pada environment Cloudflare Pages."
     );
   }
-
-  const token = getToken();
-  const headers = new Headers(init.headers);
-  if (!headers.has("Content-Type") && init.body) {
-    headers.set("Content-Type", "application/json");
-  }
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  const res = await fetch(`${API_BASE}${normalizedPath}`, { ...init, headers });
+  return `${API_BASE}${normalizedPath}`;
+}
+
+async function parseJsonResponse<T>(res: Response): Promise<T> {
   const text = await res.text();
   const contentType = res.headers.get("content-type") || "";
   const isJson = contentType.toLowerCase().includes("application/json");
@@ -68,4 +60,84 @@ export async function api<T = unknown>(
   }
 
   return data as T;
+}
+
+export async function api<T = unknown>(
+  path: string,
+  init: RequestInit = {}
+): Promise<T> {
+  const url = buildApiUrl(path);
+  const token = getToken();
+  const headers = new Headers(init.headers);
+  if (!headers.has("Content-Type") && init.body) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  const res = await fetch(url, { ...init, headers });
+  return parseJsonResponse<T>(res);
+}
+
+/** Mengunggah FormData terautentikasi dengan validasi respons JSON/HTML yang sama dengan `api()`. */
+export async function apiUpload<T = unknown>(
+  path: string,
+  formData: FormData
+): Promise<T> {
+  const url = buildApiUrl(path);
+  const token = getToken();
+  if (!token) {
+    throw new Error("Sesi login tidak ditemukan. Silakan login kembali.");
+  }
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: formData,
+  });
+  return parseJsonResponse<T>(res);
+}
+
+/** Mengunduh file/ekspor terautentikasi sambil menolak halaman fallback HTML. */
+export async function apiDownload(
+  path: string,
+  fallbackFileName: string,
+  expectedContentTypes?: string[]
+): Promise<void> {
+  const url = buildApiUrl(path);
+  const token = getToken();
+  if (!token) {
+    throw new Error("Sesi login tidak ditemukan. Silakan login kembali.");
+  }
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    const contentType = (res.headers.get("content-type") || "").toLowerCase();
+    if (contentType.includes("application/json")) {
+      const payload = await res.json().catch(() => null) as { message?: unknown } | null;
+      if (payload && typeof payload.message === "string" && payload.message) {
+        throw new Error(payload.message);
+      }
+    }
+    throw new Error(`Gagal mengunduh file (${res.status})`);
+  }
+
+  const contentType = (res.headers.get("content-type") || "").toLowerCase();
+  if (contentType.includes("text/html")) {
+    throw new Error(
+      "Respons server berupa halaman HTML (kemungkinan mengarah ke domain frontend). Periksa konfigurasi VITE_API_URL."
+    );
+  }
+  if (expectedContentTypes?.length && !expectedContentTypes.some((prefix) => contentType.includes(prefix))) {
+    throw new Error("Format respons unduhan dari server tidak sesuai");
+  }
+
+  const blob = await res.blob();
+  const objectUrl = window.URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = fallbackFileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 30000);
 }

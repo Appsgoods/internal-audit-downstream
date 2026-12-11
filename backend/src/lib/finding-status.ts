@@ -40,3 +40,37 @@ export function getActionPlanNotificationKind(
   if (!isPic && nextStatus === "Perlu Perbaikan") return "RETURNED";
   return null;
 }
+
+/**
+ * Menentukan apakah Action Plan masih boleh diubah atau diunggah buktinya.
+ * Temuan yang sudah Closed harus dibuka kembali lewat alur revisi terlebih dahulu.
+ */
+export function isFindingLockedForPlanMutation(findingStatus: string | null | undefined): boolean {
+  return findingStatus === "Closed";
+}
+
+/**
+ * Menentukan apakah file bukti boleh dihapus secara permanen.
+ * Admin diizinkan membersihkan bukti milik temuan arsip atau sudah Closed untuk kapasitas R2.
+ */
+export function canDeleteEvidence(
+  userRole: string,
+  opts: {
+    isArchived: boolean;
+    findingStatus: string;
+    planStatus: string;
+  }
+): { ok: true } | { ok: false; status: 404 | 409; message: string } {
+  if (opts.isArchived) {
+    if (userRole === "Admin") return { ok: true };
+    return { ok: false, status: 404, message: "File tidak ditemukan" };
+  }
+  if (opts.findingStatus !== "Closed" && (opts.planStatus === "Terverifikasi" || opts.planStatus === "Selesai")) {
+    return {
+      ok: false,
+      status: 409,
+      message: "Bukti pada Action Plan yang sedang menunggu verifikasi atau sudah terverifikasi tidak dapat dihapus",
+    };
+  }
+  return { ok: true };
+}

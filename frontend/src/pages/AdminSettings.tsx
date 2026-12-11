@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { API_BASE, api, getToken, isApiConfigured } from "../lib/api";
+import { api, apiDownload } from "../lib/api";
 import { notify } from "../lib/toast";
 import type { Role, User } from "../types";
 import ConfirmDialog from "../components/ConfirmDialog";
@@ -68,28 +68,11 @@ export default function AdminSettings({ user }: { user: User }) {
   async function downloadBackup() {
     setBackupBusy(true);
     try {
-      if (!isApiConfigured) {
-        throw new Error(
-          "Konfigurasi VITE_API_URL belum diisi. Atur URL backend Workers pada environment Cloudflare Pages."
-        );
-      }
-      const token = getToken();
-      const res = await fetch(`${API_BASE}/api/admin/backup`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (!res.ok) {
-        const payload = await res.json().catch(() => ({}));
-        throw new Error(payload.message || "Gagal membuat backup");
-      }
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `backup-ia-ds-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => window.URL.revokeObjectURL(url), 30000);
+      await apiDownload(
+        "/api/admin/backup",
+        `backup-ia-ds-${new Date().toISOString().slice(0, 10)}.json`,
+        ["application/json"]
+      );
       notify.success("Backup data berhasil diunduh");
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal mengunduh backup");
@@ -146,9 +129,12 @@ export default function AdminSettings({ user }: { user: User }) {
       setPassword("");
       setDepartemen("");
       setRole("PIC");
+      notify.success("Pengguna baru ditambahkan");
       load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Gagal menambah user");
+      const msg = e instanceof Error ? e.message : "Gagal menambah user";
+      setError(msg);
+      notify.error(msg);
     } finally {
       setSaving(false);
     }
@@ -180,9 +166,10 @@ export default function AdminSettings({ user }: { user: User }) {
   }
 
   async function saveEdit(u: AdminUser) {
-    const trimmedPassword = editPassword.trim();
-    if (trimmedPassword.length > 0 && trimmedPassword.length < 10) {
-      setError("Password baru minimal 10 karakter");
+    if (editPassword.length > 0 && editPassword.length < 10) {
+      const msg = "Password baru minimal 10 karakter";
+      setError(msg);
+      notify.error(msg);
       return;
     }
     setSavingEdit(true);
@@ -194,13 +181,15 @@ export default function AdminSettings({ user }: { user: User }) {
         role: editRole,
         departemen: editDepartemen,
       };
-      if (trimmedPassword.length >= 10) body.password = trimmedPassword;
+      if (editPassword.length >= 10) body.password = editPassword;
       await api(`/api/admin/users/${u.id}`, { method: "PATCH", body: JSON.stringify(body) });
       setEditingId(null);
       notify.success("Data pengguna diperbarui");
       load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Gagal memperbarui user");
+      const msg = e instanceof Error ? e.message : "Gagal memperbarui user";
+      setError(msg);
+      notify.error(msg);
     } finally {
       setSavingEdit(false);
     }

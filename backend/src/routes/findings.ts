@@ -3,7 +3,7 @@ import type { Env } from "../middleware/auth";
 import { writeLog } from "../lib/audit";
 import { isValidDate } from "../lib/validation";
 import { createNotification, notifyRoles } from "../lib/notifications";
-import { deriveFindingStatus, getActionPlanNotificationKind } from "../lib/finding-status";
+import { deriveFindingStatus, getActionPlanNotificationKind, isFindingLockedForPlanMutation } from "../lib/finding-status";
 
 const app = new Hono<Env>();
 const STATUSES = ["Open", "In Progress", "Menunggu Verifikasi", "Perlu Perbaikan", "Closed"];
@@ -205,7 +205,7 @@ app.get("/", async (c) => {
     const ids = list.map((row) => row.id);
     const placeholders = ids.map(() => "?").join(",");
     const picFilter = user.role === "PIC"
-      ? " AND (c.action_plan_id IS NULL OR EXISTS (SELECT 1 FROM action_plans apx WHERE apx.id = c.action_plan_id AND apx.pic_id = ?))"
+      ? " AND (c.action_plan_id IS NULL OR EXISTS (SELECT 1 FROM action_plans apx WHERE apx.id = c.action_plan_id AND apx.pic_id = ? AND apx.archived_at IS NULL))"
       : "";
     const agg = await c.env.DB.prepare(
       `SELECT finding_id, content AS last_comment, created_at AS last_comment_at,
@@ -470,6 +470,7 @@ app.post("/:id/workflow", async (c) => {
   const planList = plans.results ?? [];
 
   if (action === "verify") {
+    if (finding.status === "Closed") return c.json({ message: "Temuan sudah berstatus Closed" }, 409);
     const unfinished = planList.filter((p) => p.status !== "Terverifikasi").length;
     if (!planList.length) return c.json({ message: "Temuan belum memiliki Action Plan untuk diverifikasi" }, 409);
     if (unfinished > 0)
@@ -496,6 +497,7 @@ app.post("/:id/workflow", async (c) => {
   }
 
   if (action === "close") {
+    if (finding.status === "Closed") return c.json({ message: "Temuan sudah berstatus Closed" }, 409);
     await c.env.DB.batch([
       c.env.DB.prepare(
         "UPDATE findings SET status = 'Closed', closed_by = ?, closed_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL"
@@ -514,7 +516,9 @@ app.post("/:id/workflow", async (c) => {
   const reopenPlans = planList.filter((p) => p.status === "Selesai" || p.status === "Terverifikasi");
   const statements = [
     c.env.DB.prepare(
-      "UPDATE findings SET status = 'Perlu Perbaikan', revision_note = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL"
+      `UPDATE findings SET status = 'Perlu Perbaikan', verified_by = NULL, verified_at = NULL,
+       closed_by = NULL, closed_at = NULL, revision_note = ?, updated_at = ?
+       WHERE id = ? AND archived_at IS NULL`
     ).bind(note, now, id),
     c.env.DB.prepare(
       `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
@@ -573,6 +577,10 @@ app.patch("/:id/versions/:versionId/restore", async (c) => {
   if (user.role !== "Admin") return c.json({ message: "Hanya Admin yang dapat memulihkan versi" }, 403);
   const id = c.req.param("id");
   const versionId = c.req.param("versionId");
+  const activeFinding = await c.env.DB.prepare(
+    "SELECT id FROM findings WHERE id = ? AND archived_at IS NULL"
+  ).bind(id).first();
+  if (!activeFinding) return c.json({ message: "Temuan tidak ditemukan atau sudah diarsipkan" }, 404);
   const version = await c.env.DB.prepare(
     "SELECT snapshot FROM finding_versions WHERE id = ? AND finding_id = ?"
   ).bind(versionId, id).first<{ snapshot: string }>();
@@ -623,6 +631,9 @@ app.patch("/:id/action-plans/:planId", async (c) => {
   const finding = await c.env.DB.prepare("SELECT id, status, archived_at FROM findings WHERE id = ?")
     .bind(findingId).first<{ id: string; status: string; archived_at: string | null }>();
   if (!finding || finding.archived_at) return c.json({ message: "Temuan tidak ditemukan atau sudah diarsipkan" }, 404);
+  if (isFindingLockedForPlanMutation(finding.status)) {
+    return c.json({ message: "Temuan sudah ditutup; buka kembali melalui Minta Revisi sebelum mengubah Action Plan" }, 409);
+  }
   const plan = await c.env.DB.prepare("SELECT id, pic_id, status FROM action_plans WHERE id = ? AND finding_id = ? AND archived_at IS NULL")
     .bind(planId, findingId).first<{ id: string; pic_id: string; status: string }>();
   if (!plan) return c.json({ message: "Action Plan tidak ditemukan" }, 404);

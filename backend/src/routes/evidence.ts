@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
 import { getSafeUploadExtension, sanitizeFileName, validateUpload, validateUploadFileName, validateUploadSignature } from "../lib/validation";
 import { writeLog } from "../lib/audit";
+import { canDeleteEvidence, isFindingLockedForPlanMutation } from "../lib/finding-status";
 
 const app = new Hono<Env>();
 
@@ -23,12 +24,15 @@ app.post("/upload", async (c) => {
   const signatureError = await validateUploadSignature(file, file.type);
   if (signatureError) return c.json({ message: signatureError }, 400);
 
-  const plan = await c.env.DB.prepare(`SELECT ap.id, ap.pic_id, ap.status FROM action_plans ap
+  const plan = await c.env.DB.prepare(`SELECT ap.id, ap.pic_id, ap.status, f.status AS finding_status FROM action_plans ap
     JOIN findings f ON f.id = ap.finding_id
     WHERE ap.id = ? AND ap.finding_id = ? AND ap.archived_at IS NULL AND f.archived_at IS NULL`)
-    .bind(actionPlanId, findingId).first<{id:string;pic_id:string;status:string}>();
+    .bind(actionPlanId, findingId).first<{ id: string; pic_id: string; status: string; finding_status: string }>();
   if (!plan) return c.json({ message: "Action plan atau temuan tidak ditemukan" }, 404);
   if (user.role === "PIC" && plan.pic_id !== user.id) return c.json({ message: "Akses ditolak" }, 403);
+  if (isFindingLockedForPlanMutation(plan.finding_status)) {
+    return c.json({ message: "Temuan sudah ditutup; bukti tidak dapat diubah" }, 409);
+  }
   if (plan.status === "Terverifikasi") return c.json({ message: "Action Plan sudah diverifikasi; bukti tidak dapat diubah" }, 409);
 
   const ext = getSafeUploadExtension(file.type, file.name);
@@ -64,12 +68,20 @@ app.get("/:id", async (c) => {
   const user = c.get("user");
   const id = c.req.param("id");
   if (!/^[0-9a-fA-F-]{20,64}$/.test(id)) return c.json({ message: "ID file tidak valid" }, 400);
-  const ev = await c.env.DB.prepare(`SELECT ef.*, ap.pic_id FROM evidence_files ef
+  const ev = await c.env.DB.prepare(`SELECT ef.*, ap.pic_id, ap.status AS plan_status, ap.archived_at AS plan_archived_at,
+      f.status AS finding_status, f.archived_at AS finding_archived_at
+    FROM evidence_files ef
     JOIN action_plans ap ON ap.id = ef.action_plan_id
     JOIN findings f ON f.id = ef.finding_id
-    WHERE ef.id = ? AND ap.archived_at IS NULL AND f.archived_at IS NULL`)
+    WHERE ef.id = ?`)
     .bind(id).first<any>();
   if (!ev) return c.json({ message: "File tidak ditemukan" }, 404);
+  const delCheck = canDeleteEvidence(user.role, {
+    isArchived: Boolean(ev.plan_archived_at || ev.finding_archived_at),
+    findingStatus: String(ev.finding_status || ""),
+    planStatus: String(ev.plan_status || ""),
+  });
+  if (!delCheck.ok) return c.json({ message: delCheck.message }, delCheck.status);
   if (user.role === "PIC" && ev.pic_id !== user.id) return c.json({ message: "Akses ditolak" }, 403);
   const object = await c.env.EVIDENCE_BUCKET.get(ev.r2_key);
   if (!object) return c.json({ message: "File fisik tidak ditemukan" }, 404);
@@ -89,12 +101,20 @@ app.delete("/:id", async (c) => {
   if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
   const id = c.req.param("id");
   if (!/^[0-9a-fA-F-]{20,64}$/.test(id)) return c.json({ message: "ID file tidak valid" }, 400);
-  const ev = await c.env.DB.prepare(`SELECT ef.*, ap.pic_id FROM evidence_files ef
+  const ev = await c.env.DB.prepare(`SELECT ef.*, ap.pic_id, ap.status AS plan_status, ap.archived_at AS plan_archived_at,
+      f.status AS finding_status, f.archived_at AS finding_archived_at
+    FROM evidence_files ef
     JOIN action_plans ap ON ap.id = ef.action_plan_id
     JOIN findings f ON f.id = ef.finding_id
-    WHERE ef.id = ? AND ap.archived_at IS NULL AND f.archived_at IS NULL`)
+    WHERE ef.id = ?`)
     .bind(id).first<any>();
   if (!ev) return c.json({ message: "File tidak ditemukan" }, 404);
+  const delCheck = canDeleteEvidence(user.role, {
+    isArchived: Boolean(ev.plan_archived_at || ev.finding_archived_at),
+    findingStatus: String(ev.finding_status || ""),
+    planStatus: String(ev.plan_status || ""),
+  });
+  if (!delCheck.ok) return c.json({ message: delCheck.message }, delCheck.status);
 
   await c.env.EVIDENCE_BUCKET.delete(ev.r2_key);
   await c.env.DB.prepare("DELETE FROM evidence_files WHERE id = ?").bind(id).run();

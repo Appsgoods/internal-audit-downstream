@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import type { AuditLog } from "../types";
 
@@ -21,8 +21,10 @@ export default function AuditLogs() {
   const [action, setAction] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const loadSeqRef = useRef(0);
 
   const loadLogs = useCallback(() => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
     const params = new URLSearchParams({ page: String(page), page_size: "25" });
@@ -30,15 +32,19 @@ export default function AuditLogs() {
     if (action) params.set("action", action);
     api<AuditResponse>(`/api/audit-logs?${params.toString()}`)
       .then((res) => {
+        if (loadSeqRef.current !== seq) return;
         setLogs(res.data);
         setActions(res.actions || []);
         setTotal(res.total);
         setPages(res.pages);
       })
       .catch((err) => {
+        if (loadSeqRef.current !== seq) return;
         setError(err instanceof Error ? err.message : "Gagal memuat audit log");
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (loadSeqRef.current === seq) setLoading(false);
+      });
   }, [page, appliedQ, action]);
 
   useEffect(() => {
