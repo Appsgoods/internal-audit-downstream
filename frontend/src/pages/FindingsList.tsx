@@ -13,7 +13,7 @@ export default function FindingsList({ user }: { user: User }) {
   const canCreate = user.role === "Admin" || user.role === "Auditor";
   const canDelete = user.role === "Admin";
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialStatus = searchParams.get("status") || "";
+  const urlStatus = searchParams.get("status") || "";
 
   const [items, setItems] = useState<Finding[]>([]);
   const [page, setPage] = useState(1);
@@ -22,7 +22,7 @@ export default function FindingsList({ user }: { user: User }) {
   // State untuk Pencarian & Filter
   const [q, setQ] = useState("");
   const [appliedQ, setAppliedQ] = useState("");
-  const [status, setStatus] = useState(initialStatus);
+  const [status, setStatus] = useState(urlStatus);
   
   const [showArchived, setShowArchived] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -57,6 +57,11 @@ export default function FindingsList({ user }: { user: User }) {
     const open = searchParams.get("open");
     if (open) setSelectedId(open);
   }, [searchParams]);
+
+  useEffect(() => {
+    setStatus(urlStatus);
+    setPage(1);
+  }, [urlStatus]);
 
   function handleSearch(e: FormEvent) {
     e.preventDefault();
@@ -175,7 +180,15 @@ export default function FindingsList({ user }: { user: User }) {
         />
         <select
           value={status}
-          onChange={(e) => { setStatus(e.target.value); setPage(1); }}
+          onChange={(e) => {
+            const nextStatus = e.target.value;
+            setStatus(nextStatus);
+            setPage(1);
+            const next = new URLSearchParams(searchParams);
+            if (nextStatus) next.set("status", nextStatus);
+            else next.delete("status");
+            setSearchParams(next, { replace: true });
+          }}
           className="bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-white focus:outline-none appearance-none"
         >
           <option value="">Semua Status</option>
@@ -307,8 +320,9 @@ export default function FindingsList({ user }: { user: User }) {
         if (searchParams.get("open")) {
           const next = new URLSearchParams(searchParams);
           next.delete("open");
-          setSearchParams(next);
+          setSearchParams(next, { replace: true });
         }
+        load();
       }} />}
     </div>
   );

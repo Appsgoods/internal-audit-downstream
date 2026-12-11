@@ -3,6 +3,7 @@ import type { Env } from "../middleware/auth";
 import { writeLog } from "../lib/audit";
 import { isValidDate } from "../lib/validation";
 import { createNotification, notifyRoles } from "../lib/notifications";
+import { deriveFindingStatus, getActionPlanNotificationKind } from "../lib/finding-status";
 
 const app = new Hono<Env>();
 const STATUSES = ["Open", "In Progress", "Menunggu Verifikasi", "Perlu Perbaikan", "Closed"];
@@ -607,8 +608,8 @@ app.patch("/:id/action-plans/:planId", async (c) => {
   const findingId = c.req.param("id");
   const planId = c.req.param("planId");
   const body = await c.req.json<any>().catch(() => ({}));
-  const finding = await c.env.DB.prepare("SELECT id, archived_at FROM findings WHERE id = ?")
-    .bind(findingId).first<{ id: string; archived_at: string | null }>();
+  const finding = await c.env.DB.prepare("SELECT id, status, archived_at FROM findings WHERE id = ?")
+    .bind(findingId).first<{ id: string; status: string; archived_at: string | null }>();
   if (!finding || finding.archived_at) return c.json({ message: "Temuan tidak ditemukan atau sudah diarsipkan" }, 404);
   const plan = await c.env.DB.prepare("SELECT id, pic_id, status FROM action_plans WHERE id = ? AND finding_id = ? AND archived_at IS NULL")
     .bind(planId, findingId).first<{ id: string; pic_id: string; status: string }>();
@@ -671,16 +672,13 @@ app.patch("/:id/action-plans/:planId", async (c) => {
     SUM(CASE WHEN status = 'Jalan' THEN 1 ELSE 0 END) AS in_progress
     FROM action_plans WHERE finding_id = ? AND archived_at IS NULL`)
     .bind(findingId).first<{ total: number; verified: number | null; returned: number | null; waiting: number | null; in_progress: number | null }>();
-  let findingStatus = "Open";
-  if (counts && counts.total > 0 && (counts.verified ?? 0) === counts.total) findingStatus = "Closed";
-  else if ((counts?.returned ?? 0) > 0) findingStatus = "Perlu Perbaikan";
-  else if ((counts?.waiting ?? 0) > 0) findingStatus = "Menunggu Verifikasi";
-  else if ((counts?.in_progress ?? 0) > 0) findingStatus = "In Progress";
+  const findingStatus = deriveFindingStatus(counts, finding.status);
   await c.env.DB.prepare("UPDATE findings SET status = ?, updated_at = ? WHERE id = ?")
     .bind(findingStatus, now, findingId).run();
 
   await writeLog(c.env.DB, user, activityType, `Action Plan ${planId}: ${detail}`);
-  if (isPic && nextStatus === "Selesai") {
+  const notificationKind = getActionPlanNotificationKind(isPic, nextStatus);
+  if (notificationKind === "SUBMISSION") {
     await notifyRoles(c.env.DB, ["Admin", "Auditor"], {
       findingId,
       actionPlanId: planId,
@@ -688,7 +686,7 @@ app.patch("/:id/action-plans/:planId", async (c) => {
       title: "Tindak lanjut menunggu verifikasi",
       message: `${user.nama} mengirim Action Plan untuk diverifikasi.`,
     });
-  } else if (nextStatus === "Terverifikasi") {
+  } else if (notificationKind === "VERIFIED") {
     await createNotification(c.env.DB, {
       userId: plan.pic_id,
       findingId,
@@ -697,7 +695,7 @@ app.patch("/:id/action-plans/:planId", async (c) => {
       title: "Action Plan diverifikasi",
       message: "Action Plan Anda telah diverifikasi oleh auditor.",
     });
-  } else {
+  } else if (notificationKind === "RETURNED") {
     await createNotification(c.env.DB, {
       userId: plan.pic_id,
       findingId,

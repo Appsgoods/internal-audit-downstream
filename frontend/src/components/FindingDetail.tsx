@@ -395,6 +395,11 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                           Tombol "Verifikasi & Tutup" aktif setelah seluruh {plans.length} Action Plan berstatus Terverifikasi.
                         </p>
                       )}
+                      {allVerified && finding.status !== "Closed" && (
+                        <p className="mt-2 text-[11px] text-emerald-300/90">
+                          Seluruh Action Plan sudah Terverifikasi. Klik "Verifikasi &amp; Tutup" untuk menyelesaikan temuan.
+                        </p>
+                      )}
                     </section>
                   )}
 
