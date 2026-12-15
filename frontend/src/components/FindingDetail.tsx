@@ -69,6 +69,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
   const [newComment, setNewComment] = useState("");
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [discussionOpen, setDiscussionOpen] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
   const [uploading, setUploading] = useState<string | null>(null);
@@ -361,7 +362,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
             <button
               key={id}
               type="button"
-              onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+              onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" })}
               className="whitespace-nowrap rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] font-bold text-slate-200 transition-colors hover:bg-white/10"
             >
               {label}
@@ -711,9 +712,21 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
               <div className="flex max-h-[70vh] flex-col overflow-hidden rounded-xl border border-white/10 bg-white/[0.03] lg:h-[calc(100vh-7rem)] lg:max-h-none">
                 <div className="flex flex-shrink-0 items-center justify-between border-b border-white/10 bg-white/5 px-4 py-3">
                   <h3 className="text-sm font-bold text-white">Diskusi Temuan</h3>
-                  <span className="text-[11px] font-bold text-slate-300">{comments.length} komentar</span>
+                  <span className="flex items-center gap-2">
+                    <span className="text-[11px] font-bold text-slate-300">{comments.length} komentar</span>
+                    <button
+                      type="button"
+                      onClick={() => setDiscussionOpen(!discussionOpen)}
+                      aria-expanded={discussionOpen}
+                      aria-label={discussionOpen ? "Lipat diskusi" : "Buka diskusi"}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-200 transition-colors hover:bg-white/10 lg:hidden"
+                    >
+                      <span className={`transition-transform duration-200 ${discussionOpen ? "rotate-180" : ""}`}><AppIcon name="chevronDown" className="h-4 w-4" /></span>
+                    </button>
+                  </span>
                 </div>
 
+                <div className={`${discussionOpen ? "flex min-h-0 flex-1 flex-col" : "hidden"} lg:flex lg:min-h-0 lg:flex-1 lg:flex-col`}>
                 <div className="flex-1 space-y-3 overflow-y-auto p-4">
                   {comments.length === 0 ? (
                     <div className="py-10 text-center text-xs italic text-slate-400">Belum ada komentar. Mulai diskusi di bawah.</div>
@@ -780,6 +793,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                     </button>
                     {editingCommentId && <button type="button" onClick={() => { setEditingCommentId(null); setNewComment(""); }} className="rounded-xl bg-white/10 px-3 py-2.5 text-xs text-slate-200">Batal</button>}
                   </form>
+                </div>
                 </div>
               </div>
             </aside>

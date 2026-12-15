@@ -31,6 +31,22 @@
   ::-webkit-scrollbar-thumb {
     @apply bg-slate-700 rounded-full hover:bg-slate-600;
   }
+
+  /* Ring fokus terlihat untuk semua elemen interaktif (keyboard) */
+  :focus-visible {
+    outline: 2px solid #2dd4bf;
+    outline-offset: 2px;
+  }
+
+  /* Hormati prefers-reduced-motion: matikan animasi/transisi dekoratif */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
 
 @layer utilities {

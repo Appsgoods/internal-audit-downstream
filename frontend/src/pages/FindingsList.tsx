@@ -5,6 +5,7 @@ import { notify } from "../lib/toast";
 import type { Finding, User } from "../types";
 import FindingDetail from "../components/FindingDetail";
 import StatusPill from "../components/StatusPill";
+import { Spinner } from "../components/icons";
 import ConfirmDialog from "../components/ConfirmDialog";
 
 type ListResponse = { data: Finding[]; page: number; total_pages: number; };
@@ -270,7 +271,16 @@ export default function FindingsList({ user }: { user: User }) {
             </thead>
             <tbody className="divide-y divide-white/5">
               {loading ? (
-                <tr><td colSpan={5} className="p-10 text-center text-slate-300">Memuat data...</td></tr>
+                <tr><td colSpan={5} className="p-10">
+                    <div className="flex flex-col items-center gap-4">
+                      <span className="flex items-center gap-2 text-sm font-medium text-slate-200"><Spinner className="h-5 w-5 text-teal-300" />Memuat data…</span>
+                      <div className="w-full max-w-2xl space-y-2" aria-hidden="true">
+                        {[92, 68, 80].map((w) => (
+                          <div key={w} className="h-4 animate-pulse rounded bg-white/5" style={{ width: `${w}%` }} />
+                        ))}
+                      </div>
+                    </div>
+                  </td></tr>
               ) : items.length === 0 ? (
                 <tr><td colSpan={5} className="p-10 text-center text-slate-300">Tidak ada temuan yang ditemukan.</td></tr>
               ) : (
