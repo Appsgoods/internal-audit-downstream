@@ -1,0 +1,520 @@
+import { Hono } from "hono";
+import * as XLSX from "xlsx";
+import type { Env } from "../middleware/auth";
+import { writeLog } from "../lib/audit";
+import { MAX_UPLOAD_BYTES } from "../lib/validation";
+import {
+  buildColumnMap,
+  cellText,
+  countMappedFields,
+  dedupKey,
+  findHeaderRow,
+  isDoneFollowUp,
+  mapRiskLevel,
+  normalizeDedupPart,
+  normalizeLooseText,
+  parseAmount,
+  parseImportDate,
+  priorityFromRisk,
+  type ColumnMap,
+  type ImportField,
+  type RawCell,
+  type RiskLevel,
+} from "../lib/findings-import";
+
+const app = new Hono<Env>();
+
+// POST /api/findings/import — import massal temuan dari .xlsx/.csv (Langkah 2, backend).
+// Hanya Auditor dan Super Admin. Di sistem yang ada Super Admin adalah role "Admin"
+// (CHECK users.role: Admin/Auditor/PIC); allow() di index.ts + cek di handler ini
+// sama-sama menolak PIC dengan 403.
+//
+// Kontrak file: multipart/form-data field "file", maks 10 MB, ekstensi .xlsx/.csv.
+// Semua baris divalidasi dulu; bila ada satu pun error, file ditolak utuh (400,
+// tanpa satu pun tulisan). Bila bersih, seluruh perubahan ditulis dalam SATU
+// db.batch() D1 (transaksional per file: gagal di tengah = rollback semua).
+// Dedup per No.Laporan + Urutan + Judul (trim + lowercase): yang sudah ada hanya
+// diperbarui field follow-up-nya; yang baru dibuat + 1 action plan.
+
+const REQUIRED_FIELDS: ImportField[] = ["report_number", "title", "risk_level", "due_date"];
+const FIELD_LABELS: Record<ImportField, string> = {
+  report_number: "No. Laporan",
+  order: "Urutan",
+  entity: "Nama PT",
+  title: "Judul",
+  cause: "Penyebab",
+  impact: "Dampak",
+  risk_level: "Resiko (H/M/L)",
+  amount: "Nilai",
+  recommendation: "Rekomendasi",
+  due_date: "Due Date",
+  follow_up_status: "IA Follow Up",
+  department: "Departemen",
+  pic: "PIC",
+  management_response: "Respond Update",
+  done_date: "Tanggal Done",
+  audit_date: "Tanggal",
+};
+
+interface RowError {
+  row: number;
+  field: string;
+  reason: string;
+}
+
+interface RowWarning {
+  row: number;
+  reason: string;
+}
+
+interface ParsedRow {
+  rowNumber: number;
+  reportNumber: string;
+  order: string;
+  entity: string;
+  title: string;
+  cause: string;
+  impact: string;
+  riskLevel: RiskLevel;
+  amount: number;
+  recommendation: string;
+  dueDate: string;
+  // Teks follow-up/PIC apa adanya dari sheet (kosong = tidak menimpa data existing saat update).
+  followUpStatusRaw: string;
+  followUpStatus: string;
+  department: string;
+  picName: string;
+  picId: string;
+  managementResponse: string;
+  doneDate: string | null;
+  auditDate: string | null;
+  isDone: boolean;
+}
+
+function cellAt(row: RawCell[], map: ColumnMap, field: ImportField): RawCell {
+  const index = map[field];
+  return index === undefined ? undefined : row[index];
+}
+
+function exceed(errors: RowError[], row: number, field: ImportField, value: string, max: number) {
+  if (value.length > max) {
+    errors.push({ row, field, reason: `${FIELD_LABELS[field]} melebihi batas ${max} karakter` });
+  }
+}
+
+app.post("/", async (c) => {
+  const user = c.get("user");
+  if (user.role !== "Auditor" && user.role !== "Admin") {
+    return c.json({ message: "Hanya Auditor dan Super Admin yang dapat mengimpor temuan" }, 403);
+  }
+
+  const body = await c.req.parseBody().catch(() => null);
+  let file: File | undefined;
+  const candidate = body?.file;
+  if (candidate instanceof File) file = candidate;
+  if (!file && body) {
+    file = Object.values(body).find((v): v is File => v instanceof File);
+  }
+  if (!file) return c.json({ message: "Field file wajib diisi (multipart/form-data)" }, 400);
+
+  const fileName = file.name.replace(/[\r\n"]/g, "_").slice(0, 200) || "file";
+  const lowerName = fileName.toLowerCase();
+  const isXlsx = lowerName.endsWith(".xlsx");
+  const isCsv = lowerName.endsWith(".csv");
+  if (!isXlsx && !isCsv) {
+    return c.json({ message: "Hanya file .xlsx atau .csv yang diizinkan" }, 400);
+  }
+  if (file.size <= 0) return c.json({ message: "File kosong" }, 400);
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return c.json({ message: "Ukuran file maksimal 10MB" }, 413);
+  }
+
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  if (bytes.byteLength !== file.size || bytes.byteLength > MAX_UPLOAD_BYTES) {
+    return c.json({ message: "Ukuran file tidak valid" }, 400);
+  }
+  if (isXlsx && !(bytes[0] === 0x50 && bytes[1] === 0x4b)) {
+    return c.json({ message: "File .xlsx tidak valid" }, 400);
+  }
+  if (isCsv) {
+    try {
+      new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
+    } catch {
+      return c.json({ message: "File .csv harus berupa teks UTF-8 yang valid" }, 400);
+    }
+  }
+
+  // Baca workbook dan pilih sheet yang memuat baris header penanda.
+  let sheetName = "";
+  let headerRowIndex = -1;
+  let effectiveHeaderIndex = -1;
+  let columnMap: ColumnMap = {};
+  let dataRows: RawCell[][] = [];
+  try {
+    const workbook = XLSX.read(bytes, { type: "array", cellDates: true });
+    let bestScore = -1;
+    for (const name of workbook.SheetNames) {
+      const sheet = workbook.Sheets[name];
+      if (!sheet) continue;
+      const aoa = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: null, raw: true }) as RawCell[][];
+      const markerIndex = findHeaderRow(aoa);
+      if (markerIndex < 0) continue;
+
+      // Baris penanda bisa saja baris grup dan baris header asli tepat di bawahnya:
+      // pakai baris dengan kolom terpetakan terbanyak sebagai header efektif,
+      // baris lainnya tetap jadi cadangan pemetaan.
+      const markerMap = buildColumnMap([aoa[markerIndex] ?? []]);
+      const nextMap = aoa[markerIndex + 1] ? buildColumnMap([aoa[markerIndex + 1]]) : {};
+      const nextWins = countMappedFields(nextMap) > countMappedFields(markerMap);
+      const effectiveIndex = nextWins ? markerIndex + 1 : markerIndex;
+      const merged = nextWins
+        ? buildColumnMap([aoa[effectiveIndex] ?? [], aoa[markerIndex] ?? []])
+        : buildColumnMap([aoa[markerIndex] ?? [], aoa[markerIndex + 1] ?? []]);
+      const score = countMappedFields(merged);
+      if (score > bestScore) {
+        bestScore = score;
+        sheetName = name;
+        headerRowIndex = markerIndex;
+        effectiveHeaderIndex = effectiveIndex;
+        columnMap = merged;
+        dataRows = aoa.slice(effectiveIndex + 1);
+      }
+    }
+  } catch (error) {
+    console.error("Import parse failed:", error);
+    return c.json({ message: "File tidak dapat dibaca. Pastikan file .xlsx/.csv tidak rusak." }, 400);
+  }
+
+  if (headerRowIndex < 0) {
+    return c.json(
+      { message: 'Baris header tidak ditemukan. File harus memuat kolom "No. dan Judul Temuan Audit" pada baris header.' },
+      400
+    );
+  }
+
+  const headerRowNumber = headerRowIndex + 1;
+  const errors: RowError[] = [];
+  const warnings: RowWarning[] = [];
+  for (const field of REQUIRED_FIELDS) {
+    if (columnMap[field] === undefined) {
+      errors.push({
+        row: headerRowNumber,
+        field,
+        reason: `Kolom wajib "${FIELD_LABELS[field]}" tidak ditemukan di baris header`,
+      });
+    }
+  }
+  if (errors.length) {
+    return c.json({ message: "Kolom wajib pada header tidak lengkap; tidak ada data yang disimpan", errors, warnings }, 400);
+  }
+
+  // Resolusi PIC: nama di sheet dicocokkan ke pengguna PIC aktif (abaikan kapital/spasi).
+  const picRows = await c.env.DB.prepare(
+    "SELECT id, nama FROM users WHERE role = 'PIC' AND is_active = 1"
+  ).all<{ id: string; nama: string }>();
+  const picByName = new Map<string, string>();
+  const ambiguousPicNames = new Set<string>();
+  for (const pic of picRows.results ?? []) {
+    const key = normalizeLooseText(pic.nama);
+    if (!key) continue;
+    if (picByName.has(key)) ambiguousPicNames.add(key);
+    else picByName.set(key, pic.id);
+  }
+  for (const key of ambiguousPicNames) picByName.delete(key);
+
+  const parsedRows: ParsedRow[] = [];
+  const seenKeys = new Map<string, number>();
+  let totalRows = 0;
+
+  for (let i = 0; i < dataRows.length; i++) {
+    const row = dataRows[i] ?? [];
+    const rowNumber = effectiveHeaderIndex + 2 + i; // nomor baris sheet (1-based)
+    const reportNumber = cellText(cellAt(row, columnMap, "report_number"));
+    const title = cellText(cellAt(row, columnMap, "title"));
+
+    // Baris tanpa No. Laporan dan tanpa Judul bukan baris temuan (catatan/footer/kosong): lewati.
+    if (!reportNumber && !title) continue;
+    totalRows++;
+
+    const rowErrors: RowError[] = [];
+    const order = cellText(cellAt(row, columnMap, "order"));
+    const entity = cellText(cellAt(row, columnMap, "entity"));
+    const cause = cellText(cellAt(row, columnMap, "cause"));
+    const impact = cellText(cellAt(row, columnMap, "impact"));
+    const recommendation = cellText(cellAt(row, columnMap, "recommendation"));
+    const followUpStatusRaw = cellText(cellAt(row, columnMap, "follow_up_status"));
+    const department = cellText(cellAt(row, columnMap, "department"));
+    const picName = cellText(cellAt(row, columnMap, "pic"));
+    const managementResponse = cellText(cellAt(row, columnMap, "management_response"));
+
+    exceed(rowErrors, rowNumber, "report_number", reportNumber, 100);
+    exceed(rowErrors, rowNumber, "order", order, 50);
+    exceed(rowErrors, rowNumber, "entity", entity, 150);
+    exceed(rowErrors, rowNumber, "title", title, 250);
+    exceed(rowErrors, rowNumber, "cause", cause, 10000);
+    exceed(rowErrors, rowNumber, "impact", impact, 10000);
+    exceed(rowErrors, rowNumber, "recommendation", recommendation, 10000);
+    exceed(rowErrors, rowNumber, "follow_up_status", followUpStatusRaw, 100);
+    exceed(rowErrors, rowNumber, "department", department, 150);
+    exceed(rowErrors, rowNumber, "pic", picName, 150);
+    exceed(rowErrors, rowNumber, "management_response", managementResponse, 10000);
+
+    if (!reportNumber) rowErrors.push({ row: rowNumber, field: "report_number", reason: "No. Laporan wajib diisi" });
+    if (!title) rowErrors.push({ row: rowNumber, field: "title", reason: "Judul wajib diisi" });
+    if (!entity) rowErrors.push({ row: rowNumber, field: "entity", reason: "Nama PT wajib diisi" });
+
+    const riskRaw = cellAt(row, columnMap, "risk_level");
+    const riskLevel = mapRiskLevel(riskRaw);
+    if (!riskLevel) {
+      rowErrors.push({
+        row: rowNumber,
+        field: "risk_level",
+        reason: cellText(riskRaw)
+          ? `Resiko "${cellText(riskRaw)}" tidak dikenal (isi H, M, atau L)`
+          : "Resiko wajib diisi (H, M, atau L)",
+      });
+    }
+
+    const amount = parseAmount(cellAt(row, columnMap, "amount"));
+    if (amount.invalid) {
+      rowErrors.push({ row: rowNumber, field: "amount", reason: "Nilai temuan tidak valid (harus angka >= 0)" });
+    }
+
+    const due = parseImportDate(cellAt(row, columnMap, "due_date"));
+    if (due.invalid) {
+      rowErrors.push({ row: rowNumber, field: "due_date", reason: "Due Date tidak valid (format tanggal tidak dikenali)" });
+    } else if (!due.value) {
+      rowErrors.push({ row: rowNumber, field: "due_date", reason: "Due Date wajib diisi" });
+    }
+
+    const done = parseImportDate(cellAt(row, columnMap, "done_date"));
+    if (done.invalid) {
+      rowErrors.push({ row: rowNumber, field: "done_date", reason: "Tanggal Done tidak valid (format tanggal tidak dikenali)" });
+    }
+
+    const audit = parseImportDate(cellAt(row, columnMap, "audit_date"));
+    if (audit.invalid) {
+      rowErrors.push({ row: rowNumber, field: "audit_date", reason: "Tanggal audit tidak valid (format tanggal tidak dikenali)" });
+    }
+
+    // Duplikat kunci dedup di dalam file yang sama ditolak agar hasilnya deterministik.
+    const key = dedupKey(reportNumber, order, title);
+    if (reportNumber && title) {
+      const firstRow = seenKeys.get(key);
+      if (firstRow !== undefined) {
+        rowErrors.push({ row: rowNumber, field: "dedup", reason: `Duplikat dalam file yang sama dengan baris ${firstRow} (No. Laporan + Urutan + Judul)` });
+      } else {
+        seenKeys.set(key, rowNumber);
+      }
+    }
+
+    errors.push(...rowErrors);
+
+    if (rowErrors.length) continue;
+
+    // PIC yang tidak ditemukan/ambigu/kosong tidak menggagalkan file: action plan
+    // ditugaskan sementara ke pengimpor, nama PIC sheet tetap tersimpan di pic_name.
+    let picId = user.id;
+    if (!picName) {
+      warnings.push({ row: rowNumber, reason: "PIC kosong; Action Plan ditugaskan sementara ke pengimpor" });
+    } else {
+      const matched = picByName.get(normalizeLooseText(picName));
+      if (matched) {
+        picId = matched;
+      } else if (ambiguousPicNames.has(normalizeLooseText(picName))) {
+        warnings.push({ row: rowNumber, reason: `Nama PIC "${picName}" ambigu (lebih dari satu pengguna PIC); Action Plan ditugaskan sementara ke pengimpor` });
+      } else {
+        warnings.push({ row: rowNumber, reason: `PIC "${picName}" tidak ditemukan di daftar PIC aktif; Action Plan ditugaskan sementara ke pengimpor` });
+      }
+    }
+
+    parsedRows.push({
+      rowNumber,
+      reportNumber,
+      order,
+      entity,
+      title,
+      cause,
+      impact,
+      riskLevel: riskLevel as RiskLevel,
+      amount: amount.value,
+      recommendation,
+      dueDate: due.value as string,
+      followUpStatusRaw,
+      followUpStatus: followUpStatusRaw || "Progress",
+      department,
+      picName,
+      picId,
+      managementResponse,
+      doneDate: done.value,
+      auditDate: audit.value,
+      isDone: isDoneFollowUp(followUpStatusRaw),
+    });
+  }
+
+  if (!totalRows) {
+    return c.json({ message: "Tidak ada baris data temuan pada file" }, 400);
+  }
+  if (errors.length) {
+    return c.json(
+      { message: `Validasi gagal pada ${errors.length} masalah; tidak ada data yang disimpan`, errors, warnings, total_rows: totalRows },
+      400
+    );
+  }
+
+  // Bangun semua statement untuk satu transaksi batch.
+  const now = new Date().toISOString();
+  const statements: D1PreparedStatement[] = [];
+  const db = c.env.DB;
+  const logStatement = (action: string, details: string, findingId: string | null) =>
+    db.prepare(
+      "INSERT INTO audit_logs (id, user_id, user_nama, user_role, action, details, finding_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    ).bind(crypto.randomUUID(), user.id, user.nama, user.role, action, details, findingId, now);
+
+  let created = 0;
+  let updated = 0;
+
+  for (const r of parsedRows) {
+    const existing = await db.prepare(
+      `SELECT id FROM findings
+       WHERE archived_at IS NULL
+         AND lower(trim(coalesce(no_laporan, ''))) = ?
+         AND lower(trim(urutan)) = ?
+         AND lower(trim(judul)) = ?
+       LIMIT 1`
+    ).bind(
+      normalizeDedupPart(r.reportNumber),
+      normalizeDedupPart(r.order),
+      normalizeDedupPart(r.title)
+    ).first<{ id: string }>();
+
+    if (existing) {
+      // Sudah ada: perbarui field follow-up saja, jangan duplikat, jangan timpa data inti.
+      statements.push(db.prepare(
+        `UPDATE findings SET
+           follow_up_status = COALESCE(NULLIF(?, ''), follow_up_status),
+           management_response = COALESCE(NULLIF(?, ''), management_response),
+           done_date = COALESCE(NULLIF(?, ''), done_date),
+           department = COALESCE(NULLIF(?, ''), department),
+           pic_name = COALESCE(NULLIF(?, ''), pic_name),
+           updated_at = ?
+         WHERE id = ? AND archived_at IS NULL`
+      ).bind(
+        r.followUpStatusRaw,
+        r.managementResponse,
+        r.doneDate ?? "",
+        r.department,
+        r.picName,
+        now,
+        existing.id
+      ));
+      statements.push(db.prepare(
+        `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
+         VALUES (?, ?, ?, ?, 'FINDING_IMPORT_UPDATE', ?, NULL, ?)`
+      ).bind(crypto.randomUUID(), existing.id, user.id, user.role, `Follow-up diperbarui melalui import massal (${fileName}, baris ${r.rowNumber})`, now));
+      statements.push(logStatement(
+        "IMPORT_FINDING_UPDATED",
+        `Import massal memperbarui follow-up temuan: ${r.reportNumber} — ${r.title} (file ${fileName}, baris ${r.rowNumber})`,
+        existing.id
+      ));
+      updated++;
+      continue;
+    }
+
+    const findingId = crypto.randomUUID();
+    const planId = crypto.randomUUID();
+    const nomor = `IA-IMP-${now.slice(0, 10).replace(/-/g, "")}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const findingStatus = r.isDone ? "Menunggu Verifikasi" : "Open";
+    const planStatus = r.isDone ? "Selesai" : "Belum Jalan";
+    const periode = r.auditDate ? r.auditDate.slice(0, 7) : now.slice(0, 7);
+
+    statements.push(db.prepare(
+      `INSERT INTO findings
+         (id, nomor, no_laporan, urutan, periode, nama_pt, judul, deskripsi, faktor_penyebab,
+          indikasi_risiko, rekomendasi, action_plan, prioritas, risk_level, tipe_risiko, nilai_temuan,
+          status, follow_up_status, management_response, department, pic_name, done_date, tanggal_audit,
+          created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Operasional', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      findingId,
+      nomor,
+      r.reportNumber,
+      r.order,
+      periode,
+      r.entity,
+      r.title,
+      r.cause || r.title,
+      r.cause || null,
+      r.impact || null,
+      r.recommendation || null,
+      r.recommendation || null,
+      priorityFromRisk(r.riskLevel),
+      r.riskLevel,
+      r.amount,
+      findingStatus,
+      r.followUpStatus,
+      r.managementResponse || null,
+      r.department || null,
+      r.picName || user.nama,
+      r.doneDate,
+      r.auditDate,
+      user.id,
+      now,
+      now
+    ));
+    statements.push(db.prepare(
+      `INSERT INTO action_plans (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, created_at, updated_at)
+       VALUES (?, ?, ?, 'Korektif', ?, ?, ?, ?, ?)`
+    ).bind(planId, findingId, r.recommendation || r.title, r.picId, r.dueDate, planStatus, now, now));
+    statements.push(db.prepare(
+      `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
+       VALUES (?, ?, ?, ?, 'FINDING_CREATE', ?, ?, ?)`
+    ).bind(crypto.randomUUID(), findingId, user.id, user.role, `Temuan dibuat melalui import massal (${fileName}, baris ${r.rowNumber})`, findingStatus, now));
+    statements.push(logStatement(
+      "IMPORT_FINDING_CREATED",
+      `Import massal membuat temuan baru: ${r.reportNumber} — ${r.title} (file ${fileName}, baris ${r.rowNumber})`,
+      findingId
+    ));
+    created++;
+  }
+
+  statements.push(logStatement(
+    "IMPORT_FINDINGS",
+    `Import massal temuan ${fileName}: ${created} dibuat, ${updated} diperbarui dari ${totalRows} baris data (sheet "${sheetName}", baris header ${headerRowNumber})`,
+    null
+  ));
+
+  try {
+    const results = await db.batch(statements);
+    if (results.some((result) => !result.success)) {
+      throw new Error("Sebagian statement batch import gagal");
+    }
+  } catch (error) {
+    console.error("Import batch failed (rolled back):", error);
+    try {
+      await writeLog(
+        db,
+        user,
+        "IMPORT_FINDINGS_FAILED",
+        `Import massal gagal dan di-rollback: ${fileName} — ${error instanceof Error ? error.message : "error tidak diketahui"}`.slice(0, 1000)
+      );
+    } catch {
+      // Log kegagalan bersifat best-effort; respons error tetap dikembalikan.
+    }
+    return c.json({ message: "Import gagal; tidak ada data yang disimpan (transaksi di-rollback). Periksa kembali file lalu coba lagi." }, 500);
+  }
+
+  return c.json({
+    message: "Import massal selesai",
+    created,
+    updated,
+    total_rows: totalRows,
+    header_row: headerRowNumber,
+    sheet: sheetName,
+    errors: [] as RowError[],
+    warnings,
+  });
+});
+
+export default app;

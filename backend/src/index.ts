@@ -4,6 +4,7 @@ import type { Env } from "./middleware/auth";
 import { auth, allow } from "./middleware/auth";
 import authRoutes from "./routes/auth";
 import findingsRoutes from "./routes/findings";
+import findingsImportRoutes from "./routes/findings-import";
 import adminRoutes from "./routes/admin";
 import dashboardRoutes from "./routes/dashboard";
 import masterRoutes from "./routes/master";
@@ -59,7 +60,10 @@ app.use("/api/comments/*", auth);
 app.use("/api/evidence/*", auth);
 app.use("/api/notifications", auth);
 app.use("/api/notifications/*", auth);
+// Import massal temuan: hanya Auditor dan Super Admin (role "Admin" pada model role yang ada).
+app.use("/api/findings/import", auth, allow("Auditor", "Admin"));
 
+app.route("/api/findings/import", findingsImportRoutes);
 app.route("/api/findings", findingsRoutes);
 app.route("/api/dashboard", dashboardRoutes);
 app.route("/api/admin", adminRoutes);
