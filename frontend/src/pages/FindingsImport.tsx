@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type DragEvent } from "react";
 import { Link } from "react-router-dom";
 import { apiUploadWithBody } from "../lib/api";
 import { notify } from "../lib/toast";
+import AppIcon from "../components/icons";
 import {
   IMPORT_FIELD_DEFS,
   downloadFailedRows,
@@ -241,7 +242,7 @@ export default function FindingsImport({ user }: { user: User }) {
           dragOver ? "border-teal-400 bg-teal-500/10" : "border-white/15"
         }`}
       >
-        <div className="text-4xl text-teal-300 mb-2">⇪</div>
+        <div className="flex justify-center text-teal-300 mb-2"><AppIcon name="upload" className="h-10 w-10" /></div>
         <p className="text-white font-bold">Tarik &amp; letakkan file di sini</p>
         <p className="text-xs text-slate-300 mt-1">atau pilih file secara manual — .xlsx / .csv, maks 10 MB</p>
         <div className="flex flex-wrap justify-center gap-2 mt-4">

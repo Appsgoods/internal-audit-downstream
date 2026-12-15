@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
+import AppIcon, { type IconName } from "../components/icons";
+import StatusPill from "../components/StatusPill";
 import type { DashboardData, Finding, User } from "../types";
 
 type ColorKey = "blue" | "red" | "amber" | "purple" | "green";
@@ -16,22 +18,23 @@ const COLOR_MAP: Record<ColorKey, { icon: string }> = {
 const KPI_CARDS: {
   key: "total" | "open" | "overdue" | "waiting" | "closed";
   label: string;
-  icon: string;
+  icon: IconName;
   color: ColorKey;
   hint: string;
   filter: string;
 }[] = [
-  { key: "total", label: "Total Temuan", icon: "◎", color: "blue", hint: "Semua temuan aktif", filter: "" },
-  { key: "open", label: "Belum Closed", icon: "◔", color: "red", hint: "Masih dalam proses", filter: "open" },
-  { key: "overdue", label: "Overdue", icon: "!", color: "amber", hint: "Lewat target tanggal", filter: "overdue" },
-  { key: "waiting", label: "Menunggu Verifikasi", icon: "◈", color: "purple", hint: "Menunggu auditor", filter: "Menunggu Verifikasi" },
-  { key: "closed", label: "Closed", icon: "✓", color: "green", hint: "Selesai diverifikasi", filter: "Closed" },
+  { key: "total", label: "Total Temuan", icon: "layers", color: "blue", hint: "Semua temuan aktif", filter: "" },
+  { key: "open", label: "Belum Closed", icon: "clock", color: "red", hint: "Masih dalam proses", filter: "open" },
+  { key: "overdue", label: "Overdue", icon: "alert", color: "amber", hint: "Lewat target tanggal", filter: "overdue" },
+  { key: "waiting", label: "Menunggu Verifikasi", icon: "eye", color: "purple", hint: "Menunggu auditor", filter: "Menunggu Verifikasi" },
+  { key: "closed", label: "Closed", icon: "check", color: "green", hint: "Selesai diverifikasi", filter: "Closed" },
 ];
 
 export default function Dashboard({ user }: { user: User }) {
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [guideOpen, setGuideOpen] = useState(false);
   const navigate = useNavigate();
 
   const load = () => {
@@ -67,43 +70,37 @@ export default function Dashboard({ user }: { user: User }) {
 
   return (
     <div className="space-y-6 animate-fadeIn">
-      {/* HERO SECTION */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0d1f2d]/90 via-[#0f4c5c]/80 to-[#0f766e]/60 border border-white/10 backdrop-blur-xl p-6 lg:p-8 text-white shadow-[0_8px_32px_0_rgba(0,0,0,0.4)]">
-        <div
-          className="absolute inset-0 opacity-30 pointer-events-none"
-          style={{ backgroundImage: "radial-gradient(circle at 85% 15%, #2dd4bf 0, transparent 45%)" }}
-        ></div>
-        <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-          <div className="max-w-xl">
-            <div className="text-[10px] uppercase tracking-[.2em] text-teal-300 font-bold mb-2">
-              Audit Control Center
-            </div>
-            <h2 className="text-2xl lg:text-3xl font-black leading-tight drop-shadow-md">
-              Selamat datang, {user.nama.split(" ")[0]}
-            </h2>
-            <p className="mt-2 text-sm text-teal-50/80 font-medium">
-              Ringkasan real-time kondisi tindak lanjut audit. Klik kartu untuk langsung membuka data terkait.
-            </p>
+      {/* Header halaman — ringkas, langsung ke data */}
+      <section className="glass-panel flex flex-col gap-4 rounded-xl p-5 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <div className="text-[11px] uppercase tracking-[.2em] text-teal-300 font-bold">
+            Audit Control Center
           </div>
-          <div className="flex gap-3 flex-wrap">
-            <HeroChip label="Total Temuan" value={String(data.total_findings)} />
-            <HeroChip label="Tingkat Penyelesaian" value={`${data.progress_percent}%`} />
-          </div>
+          <h2 className="mt-1 text-xl font-bold leading-tight text-white lg:text-2xl">
+            Selamat datang, {user.nama.split(" ")[0]}
+          </h2>
+          <p className="mt-1 text-sm text-slate-300 font-medium">
+            Ringkasan real-time kondisi tindak lanjut audit. Klik kartu untuk langsung membuka data terkait.
+          </p>
+        </div>
+        <div className="flex gap-3 flex-wrap">
+          <HeroChip label="Total Temuan" value={String(data.total_findings)} />
+          <HeroChip label="Tingkat Penyelesaian" value={`${data.progress_percent}%`} />
         </div>
       </section>
 
       {/* OVERDUE ALERT */}
       {data.overdue_count > 0 && (
-        <div className="rounded-2xl bg-amber-500/10 backdrop-blur-md border border-amber-500/30 px-5 py-4 flex items-center gap-4 text-sm shadow-lg">
-          <span className="text-amber-400 text-2xl drop-shadow-[0_0_8px_rgba(251,191,36,0.8)]">⚠</span>
+        <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-5 py-4 flex items-center gap-3 text-sm">
+          <AppIcon name="alert" className="h-6 w-6 shrink-0 text-amber-300" />
           <div className="flex-1 text-amber-100">
-            <strong className="text-amber-300 font-bold">{data.overdue_count} action plan</strong> melewati target tanggal dan belum terverifikasi.
+            <strong className="text-amber-200 font-bold">{data.overdue_count} action plan</strong> melewati target tanggal dan belum terverifikasi.
           </div>
           <button
             onClick={() => navigate("/findings?status=overdue")}
-            className="text-amber-300 font-bold hover:text-amber-100 hover:underline text-xs uppercase tracking-wider whitespace-nowrap transition-colors"
+            className="flex items-center gap-1 text-amber-200 font-bold hover:text-amber-100 hover:underline text-xs uppercase tracking-wider whitespace-nowrap transition-colors"
           >
-            Lihat →
+            Lihat <AppIcon name="arrowRight" className="h-4 w-4" />
           </button>
         </div>
       )}
@@ -116,20 +113,20 @@ export default function Dashboard({ user }: { user: User }) {
             <button
               key={kpi.key}
               onClick={() => navigate(`/findings${kpi.filter ? `?status=${encodeURIComponent(kpi.filter)}` : ""}`)}
-              className="text-left glass-panel rounded-2xl p-5 hover:-translate-y-1 hover:bg-white/10 hover:shadow-[0_10px_40px_rgba(20,184,166,0.2)] transition-all duration-300 group relative"
+              className="text-left glass-panel rounded-xl p-5 hover:-translate-y-0.5 hover:bg-white/10 transition-all duration-200 group relative"
             >
-              <div className={`w-10 h-10 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center mb-4 ${c.icon} text-xl font-bold shadow-inner`}>
-                {kpi.icon}
+              <div className={`w-10 h-10 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center mb-4 ${c.icon}`}>
+                <AppIcon name={kpi.icon} className="h-5 w-5" />
               </div>
-              <div className="text-[10px] uppercase tracking-[0.15em] text-slate-300 font-bold">
+              <div className="text-[11px] uppercase tracking-[0.15em] text-slate-300 font-bold">
                 {kpi.label}
               </div>
-              <div className="text-4xl font-black mt-1 text-white drop-shadow-md">
-  {kpiValue(kpi.key) || 0} 
-</div>
-              <div className="text-[11px] text-slate-400 mt-2 font-medium">{kpi.hint}</div>
-              <span className="absolute top-4 right-4 text-teal-500/0 group-hover:text-teal-400 transition-colors duration-300 text-lg">
-                ↗
+              <div className="text-3xl font-bold mt-1 text-white">
+                {kpiValue(kpi.key) || 0}
+              </div>
+              <div className="text-[11px] text-slate-300 mt-2 font-medium">{kpi.hint}</div>
+              <span className="absolute top-4 right-4 text-teal-500/0 group-hover:text-teal-300 transition-colors duration-200">
+                <AppIcon name="arrowRight" className="h-4 w-4" />
               </span>
             </button>
           );
@@ -141,44 +138,57 @@ export default function Dashboard({ user }: { user: User }) {
         <Panel title="Aging Action Plan Aktif">
           <div className="grid grid-cols-3 gap-3 text-center">
             <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-4">
-              <div className="text-[10px] uppercase tracking-wider text-red-300 font-bold">Overdue</div>
-              <div className="text-3xl font-black text-red-200 mt-1">{aging.overdue}</div>
+              <div className="text-[11px] uppercase tracking-wider text-red-300 font-bold">Overdue</div>
+              <div className="text-3xl font-bold text-red-200 mt-1">{aging.overdue}</div>
             </div>
             <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-4">
-              <div className="text-[10px] uppercase tracking-wider text-amber-300 font-bold">Jatuh Tempo 7 Hari</div>
-              <div className="text-3xl font-black text-amber-200 mt-1">{aging.due_soon}</div>
+              <div className="text-[11px] uppercase tracking-wider text-amber-300 font-bold">Jatuh Tempo 7 Hari</div>
+              <div className="text-3xl font-bold text-amber-200 mt-1">{aging.due_soon}</div>
             </div>
             <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-4">
-              <div className="text-[10px] uppercase tracking-wider text-emerald-300 font-bold">On Track</div>
-              <div className="text-3xl font-black text-emerald-200 mt-1">{aging.on_track}</div>
+              <div className="text-[11px] uppercase tracking-wider text-emerald-300 font-bold">On Track</div>
+              <div className="text-3xl font-bold text-emerald-200 mt-1">{aging.on_track}</div>
             </div>
           </div>
         </Panel>
-        <Panel title="Panduan Prioritas Temuan">
-          <div className="space-y-3 text-sm">
-            <div className="flex items-start gap-3 rounded-xl border border-red-500/20 bg-red-500/10 p-3">
-              <span className="mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full bg-red-400" />
-              <div>
-                <div className="font-bold text-red-200">Tinggi</div>
-                <p className="text-xs text-red-100/70">Perlu tindak lanjut segera, berisiko signifikan terhadap operasional/kepatuhan.</p>
+        <section className="glass-panel self-start overflow-hidden rounded-xl">
+          <button
+            type="button"
+            onClick={() => setGuideOpen(!guideOpen)}
+            aria-expanded={guideOpen}
+            className="flex w-full items-center justify-between px-5 py-4 text-left transition-colors hover:bg-white/5"
+          >
+            <span className="text-sm font-bold text-white">Panduan Prioritas Temuan</span>
+            <span className={`text-slate-300 transition-transform duration-200 ${guideOpen ? "rotate-180" : ""}`}>
+              <AppIcon name="chevronDown" className="h-4 w-4" />
+            </span>
+          </button>
+          {guideOpen && (
+            <div className="animate-fadeIn space-y-3 border-t border-white/10 px-5 py-4 text-sm">
+              <div className="flex items-start gap-3 rounded-xl border border-red-500/20 bg-red-500/10 p-3">
+                <span className="mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full bg-red-400" />
+                <div>
+                  <div className="font-bold text-red-200">Tinggi</div>
+                  <p className="text-xs text-red-100/80">Perlu tindak lanjut segera, berisiko signifikan terhadap operasional/kepatuhan.</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-3 rounded-xl border border-amber-500/20 bg-amber-500/10 p-3">
+                <span className="mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full bg-amber-400" />
+                <div>
+                  <div className="font-bold text-amber-200">Sedang</div>
+                  <p className="text-xs text-amber-100/80">Prioritas normal, ditindaklanjuti sesuai target yang disepakati.</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-3 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3">
+                <span className="mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full bg-emerald-400" />
+                <div>
+                  <div className="font-bold text-emerald-200">Rendah</div>
+                  <p className="text-xs text-emerald-100/80">Dapat dijadwalkan pada siklus perbaikan berikutnya.</p>
+                </div>
               </div>
             </div>
-            <div className="flex items-start gap-3 rounded-xl border border-amber-500/20 bg-amber-500/10 p-3">
-              <span className="mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full bg-amber-400" />
-              <div>
-                <div className="font-bold text-amber-200">Sedang</div>
-                <p className="text-xs text-amber-100/70">Prioritas normal, ditindaklanjuti sesuai target yang disepakati.</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-3 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3">
-              <span className="mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full bg-emerald-400" />
-              <div>
-                <div className="font-bold text-emerald-200">Rendah</div>
-                <p className="text-xs text-emerald-100/70">Dapat dijadwalkan pada siklus perbaikan berikutnya.</p>
-              </div>
-            </div>
-          </div>
-        </Panel>
+          )}
+        </section>
       </div>
 
       {/* WORKLIST */}
@@ -186,7 +196,7 @@ export default function Dashboard({ user }: { user: User }) {
         title={user.role === "PIC" ? "Worklist Saya (Prioritas)" : "Worklist Prioritas"}
         action={
           <Link to="/findings" className="text-xs text-teal-400 hover:text-teal-300 hover:underline font-semibold transition-colors">
-            Lihat semua →
+            Lihat semua
           </Link>
         }
       >
@@ -203,15 +213,15 @@ export default function Dashboard({ user }: { user: User }) {
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-semibold text-slate-200 truncate">{w.judul}</div>
                   <div className="text-[11px] text-slate-300 truncate">{w.tindakan}</div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">Target: {w.target_tanggal}</div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">Target: {w.target_tanggal}</div>
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
                   {w.days_overdue > 0 && (
-                    <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-red-500/20 text-red-300 border border-red-500/30">
+                    <span className="text-[11px] font-bold px-2 py-1 rounded-full bg-red-500/20 text-red-300 border border-red-500/30">
                       +{w.days_overdue} hari
                     </span>
                   )}
-                  <PillBadge text={w.status} kind="status" />
+                  <StatusPill text={w.status} />
                 </div>
               </Link>
             ))}
@@ -259,7 +269,7 @@ export default function Dashboard({ user }: { user: User }) {
                   <div className="text-xs font-bold text-teal-400 mb-3 text-center">{m.bulan}</div>
                   <div className="flex items-center justify-center mb-3">
                     <div className="w-16 h-16 rounded-full flex items-center justify-center bg-gradient-to-br from-teal-900 to-emerald-900 border-2 border-teal-500/30">
-                      <span className="text-sm font-black text-white">{pct}%</span>
+                      <span className="text-sm font-bold text-white">{pct}%</span>
                     </div>
                   </div>
                   <div className="space-y-1.5 text-[11px]">
@@ -280,17 +290,17 @@ export default function Dashboard({ user }: { user: User }) {
           title="Status Action Plan"
           action={
             <Link to="/findings" className="text-xs text-teal-400 hover:text-teal-300 hover:underline font-semibold transition-colors">
-              Lihat semua →
+              Lihat semua
             </Link>
           }
         >
           <div className="grid grid-cols-2 gap-3">
             {Object.entries(data.action_plans).map(([status, count]) => (
               <div key={status} className="rounded-xl border border-white/5 p-4 bg-white/5 hover:bg-white/10 transition-colors">
-                <div className="text-[10px] uppercase tracking-wider text-slate-300 font-bold">
+                <div className="text-[11px] uppercase tracking-wider text-slate-300 font-bold">
                   {status}
                 </div>
-                <div className="text-2xl font-black text-white mt-1 drop-shadow-sm">{count}</div>
+                <div className="text-2xl font-bold text-white mt-1 drop-shadow-sm">{count}</div>
               </div>
             ))}
           </div>
@@ -300,7 +310,7 @@ export default function Dashboard({ user }: { user: User }) {
           title="Temuan Terbaru"
           action={
             <Link to="/findings" className="text-xs text-teal-400 hover:text-teal-300 hover:underline font-semibold transition-colors">
-              Lihat semua →
+              Lihat semua
             </Link>
           }
         >
@@ -315,12 +325,12 @@ export default function Dashboard({ user }: { user: User }) {
                   className="flex items-center justify-between gap-3 py-3 px-2 -mx-2 rounded-xl hover:bg-white/5 transition-colors"
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="font-mono text-[10px] text-teal-500/80 font-semibold">{f.nomor}</div>
+                    <div className="font-mono text-[11px] text-teal-500/80 font-semibold">{f.nomor}</div>
                     <div className="text-sm font-semibold text-slate-200 truncate">{f.judul}</div>
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
-                    <PillBadge text={f.prioritas} kind="prioritas" />
-                    <PillBadge text={f.status} kind="status" />
+                    <StatusPill text={f.prioritas} kind="prioritas" />
+                    <StatusPill text={f.status} />
                   </div>
                 </Link>
               ))}
@@ -336,9 +346,9 @@ export default function Dashboard({ user }: { user: User }) {
 
 function HeroChip({ label, value }: { label: string; value: string }) {
   return (
-    <div className="min-w-[140px] rounded-2xl border border-white/20 bg-white/10 backdrop-blur-md px-4 py-3 shadow-lg">
-      <div className="text-[9px] uppercase tracking-widest text-teal-200 font-bold">{label}</div>
-      <div className="text-xl font-black mt-1 text-white drop-shadow-md">{value}</div>
+    <div className="min-w-[140px] rounded-xl border border-white/20 bg-white/10 backdrop-blur-md px-4 py-3 shadow-lg">
+      <div className="text-[11px] uppercase tracking-widest text-teal-200 font-bold">{label}</div>
+      <div className="text-xl font-bold mt-1 text-white drop-shadow-md">{value}</div>
     </div>
   );
 }
@@ -353,7 +363,7 @@ function Panel({
   children: ReactNode;
 }) {
   return (
-    <div className="glass-panel rounded-2xl overflow-hidden flex flex-col">
+    <div className="glass-panel rounded-xl overflow-hidden flex flex-col">
       <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between bg-white/5">
         <h3 className="font-bold text-sm text-white tracking-wide">{title}</h3>
         {action}
@@ -380,7 +390,7 @@ function DistributionBars({
               <span className="text-slate-200 font-semibold">{item.label}</span>
               <span className="text-slate-300">
                 <strong className="text-white">{item.value}</strong>{" "}
-                <span className="text-[10px] opacity-70">({pct}%)</span>
+                <span className="text-[11px] opacity-70">({pct}%)</span>
               </span>
             </div>
             <div className="h-2.5 bg-black/40 rounded-full overflow-hidden border border-white/5">
@@ -396,40 +406,18 @@ function DistributionBars({
   );
 }
 
-function PillBadge({ text, kind }: { text: string; kind: "prioritas" | "status" }) {
-  const PRIO: Record<string, string> = {
-    Tinggi: "bg-red-500/20 text-red-300 border-red-500/30",
-    Sedang: "bg-amber-500/20 text-amber-300 border-amber-500/30",
-    Rendah: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
-  };
-  const STATUS: Record<string, string> = {
-    Open: "bg-blue-500/20 text-blue-300 border-blue-500/30",
-    "In Progress": "bg-cyan-500/20 text-cyan-300 border-cyan-500/30",
-    "Menunggu Verifikasi": "bg-purple-500/20 text-purple-300 border-purple-500/30",
-    "Perlu Perbaikan": "bg-amber-500/20 text-amber-300 border-amber-500/30",
-    Closed: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
-  };
-  const cls =
-    kind === "prioritas" ? PRIO[text] ?? "bg-slate-400/20 text-slate-200 border-slate-400/30" : STATUS[text] ?? "bg-slate-400/20 text-slate-200 border-slate-400/30";
-  return (
-    <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full border whitespace-nowrap backdrop-blur-sm ${cls}`}>
-      {text}
-    </span>
-  );
-}
-
 function SkeletonDashboard() {
   return (
     <div className="space-y-6 animate-pulse">
       <div className="h-32 rounded-3xl bg-white/5 border border-white/10" />
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
         {[...Array(5)].map((_, i) => (
-          <div key={i} className="h-32 rounded-2xl bg-white/5 border border-white/10" />
+          <div key={i} className="h-32 rounded-xl bg-white/5 border border-white/10" />
         ))}
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {[...Array(2)].map((_, i) => (
-          <div key={i} className="h-64 rounded-2xl bg-white/5 border border-white/10" />
+          <div key={i} className="h-64 rounded-xl bg-white/5 border border-white/10" />
         ))}
       </div>
     </div>
@@ -438,9 +426,9 @@ function SkeletonDashboard() {
 
 function ErrorState({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <div className="glass-panel rounded-2xl p-6 text-red-200 border-red-500/30 bg-red-500/10 flex items-center justify-between">
+    <div className="glass-panel rounded-xl p-6 text-red-200 border-red-500/30 bg-red-500/10 flex items-center justify-between">
       <div className="flex items-center gap-3">
-        <span className="text-2xl">⚠</span>
+        <AppIcon name="alert" className="h-6 w-6 shrink-0 text-red-300" />
         <span className="font-semibold">{message}</span>
       </div>
       <button onClick={onRetry} className="bg-red-500/20 hover:bg-red-500/40 text-red-100 px-4 py-2 rounded-xl font-bold transition-all">

@@ -4,6 +4,7 @@ import { api, apiDownload } from "../lib/api";
 import { notify } from "../lib/toast";
 import type { Finding, User } from "../types";
 import FindingDetail from "../components/FindingDetail";
+import StatusPill from "../components/StatusPill";
 import ConfirmDialog from "../components/ConfirmDialog";
 
 type ListResponse = { data: Finding[]; page: number; total_pages: number; };
@@ -158,7 +159,7 @@ export default function FindingsList({ user }: { user: User }) {
     <div className="space-y-6 animate-fadeIn">
       {/* Header */}
       <div className="flex flex-wrap justify-between items-center gap-2">
-        <h2 className="text-xl font-black text-white tracking-wide">{showArchived ? "Arsip Temuan" : "Daftar Temuan"}</h2>
+        <h2 className="text-xl font-bold text-white tracking-wide">{showArchived ? "Arsip Temuan" : "Daftar Temuan"}</h2>
         <div className="flex flex-wrap gap-2">
           <button
             onClick={handleExport}
@@ -218,7 +219,7 @@ export default function FindingsList({ user }: { user: User }) {
       )}
 
       {/* Search & Filter Bar */}
-      <form onSubmit={handleSearch} className="glass-panel p-4 rounded-2xl flex flex-col md:flex-row gap-3">
+      <form onSubmit={handleSearch} className="glass-panel p-4 rounded-xl flex flex-col md:flex-row gap-3">
         <input
           type="text"
           placeholder="Cari No. Laporan, Judul, atau Nama PT..."
@@ -255,7 +256,7 @@ export default function FindingsList({ user }: { user: User }) {
 
       {/* Tabel Data */}
       {loadError && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">{loadError} <button type="button" onClick={load} className="ml-2 underline font-bold">Coba lagi</button></div>}
-      <div className="glass-panel rounded-2xl overflow-hidden">
+      <div className="glass-panel rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
             <thead className="bg-white/5 border-b border-white/10">
@@ -277,20 +278,14 @@ export default function FindingsList({ user }: { user: User }) {
                   <tr key={f.id} className="hover:bg-white/5 transition-colors">
                     <td className="p-4 font-mono text-teal-400">
                       {f.no_laporan}<br/>
-                      <span className="text-[10px] text-slate-400">{f.periode}</span>
+                      <span className="text-[11px] text-slate-300">{f.periode}</span>
                     </td>
                     <td className="p-4 text-slate-200 font-medium">
                       {f.judul}<br/>
                       <span className="text-xs text-slate-300">{f.nama_pt}</span>
                     </td>
                     <td className="p-4">
-                      <span className={`px-2 py-1 rounded border text-[10px] font-bold ${
-                        f.status === 'Closed' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' :
-                        f.status === 'Open' ? 'bg-blue-500/20 text-blue-300 border-blue-500/30' :
-                        'bg-white/10 text-slate-200 border-white/10'
-                      }`}>
-                        {f.status}
-                      </span>
+                      <StatusPill text={f.status} />
                     </td>
                     <td className="p-4">
                       {showArchived ? (
@@ -484,7 +479,7 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
   const labelClass = "block text-xs font-bold text-slate-200 mb-1";
 
   return (
-    <form onSubmit={submit} className="glass-panel p-6 rounded-2xl grid md:grid-cols-2 gap-4 animate-fadeIn border-teal-500/30">
+    <form onSubmit={submit} className="glass-panel p-6 rounded-xl grid md:grid-cols-2 gap-4 animate-fadeIn border-teal-500/30">
       <div className="md:col-span-2">
         <h3 className="text-white font-bold text-lg">{initialData ? "Edit Temuan" : "Tambah Temuan Baru"}</h3>
         {masterError && <p role="alert" className="mt-2 text-sm text-red-300">{masterError}. Periksa koneksi atau hak akses data master.</p>}
@@ -592,7 +587,7 @@ function CommentPreview({ finding, interactive = false }: { finding: Finding; in
             <span className={`block truncate text-[11px] text-slate-200 ${interactive ? "group-hover:text-white" : ""}`}>
               <strong className="text-slate-200">{finding.last_comment_by}:</strong> {finding.last_comment}
             </span>
-            <span className="text-[10px] text-slate-400">
+            <span className="text-[11px] text-slate-300">
               {finding.last_comment_at ? new Date(finding.last_comment_at).toLocaleString("id-ID") : ""}
             </span>
           </>

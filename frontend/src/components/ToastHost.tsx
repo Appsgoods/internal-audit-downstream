@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { TOAST_EVENT, type ToastPayload } from "../lib/toast";
+import AppIcon, { type IconName } from "./icons";
 
 type Toast = ToastPayload & { id: number };
 
@@ -9,7 +10,7 @@ const STYLES: Record<string, string> = {
   info: "border-teal-500/40 bg-teal-500/10 text-teal-100",
 };
 
-const ICONS: Record<string, string> = { success: "✓", error: "!", info: "i" };
+const ICONS: Record<string, IconName> = { success: "check", error: "alert", info: "info" };
 
 export default function ToastHost() {
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -36,17 +37,17 @@ export default function ToastHost() {
           role="status"
           className={`pointer-events-auto flex items-start gap-3 rounded-xl border px-4 py-3 text-sm shadow-2xl backdrop-blur-xl animate-fadeIn ${STYLES[t.kind] ?? STYLES.info}`}
         >
-          <span className="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-white/15 text-[11px] font-black">
-            {ICONS[t.kind] ?? "i"}
+          <span className="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-white/15">
+            <AppIcon name={ICONS[t.kind] ?? "info"} className="h-3.5 w-3.5" />
           </span>
           <span className="flex-1 break-words font-medium">{t.message}</span>
           <button
             type="button"
             onClick={() => setToasts((prev) => prev.filter((x) => x.id !== t.id))}
-            className="text-white/60 hover:text-white text-xs"
+            className="text-white/60 hover:text-white"
             aria-label="Tutup"
           >
-            ✕
+            <AppIcon name="x" className="h-4 w-4" />
           </button>
         </div>
       ))}

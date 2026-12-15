@@ -44,7 +44,7 @@
 
   /* Efek kaca ringan — blur/shadow dikecilkan agar rendering lebih enteng */
   .glass-panel {
-    @apply bg-white/5 backdrop-blur-md border border-white/10 shadow-[0_4px_16px_0_rgba(0,0,0,0.25)];
+    @apply bg-[#0d1f2d]/80 backdrop-blur-md border border-white/10 shadow-[0_4px_16px_0_rgba(0,0,0,0.25)];
   }
 
   .select-chevron {

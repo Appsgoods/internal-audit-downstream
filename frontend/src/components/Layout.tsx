@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode, type FormEvent } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { api, setToken } from "../lib/api";
 import { notify } from "../lib/toast";
+import AppIcon, { type IconName } from "./icons";
 import type { User } from "../types";
 
 type Notification = {
@@ -15,12 +16,12 @@ type Notification = {
 };
 
 // ... (NAV_ITEMS dan PAGE_META sama seperti sebelumnya)
-const NAV_ITEMS = [
-  { to: "/", label: "Dashboard", icon: "▦", end: true, roles: ["Admin", "Auditor", "PIC"] },
-  { to: "/findings", label: "Temuan", icon: "☷", end: false, roles: ["Admin", "Auditor", "PIC"] },
-  { to: "/findings/import", label: "Import Temuan", icon: "⇪", end: false, roles: ["Admin", "Auditor"] },
-  { to: "/audit-logs", label: "Audit Log", icon: "≣", end: false, roles: ["Admin", "Auditor"] },
-  { to: "/admin", label: "Admin", icon: "◎", end: false, roles: ["Admin"] },
+const NAV_ITEMS: { to: string; label: string; icon: IconName; end: boolean; roles: string[] }[] = [
+  { to: "/", label: "Dashboard", icon: "grid", end: true, roles: ["Admin", "Auditor", "PIC"] },
+  { to: "/findings", label: "Temuan", icon: "list", end: false, roles: ["Admin", "Auditor", "PIC"] },
+  { to: "/findings/import", label: "Import Temuan", icon: "upload", end: false, roles: ["Admin", "Auditor"] },
+  { to: "/audit-logs", label: "Audit Log", icon: "fileText", end: false, roles: ["Admin", "Auditor"] },
+  { to: "/admin", label: "Admin", icon: "sliders", end: false, roles: ["Admin"] },
 ];
 
 const PAGE_META: Record<string, { title: string; subtitle: string }> = {
@@ -63,7 +64,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
       <aside className={`fixed lg:relative inset-y-0 left-0 z-50 w-72 glass-panel border-r border-white/10 flex flex-col transition-transform duration-300 ${sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
         <div className="px-5 py-4 flex items-center gap-3 border-b border-white/5">
           {logoError ? (
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-500/10 border border-teal-500/30 text-sm font-black text-teal-300">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-500/10 border border-teal-500/30 text-sm font-bold text-teal-300">
               IA
             </div>
           ) : (
@@ -75,7 +76,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
             />
           )}
           <div className="min-w-0">
-            <div className="text-white font-black text-lg leading-tight tracking-wide">IA-DS</div>
+            <div className="text-white font-bold text-lg leading-tight tracking-wide">IA-DS</div>
             <div className="text-teal-300 text-[9px] uppercase tracking-[0.25em] font-bold leading-tight">Downstream</div>
           </div>
         </div>
@@ -95,7 +96,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
                 }`
               }
             >
-              <span className="text-xl opacity-80">{item.icon}</span>
+              <AppIcon name={item.icon} className="h-5 w-5 shrink-0 opacity-80" />
               {item.label}
             </NavLink>
           ))}
@@ -108,7 +109,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
             </div>
             <div className="min-w-0 flex-1">
               <div className="text-white text-sm font-bold truncate">{user.nama}</div>
-              <div className="text-teal-400 text-[10px] uppercase tracking-widest font-bold truncate">{user.role}</div>
+              <div className="text-teal-400 text-[11px] uppercase tracking-widest font-bold truncate">{user.role}</div>
             </div>
           </div>
           <button onClick={() => setShowPassword(true)} className="w-full mb-2 text-xs py-2.5 rounded-xl border border-white/10 text-slate-200 hover:bg-white/10 transition-all font-bold tracking-wide">
@@ -122,11 +123,11 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 relative z-10">
-        <header className="h-20 border-b border-white/10 bg-white/5 backdrop-blur-md flex items-center justify-between px-6 lg:px-10 sticky top-0 z-30">
+        <header className="h-20 border-b border-white/10 bg-[#0d1f2d]/70 backdrop-blur-md flex items-center justify-between px-6 lg:px-10 sticky top-0 z-30">
           <div className="flex items-center gap-4">
-            <button onClick={() => setSidebarOpen(true)} className="lg:hidden text-white text-2xl">☰</button>
+            <button onClick={() => setSidebarOpen(true)} className="lg:hidden flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-white" aria-label="Buka menu"><AppIcon name="menu" className="h-5 w-5" /></button>
             <div>
-              <h1 className="text-xl lg:text-2xl font-black text-white tracking-wide">{meta.title}</h1>
+              <h1 className="text-xl lg:text-2xl font-bold text-white tracking-wide">{meta.title}</h1>
               <p className="text-xs text-teal-100/85 font-medium mt-0.5">{meta.subtitle}</p>
             </div>
           </div>
@@ -189,10 +190,10 @@ function NotificationsBell() {
 
   return (
     <div className="relative">
-      <button onClick={() => { setOpen(!open); if (!open) load(); }} className="relative w-11 h-11 rounded-xl bg-white/5 border border-white/10 text-slate-200 hover:bg-white/10 transition-colors flex items-center justify-center text-lg" aria-label="Notifikasi">
-        🔔
+      <button onClick={() => { setOpen(!open); if (!open) load(); }} className="relative w-11 h-11 rounded-xl bg-white/5 border border-white/10 text-slate-200 hover:bg-white/10 transition-colors flex items-center justify-center" aria-label="Notifikasi">
+        <AppIcon name="bell" className="h-5 w-5" />
         {unread > 0 && (
-          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
+          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[11px] font-bold flex items-center justify-center">
             {unread > 99 ? "99+" : unread}
           </span>
         )}
@@ -200,7 +201,7 @@ function NotificationsBell() {
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 mt-2 w-[min(88vw,20rem)] max-h-[70vh] overflow-y-auto rounded-2xl border border-white/10 bg-[#0d1f2d] shadow-2xl z-50">
+          <div className="absolute right-0 mt-2 w-[min(88vw,20rem)] max-h-[70vh] overflow-y-auto rounded-xl border border-white/10 bg-[#0d1f2d] shadow-2xl z-50">
             <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
               <span className="text-sm font-bold text-white">Notifikasi</span>
               <button onClick={markAll} className="text-[11px] text-teal-300 hover:text-teal-200 font-semibold">Tandai semua</button>

@@ -1,11 +1,12 @@
 import { FormEvent, useState } from "react";
 import { api, isApiConfigured, setToken } from "../lib/api";
+import AppIcon, { type IconName } from "../components/icons";
 import type { User } from "../types";
 
-const FEATURES = [
-  { icon: "✓", title: "Verifikasi berjenjang", desc: "PIC mengirim tindak lanjut, Auditor memverifikasi, Admin menutup temuan." },
-  { icon: "◈", title: "Bukti terpusat", desc: "Seluruh dokumen pendukung tersimpan aman dan mudah ditelusuri." },
-  { icon: "≣", title: "Jejak audit lengkap", desc: "Setiap perubahan dan diskusi tercatat rapi untuk kebutuhan audit." },
+const FEATURES: { icon: IconName; title: string; desc: string }[] = [
+  { icon: "shieldCheck", title: "Verifikasi berjenjang", desc: "PIC mengirim tindak lanjut, Auditor memverifikasi, Admin menutup temuan." },
+  { icon: "folder", title: "Bukti terpusat", desc: "Seluruh dokumen pendukung tersimpan aman dan mudah ditelusuri." },
+  { icon: "history", title: "Jejak audit lengkap", desc: "Setiap perubahan dan diskusi tercatat rapi untuk kebutuhan audit." },
 ];
 
 export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
@@ -79,11 +80,11 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
                 onError={(e) => { e.currentTarget.style.display = "none"; }}
               />
               <div>
-                <div className="text-lg font-black leading-tight tracking-wide text-white">IA-DS</div>
+                <div className="text-lg font-bold leading-tight tracking-wide text-white">IA-DS</div>
                 <div className="text-[9px] uppercase tracking-[0.25em] text-teal-300/90">Internal Audit</div>
               </div>
             </div>
-            <h1 className="mt-10 text-3xl font-black leading-tight text-white">
+            <h1 className="mt-10 text-3xl font-bold leading-tight text-white">
               Kendali tindak lanjut audit dalam satu tempat.
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-slate-200">
@@ -94,8 +95,8 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
           <ul className="space-y-4">
             {FEATURES.map((f) => (
               <li key={f.title} className="flex gap-3">
-                <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-teal-500/30 bg-teal-500/10 text-sm font-bold text-teal-300">
-                  {f.icon}
+                <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-teal-500/30 bg-teal-500/10 text-teal-300">
+                  <AppIcon name={f.icon} className="h-[18px] w-[18px]" />
                 </span>
                 <div>
                   <div className="text-sm font-bold text-white">{f.title}</div>
@@ -113,12 +114,12 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
           <div className="mb-6 flex items-center gap-3 lg:hidden">
             <img src="/assets/logo.png" alt="IA-DS" className="h-11 w-11 object-contain" onError={(e) => { e.currentTarget.style.display = "none"; }} />
             <div>
-              <div className="text-lg font-black text-white">IA-DS</div>
+              <div className="text-lg font-bold text-white">IA-DS</div>
               <div className="text-[10px] uppercase tracking-[0.2em] text-teal-300/80">Internal Audit</div>
             </div>
           </div>
 
-          <h2 className="text-2xl font-black text-white">{isRegister ? "Daftar Akun PIC" : "Selamat Datang"}</h2>
+          <h2 className="text-2xl font-bold text-white">{isRegister ? "Daftar Akun PIC" : "Selamat Datang"}</h2>
           <p className="mt-1 text-sm text-slate-300">
             {isRegister ? "Buat akun untuk mengelola tindak lanjut temuan." : "Masuk untuk melanjutkan ke dashboard audit."}
           </p>
