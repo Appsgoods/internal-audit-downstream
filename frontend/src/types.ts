@@ -95,6 +95,17 @@ export type Finding = {
   closed_by?: string | null;
   closed_at?: string | null;
   revision_note?: string | null;
+  // Field hasil import massal (kolom 0009 / 0005) — boleh kosong untuk temuan manual
+  faktor_penyebab?: string | null;
+  indikasi_risiko?: string | null;
+  risk_level?: string | null;
+  tanggal_audit?: string | null;
+  urutan?: string | null;
+  follow_up_status?: string | null;
+  management_response?: string | null;
+  department?: string | null;
+  pic_name?: string | null;
+  done_date?: string | null;
   action_plans?: ActionPlan[];
   evidence_files?: EvidenceFile[];
   activities?: ActionPlanActivity[];

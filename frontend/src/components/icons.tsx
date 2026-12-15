@@ -21,6 +21,8 @@ const PATHS = {
   shieldCheck: "M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10zM9 11.5l2 2 4-4",
   chevronDown: "M6 9l6 6 6-6",
   arrowRight: "M5 12h14M13 6l6 6-6 6",
+  paperclip: "M21.4 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 1 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48",
+  refresh: "M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6",
 } as const;
 
 export type IconName = keyof typeof PATHS;
