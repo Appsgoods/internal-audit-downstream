@@ -27,6 +27,8 @@ export const IMPORT_FIELDS = [
   "management_response",
   "done_date",
   "audit_date",
+  "tipe_risiko",
+  "today",
 ] as const;
 
 export type ImportField = (typeof IMPORT_FIELDS)[number];
@@ -94,7 +96,12 @@ function fieldMatches(field: ImportField, key: string, loose: string): boolean {
     case "impact":
       return key.includes("dampak");
     case "risk_level":
-      return key.includes("resiko") || key.includes("risiko");
+      // "Dampak Resiko" adalah kolom dampak (teks), bukan level resiko H/M/L.
+      return !key.startsWith("dampak") && (key.includes("resiko") || key.includes("risiko"));
+    case "tipe_risiko":
+      return key.includes("tiperisiko");
+    case "today":
+      return key === "today";
     case "amount":
       return key.includes("nilai");
     case "recommendation":
@@ -134,14 +141,18 @@ function fieldMatches(field: ImportField, key: string, loose: string): boolean {
 const CLAIM_ORDER: ImportField[] = [
   "done_date",
   "due_date",
+  "today",
   "report_number",
   "management_response",
   "follow_up_status",
+  // "Dampak Resiko" harus diklaim sebagai dampak sebelum level resiko
+  // mencari kolom Resiko Temuan (H/M/L); "Tipe Risiko" juga diklaim duluan.
+  "impact",
+  "tipe_risiko",
   "risk_level",
   "amount",
   "recommendation",
   "cause",
-  "impact",
   "department",
   "pic",
   "entity",
@@ -321,6 +332,21 @@ export function mapRiskLevel(value: RawCell): RiskLevel | null {
   if (first === "m" || first === "medium" || first === "sedang") return "Medium";
   if (first === "l" || first === "low" || first === "rendah") return "Low";
   return null;
+}
+
+export type RiskType = "Risiko Kepatuhan" | "Risiko Keuangan" | "Risiko Legal" | "Risiko Operasional" | "Operasional";
+
+// Nilai kolom "Tipe Risiko" file asli (mis. "Risiko Operasional") dipetakan ke
+// nilai CHECK yang dikenal form manual. Teks tak dikenal -> Operasional + recognized=false
+// (pemanggil memberi peringatan, bukan menggagalkan file).
+export function mapRiskType(value: RawCell): { value: RiskType; recognized: boolean } {
+  const text = normalizeLooseText(value);
+  if (!text) return { value: "Operasional", recognized: true };
+  if (text.includes("kepatuhan")) return { value: "Risiko Kepatuhan", recognized: true };
+  if (text.includes("keuangan")) return { value: "Risiko Keuangan", recognized: true };
+  if (text.includes("legal")) return { value: "Risiko Legal", recognized: true };
+  if (text.includes("operasional")) return { value: "Risiko Operasional", recognized: true };
+  return { value: "Operasional", recognized: false };
 }
 
 export function priorityFromRisk(risk: RiskLevel): "Tinggi" | "Sedang" | "Rendah" {

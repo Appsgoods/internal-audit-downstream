@@ -6,6 +6,7 @@ import {
   findHeaderRow,
   isDoneFollowUp,
   mapRiskLevel,
+  mapRiskType,
   parseAmount,
   parseImportDate,
   priorityFromRisk,
@@ -93,6 +94,44 @@ test("dedup key trims and lowercases report, order, and title", () => {
     dedupKey("lap-001", 1, "judul satu")
   );
   assert.notEqual(dedupKey("LAP-001", 1, "Judul Satu"), dedupKey("LAP-001", 2, "Judul Satu"));
+});
+
+test("real spreadsheet headers map Dampak Resiko and Resiko Temuan correctly", () => {
+  const headers = [
+    "No", "Team Leader", "Pembuat Issue", "Tanggal", "Bulan", "Tahun", "No.Laporan Audit",
+    "Urutan", "Nama PT/Entity", "Quartal", "No. dan Judul Temuan Audit", "Penyebab",
+    "Dampak Resiko", "Urutan 2", "Resiko Temuan (H/M/L)", "Nilai Temuan (Rp)",
+    "Rekomendasi Audit dan Tindakan Perbaikan (Kesepakatan dengan Auditee saat Closing Audit)",
+    "Due Date", "IA Follow Up (on Progress/Done)", "Departemen yang Bertanggung Jawab",
+    "PIC Yang Bertanggung Jawab", "Respond Update dari Manajemen dan Estimasi Penyelesaian",
+    "Today", "Melebihi Due Date(hari)", "Tanggal Done", "Tipe Risiko", "Kategori Risiko",
+  ];
+  const map = buildColumnMap([headers]);
+  assert.equal(map.report_number, 6);
+  assert.equal(map.order, 7);
+  assert.equal(map.entity, 8);
+  assert.equal(map.title, 10);
+  assert.equal(map.cause, 11);
+  assert.equal(map.impact, 12);
+  assert.equal(map.risk_level, 14);
+  assert.equal(map.amount, 15);
+  assert.equal(map.recommendation, 16);
+  assert.equal(map.due_date, 17);
+  assert.equal(map.follow_up_status, 18);
+  assert.equal(map.department, 19);
+  assert.equal(map.pic, 20);
+  assert.equal(map.management_response, 21);
+  assert.equal(map.today, 22);
+  assert.equal(map.done_date, 24);
+  assert.equal(map.tipe_risiko, 25);
+  assert.equal(map.audit_date, 3);
+});
+
+test("risk type maps real values and falls back safely", () => {
+  assert.deepEqual(mapRiskType("Risiko Operasional"), { value: "Risiko Operasional", recognized: true });
+  assert.deepEqual(mapRiskType("Risiko Keuangan"), { value: "Risiko Keuangan", recognized: true });
+  assert.deepEqual(mapRiskType(""), { value: "Operasional", recognized: true });
+  assert.deepEqual(mapRiskType("Risiko Aneh"), { value: "Operasional", recognized: false });
 });
 
 test("done follow-up detection", () => {

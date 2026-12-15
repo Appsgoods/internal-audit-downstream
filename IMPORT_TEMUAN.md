@@ -24,24 +24,28 @@ Hanya **Auditor** dan **Super Admin** (role `Admin` pada sistem). Pengguna PIC t
 
 ## Format kolom
 
+Template mengikuti format file asli (27 kolom: No, Team Leader, Pembuat Issue, Tanggal, Bulan, Tahun, No.Laporan Audit, Urutan, Nama PT/Entity, Quartal, No. dan Judul Temuan Audit, Penyebab, Dampak Resiko, Urutan 2, Resiko Temuan (H/M/L), Nilai Temuan (Rp), Rekomendasi Audit dan Tindakan Perbaikan, Due Date, IA Follow Up (on Progress/Done), Departemen yang Bertanggung Jawab, PIC Yang Bertanggung Jawab, Respond Update dari Manajemen dan Estimasi Penyelesaian, Today, Melebihi Due Date(hari), Tanggal Done, Tipe Risiko, Kategori Risiko). Kolom No, Team Leader, Pembuat Issue, Bulan, Tahun, Quartal, Urutan 2, Melebihi Due Date(hari), dan Kategori Risiko **diabaikan** server.
+
 | Kolom Excel | Kolom Database | Wajib | Keterangan |
 |---|---|---|---|
-| No. Laporan | `findings.no_laporan` | Ya | Kunci dedup bagian 1 |
-| Urutan | `findings.urutan` | Tidak | Kunci dedup bagian 2 |
-| Nama PT | `findings.nama_pt` | Ya* | |
-| No. dan Judul Temuan Audit | `findings.judul` | Ya | Isi judul temuan di kolom ini (sesuai template) |
+| No.Laporan Audit | `findings.no_laporan` | Ya | Kunci dedup bagian 1 |
+| Urutan | `findings.urutan` | Tidak | Kunci dedup bagian 2 (bukan "Urutan 2") |
+| Nama PT/Entity | `findings.nama_pt` | Ya* | |
+| No. dan Judul Temuan Audit | `findings.judul` | Ya | Isi judul temuan di kolom ini |
 | Penyebab | `findings.faktor_penyebab` | Tidak | |
-| Dampak | `findings.indikasi_risiko` | Tidak | |
-| Resiko | `findings.risk_level` | Ya | Isi `H`, `M`, atau `L` (atau High/Medium/Low) |
-| Nilai | `findings.nilai_temuan` | Tidak | Angka, boleh format `Rp 1.500.000`. Kosong = 0 |
-| Rekomendasi | `findings.rekomendasi` (+ action plan) | Tidak | Menjadi isi action plan pertama temuan |
-| Due Date | `action_plans.target_tanggal` | Ya | `YYYY-MM-DD` atau `DD/MM/YYYY` |
-| IA Follow Up | `findings.follow_up_status` | Tidak | Kosong = `Progress`. Isi `Done` untuk temuan selesai |
-| Departemen | `findings.department` | Tidak | |
-| PIC | `findings.pic_name` | Tidak | Nama pengguna PIC aktif. Jika tidak ditemukan, nama tetap disimpan dan action plan ditugaskan sementara ke pengimpor (muncul sebagai peringatan) |
-| Respond Update | `findings.management_response` | Tidak | |
+| Dampak Resiko | `findings.indikasi_risiko` | Tidak | Teks dampak — bukan kolom level resiko |
+| Resiko Temuan (H/M/L) | `findings.risk_level` | Ya | Isi `H`, `M`, `L`, atau High/Medium/Low |
+| Nilai Temuan (Rp) | `findings.nilai_temuan` | Tidak | Angka, boleh format `Rp 1.500.000`. Kosong = 0 |
+| Rekomendasi Audit dan Tindakan Perbaikan (Kesepakatan dengan Auditee saat Closing Audit) | `findings.rekomendasi` (+ action plan) | Tidak | Menjadi isi action plan pertama temuan |
+| Due Date | `action_plans.target_tanggal` | Tidak | `YYYY-MM-DD`, `DD/MM/YYYY`, atau `27 Jul 2026`. **Kosong → target diisi dari kolom Today, lalu Tanggal, lalu tanggal import (dengan peringatan)** |
+| IA Follow Up (on Progress/Done) | `findings.follow_up_status` | Tidak | Kosong = `Progress`. Isi `Done` untuk temuan selesai |
+| Departemen yang Bertanggung Jawab | `findings.department` | Tidak | |
+| PIC Yang Bertanggung Jawab | `findings.pic_name` | Tidak | Nama PIC (label jabatan seperti "Manager Produksi & Marketing" ikut tersimpan apa adanya). Jika cocok dengan pengguna PIC aktif, action plan tertugaskan kepadanya; jika tidak, tertugaskan sementara ke pengimpor (muncul sebagai peringatan) |
+| Respond Update dari Manajemen dan Estimasi Penyelesaian | `findings.management_response` | Tidak | |
 | Tanggal Done | `findings.done_date` | Tidak | `YYYY-MM-DD` atau `DD/MM/YYYY` |
-| Tanggal | `findings.tanggal_audit` | Tidak | Tanggal audit. Periode temuan diturunkan dari tanggal ini |
+| Tanggal | `findings.tanggal_audit` | Tidak | Tanggal audit, mis. `27 Jul 2026`. Periode temuan diturunkan dari tanggal ini |
+| Tipe Risiko | `findings.tipe_risiko` | Tidak | Mis. `Risiko Operasional` / `Risiko Keuangan`. Tak dikenal → `Operasional` + peringatan |
+| Today | `action_plans.target_tanggal` (fallback) | Tidak | Dipakai sebagai target tanggal hanya bila Due Date kosong |
 
 \* Nama PT wajib diisi per baris.
 

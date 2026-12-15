@@ -15,24 +15,27 @@ export interface ImportFieldDef {
   required: boolean;
 }
 
-// Urutan sesuai spek pemetaan backend.
+// Label mengikuti header file asli (27 kolom); kolom di luar mapping_db diabaikan server.
+// Due Date tidak wajib: bila kosong, target tanggal jatuh ke Today/Tanggal (dengan peringatan).
 export const IMPORT_FIELD_DEFS: ImportFieldDef[] = [
-  { field: "report_number", excelLabel: "No. Laporan", dbColumn: "findings.no_laporan", required: true },
+  { field: "report_number", excelLabel: "No.Laporan Audit", dbColumn: "findings.no_laporan", required: true },
   { field: "order", excelLabel: "Urutan", dbColumn: "findings.urutan", required: false },
-  { field: "entity", excelLabel: "Nama PT", dbColumn: "findings.nama_pt", required: false },
-  { field: "title", excelLabel: "Judul", dbColumn: "findings.judul", required: true },
+  { field: "entity", excelLabel: "Nama PT/Entity", dbColumn: "findings.nama_pt", required: false },
+  { field: "title", excelLabel: "No. dan Judul Temuan Audit", dbColumn: "findings.judul", required: true },
   { field: "cause", excelLabel: "Penyebab", dbColumn: "findings.faktor_penyebab", required: false },
-  { field: "impact", excelLabel: "Dampak", dbColumn: "findings.indikasi_risiko", required: false },
-  { field: "risk_level", excelLabel: "Resiko (H/M/L)", dbColumn: "findings.risk_level", required: true },
-  { field: "amount", excelLabel: "Nilai", dbColumn: "findings.nilai_temuan", required: false },
-  { field: "recommendation", excelLabel: "Rekomendasi", dbColumn: "findings.rekomendasi", required: false },
-  { field: "due_date", excelLabel: "Due Date", dbColumn: "action_plans.target_tanggal", required: true },
-  { field: "follow_up_status", excelLabel: "IA Follow Up", dbColumn: "findings.follow_up_status", required: false },
-  { field: "department", excelLabel: "Departemen", dbColumn: "findings.department", required: false },
-  { field: "pic", excelLabel: "PIC", dbColumn: "findings.pic_name", required: false },
-  { field: "management_response", excelLabel: "Respond Update", dbColumn: "findings.management_response", required: false },
+  { field: "impact", excelLabel: "Dampak Resiko", dbColumn: "findings.indikasi_risiko", required: false },
+  { field: "risk_level", excelLabel: "Resiko Temuan (H/M/L)", dbColumn: "findings.risk_level", required: true },
+  { field: "amount", excelLabel: "Nilai Temuan (Rp)", dbColumn: "findings.nilai_temuan", required: false },
+  { field: "recommendation", excelLabel: "Rekomendasi Audit dan Tindakan Perbaikan (Kesepakatan dengan Auditee saat Closing Audit)", dbColumn: "findings.rekomendasi", required: false },
+  { field: "due_date", excelLabel: "Due Date", dbColumn: "action_plans.target_tanggal", required: false },
+  { field: "follow_up_status", excelLabel: "IA Follow Up (on Progress/Done)", dbColumn: "findings.follow_up_status", required: false },
+  { field: "department", excelLabel: "Departemen yang Bertanggung Jawab", dbColumn: "findings.department", required: false },
+  { field: "pic", excelLabel: "PIC Yang Bertanggung Jawab", dbColumn: "findings.pic_name", required: false },
+  { field: "management_response", excelLabel: "Respond Update dari Manajemen dan Estimasi Penyelesaian", dbColumn: "findings.management_response", required: false },
   { field: "done_date", excelLabel: "Tanggal Done", dbColumn: "findings.done_date", required: false },
   { field: "audit_date", excelLabel: "Tanggal", dbColumn: "findings.tanggal_audit", required: false },
+  { field: "tipe_risiko", excelLabel: "Tipe Risiko", dbColumn: "findings.tipe_risiko", required: false },
+  { field: "today", excelLabel: "Today", dbColumn: "action_plans.target_tanggal (fallback Due Date)", required: false },
 ];
 
 export type ColumnMap = Record<string, number>;
@@ -93,7 +96,11 @@ function fieldMatches(field: string, key: string, loose: string): boolean {
     case "impact":
       return key.includes("dampak");
     case "risk_level":
-      return key.includes("resiko") || key.includes("risiko");
+      return !key.startsWith("dampak") && (key.includes("resiko") || key.includes("risiko"));
+    case "tipe_risiko":
+      return key.includes("tiperisiko");
+    case "today":
+      return key === "today";
     case "amount":
       return key.includes("nilai");
     case "recommendation":
@@ -133,14 +140,16 @@ function fieldMatches(field: string, key: string, loose: string): boolean {
 const CLAIM_ORDER = [
   "done_date",
   "due_date",
+  "today",
   "report_number",
   "management_response",
   "follow_up_status",
+  "impact",
+  "tipe_risiko",
   "risk_level",
   "amount",
   "recommendation",
   "cause",
-  "impact",
   "department",
   "pic",
   "entity",
@@ -287,42 +296,68 @@ export function rowValuesAt(parsed: ParsedImport, sheetRowNumber: number): Recor
   return values;
 }
 
+// Header persis file asli (27 kolom). Kolom No, Team Leader, Pembuat Issue, Bulan,
+// Tahun, Quartal, Urutan 2, Melebihi Due Date(hari), dan Kategori Risiko diabaikan
+// server; Today dipakai sebagai fallback bila Due Date kosong.
 export const TEMPLATE_HEADERS = [
-  "No. Laporan",
+  "No",
+  "Team Leader",
+  "Pembuat Issue",
+  "Tanggal",
+  "Bulan",
+  "Tahun",
+  "No.Laporan Audit",
   "Urutan",
-  "Nama PT",
+  "Nama PT/Entity",
+  "Quartal",
   "No. dan Judul Temuan Audit",
   "Penyebab",
-  "Dampak",
-  "Resiko",
-  "Nilai",
-  "Rekomendasi",
+  "Dampak Resiko",
+  "Urutan 2",
+  "Resiko Temuan (H/M/L)",
+  "Nilai Temuan (Rp)",
+  "Rekomendasi Audit dan Tindakan Perbaikan (Kesepakatan dengan Auditee saat Closing Audit)",
   "Due Date",
-  "IA Follow Up",
-  "Departemen",
-  "PIC",
-  "Respond Update",
+  "IA Follow Up (on Progress/Done)",
+  "Departemen yang Bertanggung Jawab",
+  "PIC Yang Bertanggung Jawab",
+  "Respond Update dari Manajemen dan Estimasi Penyelesaian",
+  "Today",
+  "Melebihi Due Date(hari)",
   "Tanggal Done",
-  "Tanggal",
+  "Tipe Risiko",
+  "Kategori Risiko",
 ];
 
+// Baris contoh nyata (file asli) — hapus baris ini sebelum import data sesungguhnya.
 const TEMPLATE_EXAMPLE: RawCell[] = [
-  "LAP-2026-001",
+  216,
+  "Handrofo",
+  "HAN",
+  "27 Jul 2026",
+  7,
+  2026,
+  "002/CBU/AR-IA/VII/2026",
   1,
   "CBU",
-  "Contoh judul temuan (hapus baris ini sebelum import nyata)",
-  "Contoh penyebab",
-  "Contoh dampak",
-  "H",
-  1500000,
-  "Contoh rekomendasi / action plan",
-  "2026-12-31",
-  "Progress",
-  "Operasional",
-  "Nama PIC",
-  "Contoh respond update",
+  "D3 2026",
+  "Pembelian HE Masih Perlu Dilakukan Karena Performa Bottling Plant Belum Optimal dan Bottling Plant Perlu Memproduksi 2 Brand Minyak Goreng",
+  "Performa dari Bottling Plant belum stabil dan optimal karena kekurangan biji plastik PET, downtime mesin yang cukup tinggi, kapasitas gudang terbatas dan kurang lancarnya transportasi Distributor 1. Bottling Plant masih memerlukan produksi 2 Brand Minyak Goreng (Minyakita dan Hanau). Waktu Distributor 2 melakukan konfirmasi penerimaan minyakita di SIMIRAH tidak bisa diatur waktunya.",
+  "Tim Marketing tetap harus membeli HE dari Pihak ke-3 untuk kelancaran ekspor walaupun terkadang biaya untuk mendapatkan HE dari pembelian pihak ke-3 di atas biaya produksi Minyakita.",
+  1,
+  "High",
   "",
-  "2026-08-31",
+  "1. Tim Produksi melakukan perbaikan Bottling Plant sehingga bisa berjalan konsisten 200 TPD dan minimal utilisasi 83% per bulan. 2. Tim Marketing berkoordinasi dengan PPIC untuk memprioritaskan produksi Minyakita di bottling plant jika rencana ekspor bulan berikutnya dari Marketing >40.000 MT.",
+  "",
+  "Progress",
+  "Bottling/Produksi",
+  "Manager Produksi & Marketing",
+  "",
+  "15/12/2026",
+  "",
+  "",
+  "Risiko Operasional",
+  "Human (Ketidaktahuan)",
 ];
 
 function writeWorkbook(workbook: XLSX.WorkBook, fileName: string) {
@@ -336,7 +371,7 @@ export function downloadImportTemplate() {
   const aoa: RawCell[][] = [
     ["Template Import Temuan Audit — IA-DS"],
     ["Baris header terdeteksi otomatis dari kolom \"No. dan Judul Temuan Audit\" (boleh bukan baris 1). Isi data mulai baris setelah header."],
-    ["Resiko: H/M/L. Tanggal: YYYY-MM-DD atau DD/MM/YYYY. Nilai: angka, boleh format Rp 1.500.000. Kolom wajib: No. Laporan, Judul, Resiko, Due Date."],
+    ["Resiko: isi High/Medium/Low atau H/M/L. Tanggal: YYYY-MM-DD, DD/MM/YYYY, atau \"27 Jul 2026\". Nilai: angka, boleh format Rp 1.500.000. Kolom wajib: No.Laporan Audit, No. dan Judul Temuan Audit, Resiko Temuan. Due Date kosong -> target tanggal dari kolom Today (dengan peringatan)."],
     TEMPLATE_HEADERS,
     TEMPLATE_EXAMPLE,
   ];

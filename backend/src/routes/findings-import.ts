@@ -11,6 +11,7 @@ import {
   findHeaderRow,
   isDoneFollowUp,
   mapRiskLevel,
+  mapRiskType,
   normalizeDedupPart,
   normalizeLooseText,
   parseAmount,
@@ -35,8 +36,12 @@ const app = new Hono<Env>();
 // db.batch() D1 (transaksional per file: gagal di tengah = rollback semua).
 // Dedup per No.Laporan + Urutan + Judul (trim + lowercase): yang sudah ada hanya
 // diperbarui field follow-up-nya; yang baru dibuat + 1 action plan.
+// Format file asli memakai 27 kolom (No, Team Leader, ..., Tipe Risiko, Kategori
+// Risiko); kolom di luar mapping diabaikan. Due Date pada file asli sering kosong:
+// target tanggal action plan jatuh ke kolom "Today", lalu Tanggal audit, lalu
+// tanggal import — selalu disertai peringatan per baris (bukan error fatal).
 
-const REQUIRED_FIELDS: ImportField[] = ["report_number", "title", "risk_level", "due_date"];
+const REQUIRED_FIELDS: ImportField[] = ["report_number", "title", "risk_level"];
 const FIELD_LABELS: Record<ImportField, string> = {
   report_number: "No. Laporan",
   order: "Urutan",
@@ -54,6 +59,8 @@ const FIELD_LABELS: Record<ImportField, string> = {
   management_response: "Respond Update",
   done_date: "Tanggal Done",
   audit_date: "Tanggal",
+  tipe_risiko: "Tipe Risiko",
+  today: "Today",
 };
 
 interface RowError {
@@ -76,6 +83,7 @@ interface ParsedRow {
   cause: string;
   impact: string;
   riskLevel: RiskLevel;
+  riskType: string;
   amount: number;
   recommendation: string;
   dueDate: string;
@@ -284,8 +292,6 @@ app.post("/", async (c) => {
     const due = parseImportDate(cellAt(row, columnMap, "due_date"));
     if (due.invalid) {
       rowErrors.push({ row: rowNumber, field: "due_date", reason: "Due Date tidak valid (format tanggal tidak dikenali)" });
-    } else if (!due.value) {
-      rowErrors.push({ row: rowNumber, field: "due_date", reason: "Due Date wajib diisi" });
     }
 
     const done = parseImportDate(cellAt(row, columnMap, "done_date"));
@@ -297,6 +303,31 @@ app.post("/", async (c) => {
     if (audit.invalid) {
       rowErrors.push({ row: rowNumber, field: "audit_date", reason: "Tanggal audit tidak valid (format tanggal tidak dikenali)" });
     }
+
+    // Due Date kosong bukan error untuk format file asli: target tanggal action
+    // plan jatuh ke kolom Today, lalu Tanggal audit, lalu tanggal import.
+    // Selalu disertai peringatan agar terlihat di hasil import.
+    const todayParsed = parseImportDate(cellAt(row, columnMap, "today"));
+    if (todayParsed.invalid) {
+      rowErrors.push({ row: rowNumber, field: "today", reason: "Kolom Today tidak valid (format tanggal tidak dikenali)" });
+    }
+    let dueDateValue: string | null = due.value;
+    let dueFallbackSource: string | null = null;
+    if (!due.invalid && !dueDateValue && !todayParsed.invalid) {
+      if (todayParsed.value) {
+        dueDateValue = todayParsed.value;
+        dueFallbackSource = "kolom Today";
+      } else if (audit.value) {
+        dueDateValue = audit.value;
+        dueFallbackSource = "Tanggal audit";
+      } else {
+        dueDateValue = new Date().toISOString().slice(0, 10);
+        dueFallbackSource = "tanggal import";
+      }
+    }
+
+    const riskTypeRaw = cellText(cellAt(row, columnMap, "tipe_risiko"));
+    const riskType = mapRiskType(riskTypeRaw);
 
     // Duplikat kunci dedup di dalam file yang sama ditolak agar hasilnya deterministik.
     const key = dedupKey(reportNumber, order, title);
@@ -312,6 +343,13 @@ app.post("/", async (c) => {
     errors.push(...rowErrors);
 
     if (rowErrors.length) continue;
+
+    if (dueFallbackSource) {
+      warnings.push({ row: rowNumber, reason: `Due Date kosong; target tanggal diisi dari ${dueFallbackSource}.` });
+    }
+    if (riskTypeRaw && !riskType.recognized) {
+      warnings.push({ row: rowNumber, reason: `Tipe Risiko "${riskTypeRaw}" tidak dikenal; dipakai "Operasional".` });
+    }
 
     // PIC yang tidak ditemukan/ambigu/kosong tidak menggagalkan file: action plan
     // ditugaskan sementara ke pengimpor, nama PIC sheet tetap tersimpan di pic_name.
@@ -338,9 +376,10 @@ app.post("/", async (c) => {
       cause,
       impact,
       riskLevel: riskLevel as RiskLevel,
+      riskType: riskType.value,
       amount: amount.value,
       recommendation,
-      dueDate: due.value as string,
+      dueDate: dueDateValue as string,
       followUpStatusRaw,
       followUpStatus: followUpStatusRaw || "Progress",
       department,
@@ -435,7 +474,7 @@ app.post("/", async (c) => {
           indikasi_risiko, rekomendasi, action_plan, prioritas, risk_level, tipe_risiko, nilai_temuan,
           status, follow_up_status, management_response, department, pic_name, done_date, tanggal_audit,
           created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Operasional', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).bind(
       findingId,
       nomor,
@@ -451,6 +490,7 @@ app.post("/", async (c) => {
       r.recommendation || null,
       priorityFromRisk(r.riskLevel),
       r.riskLevel,
+      r.riskType,
       r.amount,
       findingStatus,
       r.followUpStatus,
