@@ -1,17 +1,19 @@
 import { useEffect, useState } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Layout from "./components/Layout";
 import ToastHost from "./components/ToastHost";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import FindingsList from "./pages/FindingsList";
 import FindingsImport from "./pages/FindingsImport";
+import UiPreview from "./pages/UiPreview";
 import AdminSettings from "./pages/AdminSettings";
 import { api, getToken, setToken } from "./lib/api";
 import type { User } from "./types";
 import AuditLogs from "./pages/AuditLogs";
 
 export default function App() {
+  const location = useLocation();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -53,6 +55,17 @@ export default function App() {
           <Route path="/login" element={<Login onLogin={setUser} />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
+        <ToastHost />
+      </>
+    );
+  }
+
+  // Prototipe UI baru (Clean Light Enterprise) — full-screen tanpa Layout lama,
+  // hanya untuk evaluasi; UI lama tetap menjadi tampilan utama.
+  if (location.pathname === "/ui-preview") {
+    return (
+      <>
+        <UiPreview user={user} />
         <ToastHost />
       </>
     );
