@@ -7,8 +7,8 @@
     font-family: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
   }
   body {
-    /* Warna dasar gelap elegan */
-    @apply bg-[#0a111a] text-slate-200 antialiased;
+    /* Warna dasar gelap elegan — teks terang agar mudah dibaca */
+    @apply bg-[#0a111a] text-slate-100 antialiased;
   }
 
   select {
@@ -35,16 +35,16 @@
 
 @layer utilities {
   @keyframes fadeIn {
-    from { opacity: 0; transform: translateY(10px); }
+    from { opacity: 0; transform: translateY(6px); }
     to { opacity: 1; transform: translateY(0); }
   }
   .animate-fadeIn {
-    animation: fadeIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: fadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
   }
-  
-  /* Efek Kaca Mewah */
+
+  /* Efek kaca ringan — blur/shadow dikecilkan agar rendering lebih enteng */
   .glass-panel {
-    @apply bg-white/5 backdrop-blur-xl border border-white/10 shadow-[0_8px_32px_0_rgba(0,0,0,0.3)];
+    @apply bg-white/5 backdrop-blur-md border border-white/10 shadow-[0_4px_16px_0_rgba(0,0,0,0.25)];
   }
 
   .select-chevron {

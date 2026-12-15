@@ -121,13 +121,13 @@ export default function Dashboard({ user }: { user: User }) {
               <div className={`w-10 h-10 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center mb-4 ${c.icon} text-xl font-bold shadow-inner`}>
                 {kpi.icon}
               </div>
-              <div className="text-[10px] uppercase tracking-[0.15em] text-slate-400 font-bold">
+              <div className="text-[10px] uppercase tracking-[0.15em] text-slate-300 font-bold">
                 {kpi.label}
               </div>
               <div className="text-4xl font-black mt-1 text-white drop-shadow-md">
   {kpiValue(kpi.key) || 0} 
 </div>
-              <div className="text-[11px] text-slate-500 mt-2 font-medium">{kpi.hint}</div>
+              <div className="text-[11px] text-slate-400 mt-2 font-medium">{kpi.hint}</div>
               <span className="absolute top-4 right-4 text-teal-500/0 group-hover:text-teal-400 transition-colors duration-300 text-lg">
                 ↗
               </span>
@@ -191,7 +191,7 @@ export default function Dashboard({ user }: { user: User }) {
         }
       >
         {worklist.length === 0 ? (
-          <div className="text-center py-6 text-slate-500 text-sm">Tidak ada action plan aktif.</div>
+          <div className="text-center py-6 text-slate-400 text-sm">Tidak ada action plan aktif.</div>
         ) : (
           <div className="divide-y divide-white/5">
             {worklist.map((w) => (
@@ -202,8 +202,8 @@ export default function Dashboard({ user }: { user: User }) {
               >
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-semibold text-slate-200 truncate">{w.judul}</div>
-                  <div className="text-[11px] text-slate-400 truncate">{w.tindakan}</div>
-                  <div className="text-[10px] text-slate-500 mt-0.5">Target: {w.target_tanggal}</div>
+                  <div className="text-[11px] text-slate-300 truncate">{w.tindakan}</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">Target: {w.target_tanggal}</div>
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
                   {w.days_overdue > 0 && (
@@ -249,7 +249,7 @@ export default function Dashboard({ user }: { user: User }) {
       {/* MONTHLY CUT-OFF PANEL */}
       <Panel title="Snapshot Cut-off Bulanan (Status Action Plan)">
         {monthlyCutoff.length === 0 ? (
-          <div className="text-center py-6 text-slate-500 text-sm">Belum ada snapshot cut-off. Data pertama akan terbentuk otomatis pada awal bulan berikutnya.</div>
+          <div className="text-center py-6 text-slate-400 text-sm">Belum ada snapshot cut-off. Data pertama akan terbentuk otomatis pada awal bulan berikutnya.</div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {monthlyCutoff.map((m) => {
@@ -263,11 +263,11 @@ export default function Dashboard({ user }: { user: User }) {
                     </div>
                   </div>
                   <div className="space-y-1.5 text-[11px]">
-                    <div className="flex justify-between text-slate-400"><span>Total Action Plan</span><strong className="text-white">{m.total}</strong></div>
-                    <div className="flex justify-between text-slate-400"><span>Sudah follow-up</span><strong className="text-teal-300">{m.followed_up}</strong></div>
-                    <div className="flex justify-between text-slate-400"><span>Belum follow-up</span><strong className="text-amber-300">{m.not_followed_up}</strong></div>
-                    <div className="flex justify-between text-slate-400"><span>Dalam proses</span><strong className="text-blue-300">{m.on_progress}</strong></div>
-                    <div className="flex justify-between text-slate-400"><span>Terverifikasi</span><strong className="text-emerald-300">{m.verified}</strong></div>
+                    <div className="flex justify-between text-slate-300"><span>Total Action Plan</span><strong className="text-white">{m.total}</strong></div>
+                    <div className="flex justify-between text-slate-300"><span>Sudah follow-up</span><strong className="text-teal-300">{m.followed_up}</strong></div>
+                    <div className="flex justify-between text-slate-300"><span>Belum follow-up</span><strong className="text-amber-300">{m.not_followed_up}</strong></div>
+                    <div className="flex justify-between text-slate-300"><span>Dalam proses</span><strong className="text-blue-300">{m.on_progress}</strong></div>
+                    <div className="flex justify-between text-slate-300"><span>Terverifikasi</span><strong className="text-emerald-300">{m.verified}</strong></div>
                   </div>
                 </div>
               );
@@ -287,7 +287,7 @@ export default function Dashboard({ user }: { user: User }) {
           <div className="grid grid-cols-2 gap-3">
             {Object.entries(data.action_plans).map(([status, count]) => (
               <div key={status} className="rounded-xl border border-white/5 p-4 bg-white/5 hover:bg-white/10 transition-colors">
-                <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+                <div className="text-[10px] uppercase tracking-wider text-slate-300 font-bold">
                   {status}
                 </div>
                 <div className="text-2xl font-black text-white mt-1 drop-shadow-sm">{count}</div>
@@ -305,7 +305,7 @@ export default function Dashboard({ user }: { user: User }) {
           }
         >
           {data.recent.length === 0 ? (
-            <div className="text-center py-10 text-slate-500 text-sm font-medium">Belum ada temuan.</div>
+            <div className="text-center py-10 text-slate-400 text-sm font-medium">Belum ada temuan.</div>
           ) : (
             <div className="divide-y divide-white/5">
               {data.recent.map((f: Finding) => (
@@ -377,8 +377,8 @@ function DistributionBars({
         return (
           <div key={item.label}>
             <div className="flex items-center justify-between text-xs mb-1.5">
-              <span className="text-slate-300 font-semibold">{item.label}</span>
-              <span className="text-slate-400">
+              <span className="text-slate-200 font-semibold">{item.label}</span>
+              <span className="text-slate-300">
                 <strong className="text-white">{item.value}</strong>{" "}
                 <span className="text-[10px] opacity-70">({pct}%)</span>
               </span>
@@ -410,7 +410,7 @@ function PillBadge({ text, kind }: { text: string; kind: "prioritas" | "status" 
     Closed: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
   };
   const cls =
-    kind === "prioritas" ? PRIO[text] ?? "bg-slate-500/20 text-slate-300 border-slate-500/30" : STATUS[text] ?? "bg-slate-500/20 text-slate-300 border-slate-500/30";
+    kind === "prioritas" ? PRIO[text] ?? "bg-slate-400/20 text-slate-200 border-slate-400/30" : STATUS[text] ?? "bg-slate-400/20 text-slate-200 border-slate-400/30";
   return (
     <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full border whitespace-nowrap backdrop-blur-sm ${cls}`}>
       {text}

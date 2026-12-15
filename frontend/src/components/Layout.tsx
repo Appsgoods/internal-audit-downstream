@@ -50,8 +50,8 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
   const initials = user.nama.split(" ").map((s) => s[0]).slice(0, 2).join("").toUpperCase();
 
   return (
-    <div 
-      className="h-screen flex overflow-hidden bg-[#0a111a] bg-cover bg-center lg:bg-fixed"
+    <div
+      className="h-screen flex overflow-hidden bg-[#0a111a] bg-cover bg-center"
       style={{
         backgroundImage: "url('/assets/bg-factory.jpg')",
       }}
@@ -61,21 +61,23 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
 
       {/* Sidebar Kaca */}
       <aside className={`fixed lg:relative inset-y-0 left-0 z-50 w-72 glass-panel border-r border-white/10 flex flex-col transition-transform duration-300 ${sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
-        <div className="px-6 py-8 flex flex-col items-center border-b border-white/5">
+        <div className="px-5 py-4 flex items-center gap-3 border-b border-white/5">
           {logoError ? (
-            <div className="w-24 h-24 rounded-2xl bg-teal-500/10 border border-teal-500/30 flex items-center justify-center text-4xl font-black text-teal-400">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-500/10 border border-teal-500/30 text-sm font-black text-teal-300">
               IA
             </div>
           ) : (
             <img
               src="/assets/logo.png"
               alt="Logo"
-              className="w-24 h-24 object-contain"
+              className="h-10 w-10 shrink-0 object-contain"
               onError={() => setLogoError(true)}
             />
           )}
-          <div className="text-white font-black text-2xl tracking-widest">IA-DS</div>
-          <div className="text-teal-400 text-[10px] uppercase tracking-[0.3em] font-bold mt-1">Downstream</div>
+          <div className="min-w-0">
+            <div className="text-white font-black text-lg leading-tight tracking-wide">IA-DS</div>
+            <div className="text-teal-300 text-[9px] uppercase tracking-[0.25em] font-bold leading-tight">Downstream</div>
+          </div>
         </div>
 
         <nav className="flex-1 p-4 space-y-2 overflow-y-auto mt-4">
@@ -86,10 +88,10 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
               end={item.end}
               onClick={() => setSidebarOpen(false)}
               className={({ isActive }) =>
-                `flex items-center gap-4 px-4 py-3.5 rounded-xl text-sm font-semibold transition-all duration-300 ${
+                `flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 ${
                   isActive
                     ? "bg-gradient-to-r from-teal-500/20 to-transparent text-teal-300 border-l-4 border-teal-400 shadow-[inset_0_0_20px_rgba(20,184,166,0.1)]"
-                    : "text-slate-400 hover:bg-white/5 hover:text-white"
+                    : "text-slate-300 hover:bg-white/5 hover:text-white"
                 }`
               }
             >
@@ -109,7 +111,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
               <div className="text-teal-400 text-[10px] uppercase tracking-widest font-bold truncate">{user.role}</div>
             </div>
           </div>
-          <button onClick={() => setShowPassword(true)} className="w-full mb-2 text-xs py-2.5 rounded-xl border border-white/10 text-slate-300 hover:bg-white/10 transition-all font-bold tracking-wide">
+          <button onClick={() => setShowPassword(true)} className="w-full mb-2 text-xs py-2.5 rounded-xl border border-white/10 text-slate-200 hover:bg-white/10 transition-all font-bold tracking-wide">
             GANTI PASSWORD
           </button>
           <button onClick={onLogout} className="w-full text-xs py-2.5 rounded-xl border border-red-500/30 text-red-400 hover:bg-red-500/20 transition-all font-bold tracking-wide">
@@ -125,14 +127,16 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
             <button onClick={() => setSidebarOpen(true)} className="lg:hidden text-white text-2xl">☰</button>
             <div>
               <h1 className="text-xl lg:text-2xl font-black text-white tracking-wide">{meta.title}</h1>
-              <p className="text-xs text-teal-100/60 font-medium mt-0.5">{meta.subtitle}</p>
+              <p className="text-xs text-teal-100/85 font-medium mt-0.5">{meta.subtitle}</p>
             </div>
           </div>
           <NotificationsBell />
         </header>
 
         <main className="flex-1 overflow-y-auto p-4 lg:p-8">
-          {children}
+          <div key={location.pathname} className="animate-fadeIn">
+            {children}
+          </div>
         </main>
       </div>
       
@@ -202,7 +206,7 @@ function NotificationsBell() {
               <button onClick={markAll} className="text-[11px] text-teal-300 hover:text-teal-200 font-semibold">Tandai semua</button>
             </div>
             {items.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500">Belum ada notifikasi.</div>
+              <div className="p-6 text-center text-xs text-slate-400">Belum ada notifikasi.</div>
             ) : (
               <div className="divide-y divide-white/5">
                 {items.map((n) => (
@@ -220,7 +224,7 @@ function NotificationsBell() {
                     className={`block w-full text-left px-4 py-3 hover:bg-white/5 ${n.is_read ? "" : "bg-teal-500/5"}`}
                   >
                     <div className="text-xs font-bold text-slate-100">{n.title}</div>
-                    <div className="text-[11px] text-slate-400 mt-0.5 break-words">{n.message}</div>
+                    <div className="text-[11px] text-slate-300 mt-0.5 break-words">{n.message}</div>
                     <div className="text-[10px] text-slate-600 mt-1">{new Date(n.created_at).toLocaleString("id-ID")}</div>
                   </button>
                 ))}
@@ -267,7 +271,7 @@ function PasswordModal({ onClose, onChanged }: { onClose: () => void; onChanged:
     }
   }
 
-  const inputClass = "w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-teal-400 transition-all";
+  const inputClass = "w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-slate-400 focus:outline-none focus:border-teal-400 transition-all";
 
   return (
     <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
@@ -276,11 +280,11 @@ function PasswordModal({ onClose, onChanged }: { onClose: () => void; onChanged:
         <h3 className="text-white font-bold text-lg">Ganti Password</h3>
         {error && <div className="bg-red-500/10 border border-red-500/40 text-red-200 p-3 rounded-xl text-sm">{error}</div>}
         <div>
-          <label className="block text-xs font-bold text-slate-300 mb-1">Password Saat Ini</label>
+          <label className="block text-xs font-bold text-slate-200 mb-1">Password Saat Ini</label>
           <input required type="password" value={current} onChange={(e) => setCurrent(e.target.value)} className={inputClass} />
         </div>
         <div>
-          <label className="block text-xs font-bold text-slate-300 mb-1">Password Baru (min. 10 karakter)</label>
+          <label className="block text-xs font-bold text-slate-200 mb-1">Password Baru (min. 10 karakter)</label>
           <input required type="password" minLength={10} value={next} onChange={(e) => setNext(e.target.value)} className={inputClass} />
         </div>
         <div className="flex gap-3 pt-2">

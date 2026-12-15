@@ -297,7 +297,7 @@ export default function AdminSettings({ user }: { user: User }) {
     }
   }
 
-  const inputClass = "w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:border-teal-400 focus:outline-none transition-all";
+  const inputClass = "w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-slate-400 focus:border-teal-400 focus:outline-none transition-all";
 
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -318,19 +318,19 @@ export default function AdminSettings({ user }: { user: User }) {
         </div>
         
         <div>
-          <label className="block text-xs font-bold text-slate-300 mb-1">Nama Lengkap</label>
+          <label className="block text-xs font-bold text-slate-200 mb-1">Nama Lengkap</label>
           <input required placeholder="Nama" value={nama} onChange={(e) => setNama(e.target.value)} className={inputClass} />
         </div>
         <div>
-          <label className="block text-xs font-bold text-slate-300 mb-1">Email</label>
+          <label className="block text-xs font-bold text-slate-200 mb-1">Email</label>
           <input required type="email" placeholder="email@perusahaan.com" value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} />
         </div>
         <div>
-          <label className="block text-xs font-bold text-slate-300 mb-1">Password Sementara</label>
+          <label className="block text-xs font-bold text-slate-200 mb-1">Password Sementara</label>
           <input required type="password" minLength={10} placeholder="Minimal 10 karakter" value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} />
         </div>
         <div>
-          <label className="block text-xs font-bold text-slate-300 mb-1">Role / Hak Akses</label>
+          <label className="block text-xs font-bold text-slate-200 mb-1">Role / Hak Akses</label>
           <select value={role} onChange={(e) => setRole(e.target.value as Role)} className={`${inputClass} select-chevron`}>
             <option value="PIC">PIC (Auditee)</option>
             <option value="Auditor">Internal Auditor</option>
@@ -338,7 +338,7 @@ export default function AdminSettings({ user }: { user: User }) {
           </select>
         </div>
         <div className="md:col-span-2">
-          <label className="block text-xs font-bold text-slate-300 mb-1">Departemen (Opsional)</label>
+          <label className="block text-xs font-bold text-slate-200 mb-1">Departemen (Opsional)</label>
           <input placeholder="Contoh: Produksi, Keuangan" value={departemen} onChange={(e) => setDepartemen(e.target.value)} className={inputClass} />
         </div>
         <button
@@ -356,17 +356,17 @@ export default function AdminSettings({ user }: { user: User }) {
           <h3 className="text-white font-bold">Daftar Pengguna Aktif</h3>
         </div>
         {loading ? (
-          <div className="p-10 text-center text-slate-400 font-medium">Memuat data user…</div>
+          <div className="p-10 text-center text-slate-300 font-medium">Memuat data user…</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
               <thead className="bg-black/20 border-b border-white/10">
                 <tr>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Nama</th>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Email</th>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Role</th>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Status</th>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold text-right">Aksi</th>
+                  <th className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold">Nama</th>
+                  <th className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold">Email</th>
+                  <th className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold">Role</th>
+                  <th className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold">Status</th>
+                  <th className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold text-right">Aksi</th>
                 </tr>
               </thead>
                             <tbody className="divide-y divide-white/5">
@@ -383,19 +383,19 @@ export default function AdminSettings({ user }: { user: User }) {
                             <option value="Admin">Admin</option>
                           </select>
                         </td>
-                        <td className="p-4 min-w-[200px] text-slate-400 text-xs">
+                        <td className="p-4 min-w-[200px] text-slate-300 text-xs">
                           <input className={inputClass} placeholder="Departemen" value={editDepartemen} onChange={(e) => setEditDepartemen(e.target.value)} />
                           <input className={inputClass + " mt-2"} type="password" placeholder="Password baru (opsional, min 10)" value={editPassword} onChange={(e) => setEditPassword(e.target.value)} />
                         </td>
                         <td className="p-4 text-right whitespace-nowrap space-x-2">
                           <button onClick={() => saveEdit(u)} disabled={savingEdit} className="text-teal-400 hover:text-teal-300 font-bold text-xs uppercase tracking-wider disabled:opacity-50">{savingEdit ? "…" : "Simpan"}</button>
-                          <button onClick={cancelEdit} className="text-slate-400 hover:text-slate-200 font-bold text-xs uppercase tracking-wider">Batal</button>
+                          <button onClick={cancelEdit} className="text-slate-300 hover:text-slate-200 font-bold text-xs uppercase tracking-wider">Batal</button>
                         </td>
                       </>
                     ) : (
                       <>
                         <td className="p-4 text-slate-200 font-medium">{u.nama}</td>
-                        <td className="p-4 text-slate-400">{u.email}</td>
+                        <td className="p-4 text-slate-300">{u.email}</td>
                         <td className="p-4">
                           <span className="bg-teal-500/20 text-teal-300 border border-teal-500/30 px-2.5 py-1 rounded-full text-[10px] font-bold">
                             {u.role}
@@ -439,7 +439,7 @@ export default function AdminSettings({ user }: { user: User }) {
         <div className="flex flex-col gap-3 border-b border-white/10 bg-white/5 p-5 md:flex-row md:items-center md:justify-between">
           <div>
             <h3 className="text-white font-bold">Backup & Penyimpanan Bukti</h3>
-            <p className="mt-1 text-xs text-slate-400">Unduh seluruh data (tanpa password) beserta file bukti asli sebagai ZIP, lalu kelola file bukti di penyimpanan R2.</p>
+            <p className="mt-1 text-xs text-slate-300">Unduh seluruh data (tanpa password) beserta file bukti asli sebagai ZIP, lalu kelola file bukti di penyimpanan R2.</p>
           </div>
           <button
             onClick={downloadBackup}
@@ -452,15 +452,15 @@ export default function AdminSettings({ user }: { user: User }) {
 
         <div className="grid grid-cols-2 gap-3 border-b border-white/10 p-5 sm:grid-cols-3">
           <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-            <div className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Jumlah File Bukti</div>
+            <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Jumlah File Bukti</div>
             <div className="mt-1 text-xl font-black text-white">{evidenceTotals.count}</div>
           </div>
           <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-            <div className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Total Ukuran R2</div>
+            <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Total Ukuran R2</div>
             <div className="mt-1 text-xl font-black text-teal-300">{formatBytes(evidenceTotals.bytes)}</div>
           </div>
           <div className="col-span-2 rounded-xl border border-white/10 bg-black/20 p-3 sm:col-span-1">
-            <div className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Aksi</div>
+            <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Aksi</div>
             <button onClick={loadEvidence} disabled={evidenceLoading} className="mt-1 text-sm font-bold text-teal-300 hover:text-teal-200 disabled:opacity-50">
               {evidenceLoading ? "Memuat…" : "Muat ulang daftar"}
             </button>
@@ -468,12 +468,12 @@ export default function AdminSettings({ user }: { user: User }) {
         </div>
 
         {evidenceLoading ? (
-          <div className="p-10 text-center text-slate-400">Memuat daftar bukti…</div>
+          <div className="p-10 text-center text-slate-300">Memuat daftar bukti…</div>
         ) : evidence.length === 0 ? (
-          <div className="p-10 text-center text-slate-400 italic">Belum ada file bukti yang tersimpan.</div>
+          <div className="p-10 text-center text-slate-300 italic">Belum ada file bukti yang tersimpan.</div>
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-3 border-b border-white/10 bg-black/20 px-5 py-3 text-xs text-slate-400">
+            <div className="flex flex-wrap items-center gap-3 border-b border-white/10 bg-black/20 px-5 py-3 text-xs text-slate-300">
               <span>
                 {downloadedIds.size === 0
                   ? "Belum ada bukti yang diunduh pada sesi ini. Unduh Backup ZIP terlebih dahulu agar file bukti asli masuk ke ZIP dan dapat dipilih untuk dihapus massal."
@@ -503,11 +503,11 @@ export default function AdminSettings({ user }: { user: User }) {
                         title={eligibleIds.length === 0 ? "Tidak ada bukti yang sudah diunduh pada sesi ini" : "Pilih semua bukti yang sudah masuk ZIP"}
                       />
                     </th>
-                    <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">File</th>
-                    <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Temuan</th>
-                    <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Ukuran</th>
-                    <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold">Diunggah</th>
-                    <th className="p-4 text-xs uppercase tracking-wider text-slate-400 font-bold text-right">Aksi</th>
+                    <th className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold">File</th>
+                    <th className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold">Temuan</th>
+                    <th className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold">Ukuran</th>
+                    <th className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold">Diunggah</th>
+                    <th className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
@@ -527,17 +527,17 @@ export default function AdminSettings({ user }: { user: User }) {
                         </td>
                         <td className="p-4 text-slate-200">
                           <div className="max-w-[220px] truncate font-medium" title={row.file_name}>{row.file_name}</div>
-                          <div className="text-[10px] text-slate-500">
+                          <div className="text-[10px] text-slate-400">
                             {row.uploaded_by_nama}
                             {downloaded && <span className="ml-2 text-emerald-300">• sudah di ZIP</span>}
                           </div>
                         </td>
-                        <td className="p-4 text-slate-400">
+                        <td className="p-4 text-slate-300">
                           <div className="font-mono text-[11px] text-teal-300">{row.nomor}</div>
                           <div className="max-w-[220px] truncate text-[11px]" title={row.finding_judul}>{row.finding_judul}</div>
                         </td>
-                        <td className="p-4 text-slate-300 whitespace-nowrap">{formatBytes(row.size_bytes)}</td>
-                        <td className="p-4 text-slate-400 whitespace-nowrap text-xs">
+                        <td className="p-4 text-slate-200 whitespace-nowrap">{formatBytes(row.size_bytes)}</td>
+                        <td className="p-4 text-slate-300 whitespace-nowrap text-xs">
                           {new Date(row.created_at).toLocaleDateString("id-ID")}
                         </td>
                         <td className="p-4 text-right">

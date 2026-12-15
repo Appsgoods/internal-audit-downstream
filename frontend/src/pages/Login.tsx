@@ -50,7 +50,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
   }
 
   const inputClass =
-    "w-full rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-white placeholder-slate-500 transition-all focus:border-teal-400 focus:outline-none";
+    "w-full rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-white placeholder-slate-400 transition-all focus:border-teal-400 focus:outline-none";
 
   function switchMode() {
     setIsRegister(!isRegister);
@@ -75,18 +75,18 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
               <img
                 src="/assets/logo.png"
                 alt="IA-DS"
-                className="h-14 w-14 object-contain"
+                className="h-10 w-10 object-contain"
                 onError={(e) => { e.currentTarget.style.display = "none"; }}
               />
               <div>
-                <div className="text-xl font-black tracking-wide text-white">IA-DS</div>
-                <div className="text-[11px] uppercase tracking-[0.2em] text-teal-300/80">Internal Audit</div>
+                <div className="text-lg font-black leading-tight tracking-wide text-white">IA-DS</div>
+                <div className="text-[9px] uppercase tracking-[0.25em] text-teal-300/90">Internal Audit</div>
               </div>
             </div>
             <h1 className="mt-10 text-3xl font-black leading-tight text-white">
               Kendali tindak lanjut audit dalam satu tempat.
             </h1>
-            <p className="mt-3 text-sm leading-relaxed text-slate-300">
+            <p className="mt-3 text-sm leading-relaxed text-slate-200">
               Pantau temuan, tindak lanjut PIC, bukti pendukung, dan proses verifikasi secara transparan dan akuntabel.
             </p>
           </div>
@@ -99,13 +99,13 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
                 </span>
                 <div>
                   <div className="text-sm font-bold text-white">{f.title}</div>
-                  <div className="text-xs leading-relaxed text-slate-400">{f.desc}</div>
+                  <div className="text-xs leading-relaxed text-slate-300">{f.desc}</div>
                 </div>
               </li>
             ))}
           </ul>
 
-          <div className="text-[11px] text-slate-500">© {new Date().getFullYear()} Internal Audit — Downstream. Seluruh aktivitas tercatat.</div>
+          <div className="text-[11px] text-slate-400">© {new Date().getFullYear()} Internal Audit — Downstream. Seluruh aktivitas tercatat.</div>
         </div>
 
         {/* Form */}
@@ -119,7 +119,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
           </div>
 
           <h2 className="text-2xl font-black text-white">{isRegister ? "Daftar Akun PIC" : "Selamat Datang"}</h2>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1 text-sm text-slate-300">
             {isRegister ? "Buat akun untuk mengelola tindak lanjut temuan." : "Masuk untuk melanjutkan ke dashboard audit."}
           </p>
 
@@ -127,14 +127,14 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
             <button
               type="button"
               onClick={() => { if (isRegister) switchMode(); }}
-              className={`rounded-lg py-2 text-xs font-bold transition-colors ${!isRegister ? "bg-teal-600 text-white" : "text-slate-400 hover:text-white"}`}
+              className={`rounded-lg py-2 text-xs font-bold transition-colors ${!isRegister ? "bg-teal-600 text-white" : "text-slate-300 hover:text-white"}`}
             >
               Masuk
             </button>
             <button
               type="button"
               onClick={() => { if (!isRegister) switchMode(); }}
-              className={`rounded-lg py-2 text-xs font-bold transition-colors ${isRegister ? "bg-teal-600 text-white" : "text-slate-400 hover:text-white"}`}
+              className={`rounded-lg py-2 text-xs font-bold transition-colors ${isRegister ? "bg-teal-600 text-white" : "text-slate-300 hover:text-white"}`}
             >
               Daftar
             </button>
@@ -187,13 +187,13 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
               {loading ? "Memproses..." : isRegister ? "Daftar sebagai PIC" : "Masuk"}
             </button>
             {isRegister && (
-              <p className="text-center text-[11px] text-slate-400">
+              <p className="text-center text-[11px] text-slate-300">
                 Akun baru memerlukan persetujuan Admin sebelum dapat digunakan.
               </p>
             )}
           </form>
 
-          <p className="mt-6 text-center text-[11px] text-slate-500">
+          <p className="mt-6 text-center text-[11px] text-slate-400">
             Dengan masuk, seluruh aktivitas Anda tercatat dalam audit trail sistem.
           </p>
         </div>

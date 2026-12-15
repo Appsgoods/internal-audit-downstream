@@ -205,7 +205,7 @@ export default function FindingsList({ user }: { user: User }) {
           )}
         </div>
       </div>
-      <p className="text-xs text-slate-400 -mt-4">{accessHint}</p>
+      <p className="text-xs text-slate-300 -mt-4">{accessHint}</p>
 
       {/* Form Tambah/Edit */}
       {(showForm || editData) && canCreate && (
@@ -224,7 +224,7 @@ export default function FindingsList({ user }: { user: User }) {
           placeholder="Cari No. Laporan, Judul, atau Nama PT..."
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          className="flex-1 bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-teal-400"
+          className="flex-1 bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-white placeholder-slate-400 focus:outline-none focus:border-teal-400"
         />
         <select
           value={status}
@@ -260,34 +260,34 @@ export default function FindingsList({ user }: { user: User }) {
           <table className="w-full text-sm text-left">
             <thead className="bg-white/5 border-b border-white/10">
               <tr>
-                <th className="p-4 text-xs uppercase text-slate-400 font-bold">No. Laporan</th>
-                <th className="p-4 text-xs uppercase text-slate-400 font-bold">Judul / PT</th>
-                <th className="p-4 text-xs uppercase text-slate-400 font-bold">Status</th>
-                <th className="p-4 text-xs uppercase text-slate-400 font-bold">Diskusi</th>
-                <th className="p-4 text-xs uppercase text-slate-400 font-bold text-right">Aksi</th>
+                <th className="p-4 text-xs uppercase text-slate-300 font-bold">No. Laporan</th>
+                <th className="p-4 text-xs uppercase text-slate-300 font-bold">Judul / PT</th>
+                <th className="p-4 text-xs uppercase text-slate-300 font-bold">Status</th>
+                <th className="p-4 text-xs uppercase text-slate-300 font-bold">Diskusi</th>
+                <th className="p-4 text-xs uppercase text-slate-300 font-bold text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
               {loading ? (
-                <tr><td colSpan={5} className="p-10 text-center text-slate-400">Memuat data...</td></tr>
+                <tr><td colSpan={5} className="p-10 text-center text-slate-300">Memuat data...</td></tr>
               ) : items.length === 0 ? (
-                <tr><td colSpan={5} className="p-10 text-center text-slate-400">Tidak ada temuan yang ditemukan.</td></tr>
+                <tr><td colSpan={5} className="p-10 text-center text-slate-300">Tidak ada temuan yang ditemukan.</td></tr>
               ) : (
                 items.map((f) => (
                   <tr key={f.id} className="hover:bg-white/5 transition-colors">
                     <td className="p-4 font-mono text-teal-400">
                       {f.no_laporan}<br/>
-                      <span className="text-[10px] text-slate-500">{f.periode}</span>
+                      <span className="text-[10px] text-slate-400">{f.periode}</span>
                     </td>
                     <td className="p-4 text-slate-200 font-medium">
                       {f.judul}<br/>
-                      <span className="text-xs text-slate-400">{f.nama_pt}</span>
+                      <span className="text-xs text-slate-300">{f.nama_pt}</span>
                     </td>
                     <td className="p-4">
                       <span className={`px-2 py-1 rounded border text-[10px] font-bold ${
                         f.status === 'Closed' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' :
                         f.status === 'Open' ? 'bg-blue-500/20 text-blue-300 border-blue-500/30' :
-                        'bg-white/10 text-slate-300 border-white/10'
+                        'bg-white/10 text-slate-200 border-white/10'
                       }`}>
                         {f.status}
                       </span>
@@ -335,17 +335,17 @@ export default function FindingsList({ user }: { user: User }) {
           <button
             disabled={page <= 1}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="px-4 py-2 border border-white/10 rounded-xl text-slate-300 disabled:opacity-30 hover:bg-white/10 transition-all font-semibold text-xs uppercase"
+            className="px-4 py-2 border border-white/10 rounded-xl text-slate-200 disabled:opacity-30 hover:bg-white/10 transition-all font-semibold text-xs uppercase"
           >
             Sebelumnya
           </button>
-          <div className="text-sm text-slate-400 font-medium">
+          <div className="text-sm text-slate-300 font-medium">
             Halaman <strong className="text-white">{page}</strong> dari {totalPages}
           </div>
           <button
             disabled={page >= totalPages}
             onClick={() => setPage((p) => p + 1)}
-            className="px-4 py-2 border border-white/10 rounded-xl text-slate-300 disabled:opacity-30 hover:bg-white/10 transition-all font-semibold text-xs uppercase"
+            className="px-4 py-2 border border-white/10 rounded-xl text-slate-200 disabled:opacity-30 hover:bg-white/10 transition-all font-semibold text-xs uppercase"
           >
             Berikutnya
           </button>
@@ -480,8 +480,8 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
     }
   }
 
-  const inputClass = "w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:border-teal-400 focus:outline-none transition-all";
-  const labelClass = "block text-xs font-bold text-slate-300 mb-1";
+  const inputClass = "w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-slate-400 focus:border-teal-400 focus:outline-none transition-all";
+  const labelClass = "block text-xs font-bold text-slate-200 mb-1";
 
   return (
     <form onSubmit={submit} className="glass-panel p-6 rounded-2xl grid md:grid-cols-2 gap-4 animate-fadeIn border-teal-500/30">
@@ -589,15 +589,15 @@ function CommentPreview({ finding, interactive = false }: { finding: Finding; in
       <span className="min-w-0">
         {finding.last_comment ? (
           <>
-            <span className={`block truncate text-[11px] text-slate-300 ${interactive ? "group-hover:text-white" : ""}`}>
+            <span className={`block truncate text-[11px] text-slate-200 ${interactive ? "group-hover:text-white" : ""}`}>
               <strong className="text-slate-200">{finding.last_comment_by}:</strong> {finding.last_comment}
             </span>
-            <span className="text-[10px] text-slate-500">
+            <span className="text-[10px] text-slate-400">
               {finding.last_comment_at ? new Date(finding.last_comment_at).toLocaleString("id-ID") : ""}
             </span>
           </>
         ) : (
-          <span className="text-[11px] italic text-slate-500">Belum ada komentar</span>
+          <span className="text-[11px] italic text-slate-400">Belum ada komentar</span>
         )}
       </span>
     </>

@@ -55,7 +55,7 @@ export default function AuditLogs() {
     <div className="space-y-6 animate-fadeIn">
       <div className="flex flex-wrap justify-between items-center gap-3">
         <h2 className="text-xl font-black text-white tracking-wide">Audit Trail</h2>
-        <span className="text-xs text-slate-400">{total} aktivitas</span>
+        <span className="text-xs text-slate-300">{total} aktivitas</span>
       </div>
 
       <form
@@ -66,7 +66,7 @@ export default function AuditLogs() {
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Cari No. Laporan, judul temuan, detail, user, aksi..."
-          className="flex-1 min-w-[200px] bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-teal-400"
+          className="flex-1 min-w-[200px] bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-teal-400"
         />
         <select
           value={action}
@@ -88,39 +88,39 @@ export default function AuditLogs() {
 
       <div className="glass-panel rounded-2xl overflow-hidden">
         {loading ? (
-          <div className="p-10 text-center text-slate-400">Memuat log...</div>
+          <div className="p-10 text-center text-slate-300">Memuat log...</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
               <thead className="bg-white/5 border-b border-white/10">
                 <tr>
-                  <th className="p-4 text-xs text-slate-400 font-bold">Waktu</th>
-                  <th className="p-4 text-xs text-slate-400 font-bold">User</th>
-                  <th className="p-4 text-xs text-slate-400 font-bold">Aksi</th>
-                  <th className="p-4 text-xs text-slate-400 font-bold">No. Laporan / Judul Temuan</th>
-                  <th className="p-4 text-xs text-slate-400 font-bold">Detail</th>
+                  <th className="p-4 text-xs text-slate-300 font-bold">Waktu</th>
+                  <th className="p-4 text-xs text-slate-300 font-bold">User</th>
+                  <th className="p-4 text-xs text-slate-300 font-bold">Aksi</th>
+                  <th className="p-4 text-xs text-slate-300 font-bold">No. Laporan / Judul Temuan</th>
+                  <th className="p-4 text-xs text-slate-300 font-bold">Detail</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
                 {logs.map((log) => (
                   <tr key={log.id} className="hover:bg-white/5">
-                    <td className="p-4 text-slate-400 whitespace-nowrap">{new Date(log.created_at).toLocaleString("id-ID")}</td>
+                    <td className="p-4 text-slate-300 whitespace-nowrap">{new Date(log.created_at).toLocaleString("id-ID")}</td>
                     <td className="p-4 text-slate-200"><strong>{log.user_nama}</strong> <span className="text-[10px] bg-white/10 px-1 rounded">{log.user_role}</span></td>
                     <td className="p-4"><span className="text-teal-400 font-bold">{log.action}</span></td>
                     <td className="p-4">
                       {log.finding_no_laporan || log.finding_judul ? (
                         <>
                           {log.finding_no_laporan && <div className="font-mono text-[11px] text-teal-300">{log.finding_no_laporan}</div>}
-                          {log.finding_judul && <div className="max-w-[260px] truncate text-xs text-slate-300" title={log.finding_judul}>{log.finding_judul}</div>}
+                          {log.finding_judul && <div className="max-w-[260px] truncate text-xs text-slate-200" title={log.finding_judul}>{log.finding_judul}</div>}
                         </>
                       ) : (
-                        <span className="text-slate-500">—</span>
+                        <span className="text-slate-400">—</span>
                       )}
                     </td>
-                    <td className="p-4 text-slate-300">{log.details}</td>
+                    <td className="p-4 text-slate-200">{log.details}</td>
                   </tr>
                 ))}
-                {logs.length === 0 && <tr><td colSpan={5} className="p-6 text-center text-slate-500">Belum ada aktivitas.</td></tr>}
+                {logs.length === 0 && <tr><td colSpan={5} className="p-6 text-center text-slate-400">Belum ada aktivitas.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -130,7 +130,7 @@ export default function AuditLogs() {
       {pages > 1 && (
         <div className="flex items-center justify-center gap-3">
           <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} className="px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-slate-200 text-sm font-bold disabled:opacity-40">Sebelumnya</button>
-          <span className="text-xs text-slate-400">Halaman {page} / {pages}</span>
+          <span className="text-xs text-slate-300">Halaman {page} / {pages}</span>
           <button onClick={() => setPage((p) => Math.min(pages, p + 1))} disabled={page >= pages} className="px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-slate-200 text-sm font-bold disabled:opacity-40">Berikutnya</button>
         </div>
       )}

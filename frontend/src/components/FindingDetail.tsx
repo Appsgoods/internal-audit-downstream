@@ -333,10 +333,10 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono font-bold">
               <span className="text-teal-400">{finding?.no_laporan || "MEMUAT..."}</span>
-              <span className="text-slate-500">|</span>
-              <span className="text-slate-300">{finding?.nama_pt || ""}</span>
+              <span className="text-slate-400">|</span>
+              <span className="text-slate-200">{finding?.nama_pt || ""}</span>
               {finding && (
-                <span className={`rounded-full border px-2 py-0.5 font-sans text-[10px] font-bold ${STATUS_BADGE[finding.status] ?? "bg-white/10 text-slate-300 border-white/10"}`}>
+                <span className={`rounded-full border px-2 py-0.5 font-sans text-[10px] font-bold ${STATUS_BADGE[finding.status] ?? "bg-white/10 text-slate-200 border-white/10"}`}>
                   {finding.status}
                 </span>
               )}
@@ -357,7 +357,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
             {/* KOLOM KIRI */}
             <div className="space-y-6">
               {loading && !finding ? (
-                <div className="py-20 text-center font-bold text-slate-400 animate-pulse">Memuat Detail Temuan...</div>
+                <div className="py-20 text-center font-bold text-slate-300 animate-pulse">Memuat Detail Temuan...</div>
               ) : error ? (
                 <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-red-300">{error}</div>
               ) : finding && (
@@ -366,31 +366,31 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                   <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
                     <div className="mb-4 flex flex-wrap items-center gap-2">
                       <span className={`rounded-full border px-3 py-1 text-[11px] font-bold ${priority.badge}`}>{priority.label}</span>
-                      <span className={`rounded-full border px-3 py-1 text-[11px] font-bold ${STATUS_BADGE[finding.status] ?? "bg-white/10 text-slate-300 border-white/10"}`}>{finding.status}</span>
-                      <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] text-slate-300">{finding.tipe_risiko}</span>
-                      <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] text-slate-300">Nilai: Rp {(finding.nilai_temuan || 0).toLocaleString("id-ID")}</span>
+                      <span className={`rounded-full border px-3 py-1 text-[11px] font-bold ${STATUS_BADGE[finding.status] ?? "bg-white/10 text-slate-200 border-white/10"}`}>{finding.status}</span>
+                      <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] text-slate-200">{finding.tipe_risiko}</span>
+                      <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] text-slate-200">Nilai: Rp {(finding.nilai_temuan || 0).toLocaleString("id-ID")}</span>
                     </div>
 
-                    <div className="grid gap-3 rounded-xl border border-white/5 bg-black/30 p-4 text-sm text-slate-300">
+                    <div className="grid gap-3 rounded-xl border border-white/5 bg-black/30 p-4 text-sm text-slate-200">
                       <div>
                         <div className="text-[10px] font-bold uppercase tracking-widest text-teal-400">Arti Prioritas</div>
-                        <p className="mt-1 text-xs text-slate-300">{priority.desc}</p>
+                        <p className="mt-1 text-xs text-slate-200">{priority.desc}</p>
                       </div>
                       <div>
                         <div className="text-[10px] font-bold uppercase tracking-widest text-teal-400">Arti Status</div>
-                        <p className="mt-1 text-xs text-slate-300">{STATUS_HELP[finding.status] ?? "-"}</p>
+                        <p className="mt-1 text-xs text-slate-200">{STATUS_HELP[finding.status] ?? "-"}</p>
                       </div>
                     </div>
 
-                    <div className="mt-4 space-y-3 text-sm text-slate-300">
+                    <div className="mt-4 space-y-3 text-sm text-slate-200">
                       <p><strong className="text-white">No. Laporan:</strong> {finding.no_laporan} · <strong className="text-white">Periode:</strong> {finding.periode}</p>
                       <div>
                         <strong className="text-white">Deskripsi Temuan</strong>
-                        <p className="mt-1 whitespace-pre-wrap break-words text-slate-300">{finding.deskripsi}</p>
+                        <p className="mt-1 whitespace-pre-wrap break-words text-slate-200">{finding.deskripsi}</p>
                       </div>
                       <div>
                         <strong className="text-white">Action Plan / Rekomendasi</strong>
-                        <p className="mt-1 whitespace-pre-wrap break-words text-slate-300">{finding.action_plan}</p>
+                        <p className="mt-1 whitespace-pre-wrap break-words text-slate-200">{finding.action_plan}</p>
                       </div>
                       {finding.revision_note && (
                         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">
@@ -398,7 +398,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                         </div>
                       )}
                       {(finding.verified_at || finding.closed_at) && (
-                        <p className="text-[11px] text-slate-500">
+                        <p className="text-[11px] text-slate-400">
                           {finding.verified_at ? `Diverifikasi: ${fmtDate(finding.verified_at)}` : ""}
                           {finding.closed_at ? ` · Ditutup: ${fmtDate(finding.closed_at)}` : ""}
                         </p>
@@ -410,7 +410,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                   {canReview && (
                     <section className="rounded-2xl border border-teal-500/20 bg-teal-500/[0.04] p-5">
                       <h3 className="text-xs font-bold uppercase tracking-widest text-teal-400">Verifikasi Temuan</h3>
-                      <p className="mt-1 text-xs text-slate-400">
+                      <p className="mt-1 text-xs text-slate-300">
                         Gunakan panel ini untuk memverifikasi dan menutup temuan, meminta revisi, atau menutup secara manual (Admin).
                       </p>
                       <div className="mt-3 flex flex-wrap gap-2">
@@ -465,7 +465,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                   <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
                     <h3 className="mb-3 text-xs font-bold uppercase tracking-widest text-teal-400">PIC, Tindak Lanjut & Bukti</h3>
                     {plans.length === 0 ? (
-                      <div className="text-sm italic text-slate-500">Belum ada data PIC.</div>
+                      <div className="text-sm italic text-slate-400">Belum ada data PIC.</div>
                     ) : (
                       <div className="space-y-3">
                         {plans.map((ap) => (
@@ -473,8 +473,8 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                             <div className="flex flex-col justify-between gap-3 md:flex-row md:items-start">
                               <div className="min-w-0">
                                 <div className="mb-1 text-sm font-bold text-white">PIC: {ap.pic_nama}</div>
-                                <div className="text-xs text-slate-400">Target: {ap.target_tanggal} · Status: <span className="text-teal-300">{ap.status}</span></div>
-                                <p className="mt-1 text-xs text-slate-400">{ap.tindakan}</p>
+                                <div className="text-xs text-slate-300">Target: {ap.target_tanggal} · Status: <span className="text-teal-300">{ap.status}</span></div>
+                                <p className="mt-1 text-xs text-slate-300">{ap.tindakan}</p>
                                 {ap.verification_note && <div className="mt-1 text-xs text-amber-300">Catatan auditor: {ap.verification_note}</div>}
                               </div>
                               <div className="flex flex-wrap items-center gap-2">
@@ -485,7 +485,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                         type="button"
                                         disabled={planBusy !== null}
                                         onClick={() => updateActionPlan(ap.id, "Jalan")}
-                                        className="rounded-lg bg-slate-600 px-3 py-2 text-xs font-bold text-white hover:bg-slate-500 disabled:opacity-50"
+                                        className="rounded-lg bg-slate-600 px-3 py-2 text-xs font-bold text-white hover:bg-slate-400 disabled:opacity-50"
                                       >
                                         {planBusy === ap.id ? "Memproses..." : "Mulai / Proses"}
                                       </button>
@@ -535,7 +535,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                             {/* Bukti untuk Action Plan ini */}
                             {(finding.evidence_files ?? []).filter((ev) => (ev as { action_plan_id?: string }).action_plan_id === ap.id).length > 0 && (
                               <div className="mt-3 space-y-2 border-t border-white/10 pt-3">
-                                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Bukti terlampir</div>
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Bukti terlampir</div>
                                 {(finding.evidence_files ?? [])
                                   .filter((ev) => (ev as { action_plan_id?: string }).action_plan_id === ap.id)
                                   .map((ev) => (
@@ -570,7 +570,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                   <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
                     <div className="mb-3 flex flex-wrap items-center gap-2">
                       <h3 className="text-xs font-bold uppercase tracking-widest text-teal-400">Riwayat Aktivitas</h3>
-                      <span className="text-[10px] text-slate-500">({combinedActivities.length} aktivitas)</span>
+                      <span className="text-[10px] text-slate-400">({combinedActivities.length} aktivitas)</span>
                       <div className="ml-auto flex flex-wrap items-center gap-2">
                         <select
                           aria-label="Filter jenis aktivitas"
@@ -593,11 +593,11 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                       </div>
                     </div>
                     {!showActivities ? (
-                      <div className="text-sm italic text-slate-500">Riwayat aktivitas disembunyikan. Klik "Tampilkan" untuk melihatnya ({shownActivities.length} sesuai filter).</div>
+                      <div className="text-sm italic text-slate-400">Riwayat aktivitas disembunyikan. Klik "Tampilkan" untuk melihatnya ({shownActivities.length} sesuai filter).</div>
                     ) : combinedActivities.length === 0 ? (
-                      <div className="text-sm italic text-slate-500">Belum ada aktivitas.</div>
+                      <div className="text-sm italic text-slate-400">Belum ada aktivitas.</div>
                     ) : shownActivities.length === 0 ? (
-                      <div className="text-sm italic text-slate-500">Tidak ada aktivitas untuk jenis ini. Coba filter lain, atau pilih "Semua jenis".</div>
+                      <div className="text-sm italic text-slate-400">Tidak ada aktivitas untuk jenis ini. Coba filter lain, atau pilih "Semua jenis".</div>
                     ) : (
                       <ol className="relative space-y-3 border-l border-white/10 pl-4">
                         {shownActivities.map((activity) => (
@@ -605,11 +605,11 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                             <span className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full border border-teal-400/60 bg-teal-500/40" />
                             <div className="flex flex-wrap items-center gap-2 text-[10px]">
                               <strong className="text-slate-200">{activity.actor_nama}</strong>
-                              <span className="rounded bg-white/10 px-1.5 py-0.5 text-slate-400">{activity.actor_role}</span>
+                              <span className="rounded bg-white/10 px-1.5 py-0.5 text-slate-300">{activity.actor_role}</span>
                               <span className="text-teal-300">{ACTIVITY_LABEL[activity.activity_type] ?? activity.activity_type.replace(/_/g, " ")}</span>
-                              <time className="ml-auto text-slate-500">{fmtDate(activity.created_at)}</time>
+                              <time className="ml-auto text-slate-400">{fmtDate(activity.created_at)}</time>
                             </div>
-                            {activity.detail && <p className="mt-0.5 text-xs text-slate-400">{activity.detail}</p>}
+                            {activity.detail && <p className="mt-0.5 text-xs text-slate-300">{activity.detail}</p>}
                           </li>
                         ))}
                       </ol>
@@ -620,16 +620,16 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                   {user.role !== "PIC" && (
                     <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
                       <h3 className="mb-1 text-xs font-bold uppercase tracking-widest text-teal-400">Riwayat Versi</h3>
-                      <p className="mb-3 text-[11px] text-slate-500">Snapshot otomatis tersimpan setiap kali temuan diedit. Admin dapat memulihkan versi sebelumnya.</p>
+                      <p className="mb-3 text-[11px] text-slate-400">Snapshot otomatis tersimpan setiap kali temuan diedit. Admin dapat memulihkan versi sebelumnya.</p>
                       {versions.length === 0 ? (
-                        <div className="text-sm italic text-slate-500">Belum ada versi tersimpan.</div>
+                        <div className="text-sm italic text-slate-400">Belum ada versi tersimpan.</div>
                       ) : (
                         <div className="divide-y divide-white/5">
                           {versions.map((v) => (
                             <div key={v.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                               <div className="min-w-0">
                                 <div className="text-xs text-slate-200">{v.reason || "Perubahan temuan"}</div>
-                                <div className="text-[10px] text-slate-500">{fmtDate(v.created_at)} · oleh {v.changed_by_nama || "sistem"}</div>
+                                <div className="text-[10px] text-slate-400">{fmtDate(v.created_at)} · oleh {v.changed_by_nama || "sistem"}</div>
                               </div>
                               {user.role === "Admin" && (
                                 <button
@@ -655,12 +655,12 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
               <div className="flex max-h-[70vh] flex-col overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03] lg:h-[calc(100vh-7rem)] lg:max-h-none">
                 <div className="flex flex-shrink-0 items-center justify-between border-b border-white/10 bg-white/5 px-4 py-3">
                   <h3 className="text-sm font-bold text-white">Diskusi Temuan</h3>
-                  <span className="text-[10px] font-bold text-slate-400">{comments.length} komentar</span>
+                  <span className="text-[10px] font-bold text-slate-300">{comments.length} komentar</span>
                 </div>
 
                 <div className="flex-1 space-y-3 overflow-y-auto p-4">
                   {comments.length === 0 ? (
-                    <div className="py-10 text-center text-xs italic text-slate-500">Belum ada komentar. Mulai diskusi di bawah.</div>
+                    <div className="py-10 text-center text-xs italic text-slate-400">Belum ada komentar. Mulai diskusi di bawah.</div>
                   ) : (
                     comments.map((c) => (
                       <div key={c.id} className="flex gap-3">
@@ -670,11 +670,11 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                         <div className="min-w-0 flex-1 rounded-2xl rounded-tl-sm border border-white/10 bg-white/5 p-3">
                           <div className="mb-1 flex flex-wrap items-center gap-2">
                             <span className="text-xs font-bold text-slate-200">{c.nama}</span>
-                            <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9px] uppercase text-slate-400">{c.role}</span>
-                            <span className="ml-auto text-[10px] text-slate-500">{fmtDate(c.created_at)}</span>
+                            <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9px] uppercase text-slate-300">{c.role}</span>
+                            <span className="ml-auto text-[10px] text-slate-400">{fmtDate(c.created_at)}</span>
                           </div>
-                          <p className="whitespace-pre-wrap break-words text-sm text-slate-300">{c.content}</p>
-                          {c.edited_at && <span className="text-[10px] text-slate-500"> • diedit</span>}
+                          <p className="whitespace-pre-wrap break-words text-sm text-slate-200">{c.content}</p>
+                          {c.edited_at && <span className="text-[10px] text-slate-400"> • diedit</span>}
                           <div className="mt-1.5 flex gap-3">
                             {(c.user_id === user.id || user.role === "Admin") && (
                               <button type="button" onClick={() => { setEditingCommentId(c.id); setNewComment(c.content); }} className="text-[11px] font-bold text-amber-300">Edit</button>
@@ -717,12 +717,12 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                       placeholder={editingCommentId ? "Edit komentar..." : "Tulis komentar atau balasan..."}
                       value={newComment}
                       onChange={(e) => setNewComment(e.target.value)}
-                      className="flex-1 resize-y rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-teal-400 focus:outline-none"
+                      className="flex-1 resize-y rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sm text-white placeholder-slate-400 focus:border-teal-400 focus:outline-none"
                     />
                     <button type="submit" disabled={submitting || !newComment.trim()} className="rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-teal-500 disabled:opacity-50">
                       {editingCommentId ? "Simpan" : "Kirim"}
                     </button>
-                    {editingCommentId && <button type="button" onClick={() => { setEditingCommentId(null); setNewComment(""); }} className="rounded-xl bg-white/10 px-3 py-2.5 text-xs text-slate-300">Batal</button>}
+                    {editingCommentId && <button type="button" onClick={() => { setEditingCommentId(null); setNewComment(""); }} className="rounded-xl bg-white/10 px-3 py-2.5 text-xs text-slate-200">Batal</button>}
                   </form>
                 </div>
               </div>
@@ -737,7 +737,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
           <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!planBusy) setReturnPlanId(null); }} />
           <div className="relative w-full max-w-lg rounded-2xl border border-white/10 bg-[#0d1f2d] p-6">
             <h3 className="text-lg font-bold text-white">Kembalikan Action Plan</h3>
-            <p className="mt-1 text-xs text-slate-400">Tuliskan catatan perbaikan untuk PIC agar tindak lanjut dapat segera disesuaikan.</p>
+            <p className="mt-1 text-xs text-slate-300">Tuliskan catatan perbaikan untuk PIC agar tindak lanjut dapat segera disesuaikan.</p>
             <textarea
               rows={4}
               maxLength={2000}
@@ -745,7 +745,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
               value={returnNote}
               onChange={(e) => setReturnNote(e.target.value)}
               placeholder="Tuliskan catatan perbaikan untuk PIC..."
-              className="mt-3 w-full resize-y rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-teal-400 focus:outline-none"
+              className="mt-3 w-full resize-y rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-sm text-white placeholder-slate-400 focus:border-teal-400 focus:outline-none"
             />
             <div className="mt-4 flex justify-end gap-2">
               <button
@@ -775,7 +775,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
           <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!workflowBusy) setRevisionOpen(false); }} />
           <div className="relative w-full max-w-lg rounded-2xl border border-white/10 bg-[#0d1f2d] p-6">
             <h3 className="text-lg font-bold text-white">Minta Revisi Temuan</h3>
-            <p className="mt-1 text-xs text-slate-400">Catatan ini akan dikirim ke PIC dan pembuat temuan, serta Action Plan yang menunggu akan dikembalikan.</p>
+            <p className="mt-1 text-xs text-slate-300">Catatan ini akan dikirim ke PIC dan pembuat temuan, serta Action Plan yang menunggu akan dikembalikan.</p>
             <textarea
               rows={4}
               maxLength={2000}
@@ -783,7 +783,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
               value={revisionNote}
               onChange={(e) => setRevisionNote(e.target.value)}
               placeholder="Tuliskan hal yang harus diperbaiki..."
-              className="mt-3 w-full resize-y rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-teal-400 focus:outline-none"
+              className="mt-3 w-full resize-y rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-sm text-white placeholder-slate-400 focus:border-teal-400 focus:outline-none"
             />
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" disabled={workflowBusy !== null} onClick={() => setRevisionOpen(false)} className="rounded-xl bg-white/10 px-4 py-2.5 text-sm font-bold text-slate-200 hover:bg-white/20 disabled:opacity-50">Batal</button>
