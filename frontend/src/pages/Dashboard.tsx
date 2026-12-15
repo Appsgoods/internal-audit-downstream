@@ -121,7 +121,7 @@ export default function Dashboard({ user }: { user: User }) {
               <div className="text-[11px] uppercase tracking-[0.15em] text-slate-300 font-bold">
                 {kpi.label}
               </div>
-              <div className="text-3xl font-bold mt-1 text-white">
+              <div className="text-3xl font-bold tabular-nums mt-1 text-white">
                 {kpiValue(kpi.key) || 0}
               </div>
               <div className="text-[11px] text-slate-300 mt-2 font-medium">{kpi.hint}</div>
@@ -139,15 +139,15 @@ export default function Dashboard({ user }: { user: User }) {
           <div className="grid grid-cols-3 gap-3 text-center">
             <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-4">
               <div className="text-[11px] uppercase tracking-wider text-red-300 font-bold">Overdue</div>
-              <div className="text-3xl font-bold text-red-200 mt-1">{aging.overdue}</div>
+              <div className="text-3xl font-bold tabular-nums text-red-200 mt-1">{aging.overdue}</div>
             </div>
             <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-4">
               <div className="text-[11px] uppercase tracking-wider text-amber-300 font-bold">Jatuh Tempo 7 Hari</div>
-              <div className="text-3xl font-bold text-amber-200 mt-1">{aging.due_soon}</div>
+              <div className="text-3xl font-bold tabular-nums text-amber-200 mt-1">{aging.due_soon}</div>
             </div>
             <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-4">
               <div className="text-[11px] uppercase tracking-wider text-emerald-300 font-bold">On Track</div>
-              <div className="text-3xl font-bold text-emerald-200 mt-1">{aging.on_track}</div>
+              <div className="text-3xl font-bold tabular-nums text-emerald-200 mt-1">{aging.on_track}</div>
             </div>
           </div>
         </Panel>
@@ -235,9 +235,9 @@ export default function Dashboard({ user }: { user: User }) {
           <DistributionBars
             total={data.total_findings}
             items={[
-              { label: "Tinggi", value: data.prioritas.Tinggi || 0, color: "bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.5)]" },
-              { label: "Sedang", value: data.prioritas.Sedang || 0, color: "bg-amber-500 shadow-[0_0_10px_rgba(245,158,11,0.5)]" },
-              { label: "Rendah", value: data.prioritas.Rendah || 0, color: "bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.5)]" },
+              { label: "Tinggi", value: data.prioritas.Tinggi || 0, color: "bg-red-500" },
+              { label: "Sedang", value: data.prioritas.Sedang || 0, color: "bg-amber-500" },
+              { label: "Rendah", value: data.prioritas.Rendah || 0, color: "bg-emerald-500" },
             ]}
           />
         </Panel>
@@ -246,11 +246,11 @@ export default function Dashboard({ user }: { user: User }) {
           <DistributionBars
             total={data.total_findings}
             items={[
-              { label: "Open", value: data.findings.Open || 0, color: "bg-blue-500 shadow-[0_0_10px_rgba(59,130,246,0.5)]" },
-              { label: "In Progress", value: data.findings["In Progress"] || 0, color: "bg-cyan-500 shadow-[0_0_10px_rgba(6,182,212,0.5)]" },
-              { label: "Menunggu Verifikasi", value: data.findings["Menunggu Verifikasi"] || 0, color: "bg-purple-500 shadow-[0_0_10px_rgba(168,85,247,0.5)]" },
-              { label: "Perlu Perbaikan", value: data.findings["Perlu Perbaikan"] || 0, color: "bg-amber-500 shadow-[0_0_10px_rgba(245,158,11,0.5)]" },
-              { label: "Closed", value: data.findings.Closed || 0, color: "bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.5)]" },
+              { label: "Open", value: data.findings.Open || 0, color: "bg-blue-500" },
+              { label: "In Progress", value: data.findings["In Progress"] || 0, color: "bg-cyan-500" },
+              { label: "Menunggu Verifikasi", value: data.findings["Menunggu Verifikasi"] || 0, color: "bg-purple-500" },
+              { label: "Perlu Perbaikan", value: data.findings["Perlu Perbaikan"] || 0, color: "bg-amber-500" },
+              { label: "Closed", value: data.findings.Closed || 0, color: "bg-emerald-500" },
             ]}
           />
         </Panel>
@@ -300,7 +300,7 @@ export default function Dashboard({ user }: { user: User }) {
                 <div className="text-[11px] uppercase tracking-wider text-slate-300 font-bold">
                   {status}
                 </div>
-                <div className="text-2xl font-bold text-white mt-1 drop-shadow-sm">{count}</div>
+                <div className="text-2xl font-bold text-white mt-1">{count}</div>
               </div>
             ))}
           </div>
@@ -346,9 +346,9 @@ export default function Dashboard({ user }: { user: User }) {
 
 function HeroChip({ label, value }: { label: string; value: string }) {
   return (
-    <div className="min-w-[140px] rounded-xl border border-white/20 bg-white/10 backdrop-blur-md px-4 py-3 shadow-lg">
+    <div className="min-w-[140px] rounded-xl border border-white/20 bg-white/10 backdrop-blur-md px-4 py-3">
       <div className="text-[11px] uppercase tracking-widest text-teal-200 font-bold">{label}</div>
-      <div className="text-xl font-bold mt-1 text-white drop-shadow-md">{value}</div>
+      <div className="text-xl font-bold tabular-nums mt-1 text-white">{value}</div>
     </div>
   );
 }

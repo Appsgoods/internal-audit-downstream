@@ -344,7 +344,7 @@ export default function AdminSettings({ user }: { user: User }) {
         <button
           disabled={saving}
           type="submit"
-          className="md:col-span-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold rounded-xl py-3 mt-2 transition-all shadow-[0_0_15px_rgba(20,184,166,0.3)] disabled:opacity-50"
+          className="md:col-span-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold rounded-xl py-3 mt-2 transition-all disabled:opacity-50"
         >
           {saving ? "Menyimpan…" : "Tambahkan Pengguna"}
         </button>

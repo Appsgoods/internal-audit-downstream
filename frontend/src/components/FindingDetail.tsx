@@ -403,7 +403,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                     </div>
 
                     <div className="mt-4 space-y-3 text-sm text-slate-200">
-                      <div className="grid grid-cols-2 gap-3 rounded-xl border border-white/5 bg-black/30 p-4 lg:grid-cols-3">
+                      <div className="grid grid-cols-2 gap-3 rounded-xl border border-white/10 bg-black/30 p-4 lg:grid-cols-3">
                         {[
                           ["No. Laporan", finding.no_laporan],
                           ["Periode", finding.periode],
@@ -413,7 +413,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                           ["Nilai Temuan", `Rp ${(finding.nilai_temuan || 0).toLocaleString("id-ID")}`],
                         ].map(([label, value]) => (
                           <div key={label} className="min-w-0">
-                            <div className="text-[11px] font-bold uppercase tracking-widest text-slate-300">{label}</div>
+                            <div className="text-xs font-semibold text-slate-300">{label}</div>
                             <div className="mt-0.5 break-words text-slate-100">{value || "-"}</div>
                           </div>
                         ))}
@@ -511,7 +511,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                   <section id="detail-actionplan" className="scroll-mt-4 rounded-xl border border-white/10 bg-white/[0.03] p-5">
                     <h3 className="text-sm font-bold text-white">PIC, Tindak Lanjut & Bukti</h3>
                     {plans.length === 0 ? (
-                      <div className="text-sm italic text-slate-400">Belum ada data PIC.</div>
+                      <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-slate-300"><AppIcon name="list" className="h-8 w-8 text-slate-500" />Belum ada action plan / PIC untuk temuan ini.</div>
                     ) : (
                       <div className="space-y-3">
                         {plans.map((ap) => (
@@ -534,7 +534,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                         type="button"
                                         disabled={planBusy !== null}
                                         onClick={() => updateActionPlan(ap.id, "Jalan")}
-                                        className="rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-slate-200 transition-colors hover:bg-white/10 disabled:opacity-50"
+                                        className="inline-flex min-h-[40px] items-center rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-slate-200 transition-colors hover:bg-white/10 disabled:opacity-50"
                                       >
                                         {planBusy === ap.id ? "Memproses..." : "Mulai / Proses"}
                                       </button>
@@ -543,7 +543,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                       type="button"
                                       disabled={planBusy !== null}
                                       onClick={() => updateActionPlan(ap.id, "Selesai")}
-                                      className="rounded-lg bg-teal-600 px-3 py-2 text-xs font-bold text-white hover:bg-teal-500 disabled:opacity-50"
+                                      className="inline-flex min-h-[40px] items-center rounded-lg bg-teal-600 px-3 py-2 text-xs font-bold text-white hover:bg-teal-500 disabled:opacity-50"
                                     >
                                       {planBusy === ap.id ? "Memproses..." : "Kirim Verifikasi"}
                                     </button>
@@ -555,7 +555,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                       type="button"
                                       disabled={planBusy !== null}
                                       onClick={() => updateActionPlan(ap.id, "Terverifikasi")}
-                                      className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                                      className="inline-flex min-h-[40px] items-center rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
                                     >
                                       {planBusy === ap.id ? "Memproses..." : "Verifikasi"}
                                     </button>
@@ -563,7 +563,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                       type="button"
                                       disabled={planBusy !== null}
                                       onClick={() => { setReturnNote(""); setReturnPlanId(ap.id); }}
-                                      className="rounded-lg border border-amber-500/40 bg-transparent px-3 py-2 text-xs font-bold text-amber-200 transition-colors hover:bg-amber-500/10 disabled:opacity-50"
+                                      className="inline-flex min-h-[40px] items-center rounded-lg border border-amber-500/40 bg-transparent px-3 py-2 text-xs font-bold text-amber-200 transition-colors hover:bg-amber-500/10 disabled:opacity-50"
                                     >
                                       Kembalikan
                                     </button>
@@ -573,7 +573,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                   <button
                                     onClick={() => triggerUpload(ap.id)}
                                     disabled={uploading === ap.id}
-                                    className="rounded-lg border border-teal-500/40 bg-transparent px-4 py-2 text-xs font-bold text-teal-200 transition-colors hover:bg-teal-500/10 disabled:opacity-50"
+                                    className="inline-flex min-h-[40px] items-center rounded-lg border border-teal-500/40 bg-transparent px-4 py-2 text-xs font-bold text-teal-200 transition-colors hover:bg-teal-500/10 disabled:opacity-50"
                                   >
                                     {uploading === ap.id ? "Mengunggah..." : "Upload Bukti"}
                                   </button>
@@ -584,11 +584,11 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                             {/* Bukti untuk Action Plan ini */}
                             {(finding.evidence_files ?? []).filter((ev) => (ev as { action_plan_id?: string }).action_plan_id === ap.id).length > 0 && (
                               <div className="mt-3 space-y-2 border-t border-white/10 pt-3">
-                                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Bukti terlampir</div>
+                                <div className="text-xs font-semibold text-slate-300">Bukti terlampir</div>
                                 {(finding.evidence_files ?? [])
                                   .filter((ev) => (ev as { action_plan_id?: string }).action_plan_id === ap.id)
                                   .map((ev) => (
-                                    <div key={ev.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/5 bg-black/20 p-2.5">
+                                    <div key={ev.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/20 p-2.5">
                                       <span className="flex min-w-0 items-center gap-2 text-sm text-slate-200">
                                         <AppIcon name="paperclip" className="h-4 w-4 shrink-0 text-teal-300" />
                                         <span className="min-w-0">
@@ -599,12 +599,12 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                         </span>
                                       </span>
                                       <div className="flex items-center gap-2">
-                                        <button onClick={() => downloadEvidence(ev.id, ev.file_name)} className="rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-500">Buka</button>
+                                        <button onClick={() => downloadEvidence(ev.id, ev.file_name)} className="inline-flex min-h-[36px] items-center rounded-lg bg-teal-600 px-3 py-2 text-xs font-bold text-white hover:bg-teal-500">Buka</button>
                                         {canReview && finding.status !== "Closed" && ap.status !== "Terverifikasi" && ap.status !== "Selesai" && (
                                           <button
                                             onClick={() => deleteEvidence(ev.id, ev.file_name)}
                                             disabled={evidenceBusy === ev.id}
-                                            className="rounded-lg border border-red-500/40 px-3 py-1.5 text-xs font-bold text-red-300 hover:bg-red-500/20 disabled:opacity-50"
+                                            className="inline-flex min-h-[36px] items-center rounded-lg border border-red-500/40 px-3 py-2 text-xs font-bold text-red-300 hover:bg-red-500/20 disabled:opacity-50"
                                           >
                                             {evidenceBusy === ev.id ? "..." : "Hapus"}
                                           </button>
@@ -630,7 +630,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                           aria-label="Filter jenis aktivitas"
                           value={activityFilter}
                           onChange={(e) => setActivityFilter(e.target.value)}
-                          className="rounded-lg border border-white/10 bg-black/30 px-2 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-teal-400"
+                          className="min-h-[36px] rounded-lg border border-white/10 bg-black/30 px-2 py-2 text-xs text-slate-200 focus:outline-none focus:border-teal-400"
                         >
                           <option value="semua">Semua jenis</option>
                           {activityTypes.map((type) => (
@@ -640,7 +640,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                         <button
                           type="button"
                           onClick={() => setShowActivities((v) => !v)}
-                          className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-bold text-slate-200 transition-colors hover:bg-white/10 flex items-center"
+                          className="flex min-h-[36px] items-center rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-slate-200 transition-colors hover:bg-white/10"
                         >
                           <span className="flex items-center gap-1.5">
                             {showActivities ? "Sembunyikan" : "Tampilkan"}
@@ -650,11 +650,11 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                       </div>
                     </div>
                     {!showActivities ? (
-                      <div className="text-sm italic text-slate-400">Riwayat aktivitas disembunyikan. Klik "Tampilkan" untuk melihatnya ({shownActivities.length} sesuai filter).</div>
+                      <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-slate-300"><AppIcon name="history" className="h-8 w-8 text-slate-500" />Riwayat aktivitas disembunyikan. Klik "Tampilkan" untuk melihatnya ({shownActivities.length} sesuai filter).</div>
                     ) : combinedActivities.length === 0 ? (
-                      <div className="text-sm italic text-slate-400">Belum ada aktivitas.</div>
+                      <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-slate-300"><AppIcon name="history" className="h-8 w-8 text-slate-500" />Belum ada aktivitas.</div>
                     ) : shownActivities.length === 0 ? (
-                      <div className="text-sm italic text-slate-400">Tidak ada aktivitas untuk jenis ini. Coba filter lain, atau pilih "Semua jenis".</div>
+                      <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-slate-300"><AppIcon name="history" className="h-8 w-8 text-slate-500" />Tidak ada aktivitas untuk jenis ini. Coba filter lain, atau pilih "Semua jenis".</div>
                     ) : (
                       <ol className="relative space-y-3 border-l border-white/10 pl-4">
                         {shownActivities.map((activity) => (
@@ -679,7 +679,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                       <h3 className="text-sm font-bold text-white">Riwayat Versi</h3>
                       <p className="mb-3 text-[11px] text-slate-400">Snapshot otomatis tersimpan setiap kali temuan diedit. Admin dapat memulihkan versi sebelumnya.</p>
                       {versions.length === 0 ? (
-                        <div className="text-sm italic text-slate-400">Belum ada versi tersimpan.</div>
+                        <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-slate-300"><AppIcon name="history" className="h-8 w-8 text-slate-500" />Belum ada versi tersimpan.</div>
                       ) : (
                         <div className="divide-y divide-white/5">
                           {versions.map((v) => (
@@ -692,7 +692,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                 <button
                                   onClick={() => restoreVersion(v.id)}
                                   disabled={versionBusy === v.id}
-                                  className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-white/10 disabled:opacity-50"
+                                  className="inline-flex min-h-[36px] items-center rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-white/10 disabled:opacity-50"
                                 >
                                   {versionBusy === v.id ? "Memulihkan..." : "Pulihkan"}
                                 </button>
@@ -729,7 +729,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                 <div className={`${discussionOpen ? "flex min-h-0 flex-1 flex-col" : "hidden"} lg:flex lg:min-h-0 lg:flex-1 lg:flex-col`}>
                 <div className="flex-1 space-y-3 overflow-y-auto p-4">
                   {comments.length === 0 ? (
-                    <div className="py-10 text-center text-xs italic text-slate-400">Belum ada komentar. Mulai diskusi di bawah.</div>
+                    <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-slate-300"><AppIcon name="fileText" className="h-8 w-8 text-slate-500" />Belum ada komentar. Mulai diskusi di bawah.</div>
                   ) : (
                     comments.map((c) => (
                       <div key={c.id} className="flex gap-3">
@@ -746,7 +746,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                           {c.edited_at && <span className="text-[11px] text-slate-400"> • diedit</span>}
                           <div className="mt-1.5 flex gap-3">
                             {(c.user_id === user.id || user.role === "Admin") && (
-                              <button type="button" onClick={() => { setEditingCommentId(c.id); setNewComment(c.content); }} className="text-[11px] font-bold text-amber-300">Edit</button>
+                              <button type="button" onClick={() => { setEditingCommentId(c.id); setNewComment(c.content); }} className="inline-flex min-h-[36px] items-center px-2 text-[11px] font-bold text-amber-300">Edit</button>
                             )}
                             {(c.user_id === user.id || user.role === "Admin" || user.role === "Auditor") && (
                               <button
@@ -766,7 +766,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                     }
                                   },
                                 })}
-                                className="text-[11px] font-bold text-red-300"
+                                className="inline-flex min-h-[36px] items-center px-2 text-[11px] font-bold text-red-300"
                               >
                                 Hapus
                               </button>

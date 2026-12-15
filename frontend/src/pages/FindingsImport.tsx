@@ -373,7 +373,7 @@ export default function FindingsImport({ user }: { user: User }) {
               type="button"
               onClick={() => void handleImport()}
               disabled={!file || uploading || parsing}
-              className="bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold rounded-xl px-8 py-3 shadow-[0_0_15px_rgba(20,184,166,0.3)] transition-all disabled:opacity-50"
+              className="bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold rounded-xl px-8 py-3 transition-all disabled:opacity-50"
             >
               {uploading ? "Mengimpor…" : "Import"}
             </button>

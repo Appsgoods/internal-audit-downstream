@@ -35,7 +35,7 @@ export default function ToastHost() {
         <div
           key={t.id}
           role="status"
-          className={`pointer-events-auto flex items-start gap-3 rounded-xl border px-4 py-3 text-sm shadow-2xl backdrop-blur-xl animate-fadeIn ${STYLES[t.kind] ?? STYLES.info}`}
+          className={`pointer-events-auto flex items-start gap-3 rounded-xl border px-4 py-3 text-sm shadow-xl backdrop-blur-md animate-fadeIn ${STYLES[t.kind] ?? STYLES.info}`}
         >
           <span className="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-white/15">
             <AppIcon name={ICONS[t.kind] ?? "info"} className="h-3.5 w-3.5" />

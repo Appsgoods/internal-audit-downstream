@@ -51,18 +51,11 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
   const initials = user.nama.split(" ").map((s) => s[0]).slice(0, 2).join("").toUpperCase();
 
   return (
-    <div
-      className="h-screen flex overflow-hidden bg-[#0a111a] bg-cover bg-center"
-      style={{
-        backgroundImage: "url('/assets/bg-factory.jpg')",
-      }}
-    >
-      {/* Overlay Gelap Global */}
-      <div className="absolute inset-0 bg-[#0a111a]/85 z-0 pointer-events-none"></div>
+    <div className="h-screen flex overflow-hidden bg-[#0a111a]">
 
       {/* Sidebar Kaca */}
       <aside className={`fixed lg:relative inset-y-0 left-0 z-50 w-72 glass-panel border-r border-white/10 flex flex-col transition-transform duration-300 ${sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
-        <div className="px-5 py-4 flex items-center gap-3 border-b border-white/5">
+        <div className="px-5 py-4 flex items-center gap-3 border-b border-white/10">
           {logoError ? (
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-500/10 border border-teal-500/30 text-sm font-bold text-teal-300">
               IA
@@ -104,7 +97,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
 
         <div className="p-5 border-t border-white/10 bg-black/20">
           <div className="flex items-center gap-4 mb-5">
-            <div className="w-11 h-11 rounded-full bg-teal-900 border-2 border-teal-500 flex items-center justify-center text-white font-bold text-sm shadow-[0_0_10px_rgba(20,184,166,0.4)]">
+            <div className="w-11 h-11 rounded-full bg-teal-900 border-2 border-teal-500 flex items-center justify-center text-white font-bold text-sm">
               {initials}
             </div>
             <div className="min-w-0 flex-1">
@@ -123,7 +116,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 relative z-10">
-        <header className="h-20 border-b border-white/10 bg-[#0d1f2d]/70 backdrop-blur-md flex items-center justify-between px-6 lg:px-10 sticky top-0 z-30">
+        <header className="h-20 border-b border-white/10 bg-[#0d1f2d]/80 backdrop-blur-md flex items-center justify-between px-6 lg:px-10 sticky top-0 z-30">
           <div className="flex items-center gap-4">
             <button onClick={() => setSidebarOpen(true)} className="lg:hidden flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-white" aria-label="Buka menu"><AppIcon name="menu" className="h-5 w-5" /></button>
             <div>

@@ -65,8 +65,6 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
       style={{ backgroundImage: "url('/assets/bg-factory.jpg')", backgroundSize: "cover", backgroundPosition: "center" }}
     >
       <div className="absolute inset-0 bg-gradient-to-br from-[#071019]/95 via-[#0a111a]/90 to-[#0d2b2b]/90" />
-      <div className="absolute -left-24 top-1/4 h-72 w-72 rounded-full bg-teal-500/20 blur-3xl" />
-      <div className="absolute -bottom-24 right-0 h-80 w-80 rounded-full bg-emerald-500/10 blur-3xl" />
 
       <div className="relative z-10 grid w-full max-w-5xl overflow-hidden rounded-3xl border border-white/10 bg-white/[0.02] shadow-2xl lg:grid-cols-2">
         {/* Branding */}
@@ -183,7 +181,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 py-3 font-bold text-white shadow-[0_0_20px_rgba(20,184,166,0.25)] transition-all hover:from-teal-500 hover:to-emerald-500 disabled:opacity-50"
+              className="w-full rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 py-3 font-bold text-white transition-all hover:from-teal-500 hover:to-emerald-500 disabled:opacity-50"
             >
               {loading ? "Memproses..." : isRegister ? "Daftar sebagai PIC" : "Masuk"}
             </button>

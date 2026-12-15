@@ -5,7 +5,7 @@ import { notify } from "../lib/toast";
 import type { Finding, User } from "../types";
 import FindingDetail from "../components/FindingDetail";
 import StatusPill from "../components/StatusPill";
-import { Spinner } from "../components/icons";
+import AppIcon, { Spinner } from "../components/icons";
 import ConfirmDialog from "../components/ConfirmDialog";
 
 type ListResponse = { data: Finding[]; page: number; total_pages: number; };
@@ -200,7 +200,7 @@ export default function FindingsList({ user }: { user: User }) {
           {canCreate && !showArchived && (
             <button
               onClick={() => { setShowForm(!showForm); setEditData(null); }}
-              className="bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl px-5 py-2.5 shadow-[0_0_15px_rgba(20,184,166,0.3)] transition-all"
+              className="bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl px-5 py-2.5 transition-all"
             >
               {showForm ? "Tutup Form" : "+ Tambah Temuan"}
             </button>
@@ -282,7 +282,7 @@ export default function FindingsList({ user }: { user: User }) {
                     </div>
                   </td></tr>
               ) : items.length === 0 ? (
-                <tr><td colSpan={5} className="p-10 text-center text-slate-300">Tidak ada temuan yang ditemukan.</td></tr>
+                <tr><td colSpan={5} className="p-10"><div className="flex flex-col items-center gap-2 text-center text-slate-300"><AppIcon name="list" className="h-8 w-8 text-slate-500" />Tidak ada temuan yang ditemukan.</div></td></tr>
               ) : (
                 items.map((f) => (
                   <tr key={f.id} className="hover:bg-white/5 transition-colors">
@@ -572,8 +572,8 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
         <input type="date" required value={form.target_tanggal} onChange={e => setForm({...form, target_tanggal: e.target.value})} className={inputClass} style={{colorScheme: "dark"}} />
       </div>
 
-      <div className="md:col-span-2 flex gap-3 mt-4">
-        <button type="submit" disabled={saving || !!masterError} className="flex-1 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold rounded-xl py-3 shadow-[0_0_15px_rgba(20,184,166,0.3)] transition-all">
+      <div className="md:col-span-2 sticky bottom-4 z-10 flex gap-3 rounded-xl border border-white/10 bg-[#0d1f2d]/95 p-3 shadow-xl backdrop-blur-md">
+        <button type="submit" disabled={saving || !!masterError} className="flex-1 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold rounded-xl py-3 transition-all">
           {saving ? "Menyimpan..." : "Simpan Data"}
         </button>
         <button type="button" onClick={onCancel} className="bg-white/10 hover:bg-white/20 px-8 rounded-xl text-white font-bold transition-all">
