@@ -38,7 +38,7 @@ Template mengikuti format file asli (27 kolom: No, Team Leader, Pembuat Issue, T
 | Nilai Temuan (Rp) | `findings.nilai_temuan` | Tidak | Angka, boleh format `Rp 1.500.000`. Kosong = 0 |
 | Rekomendasi Audit dan Tindakan Perbaikan (Kesepakatan dengan Auditee saat Closing Audit) | `findings.rekomendasi` (+ action plan) | Tidak | Menjadi isi action plan pertama temuan |
 | Due Date | `action_plans.target_tanggal` | Tidak | `YYYY-MM-DD`, `DD/MM/YYYY`, atau `27 Jul 2026`. **Kosong → target diisi dari kolom Today, lalu Tanggal, lalu tanggal import (dengan peringatan)** |
-| IA Follow Up (on Progress/Done) | `findings.follow_up_status` | Tidak | Kosong = `Progress`. Isi `Done` untuk temuan selesai |
+| IA Follow Up (on Progress/Done) | `findings.follow_up_status` (+ status temuan) | Tidak | Kosong/`Progress` = temuan **Open**, action plan `Belum Jalan` (menunggu tindak lanjut & verifikasi normal). **`Done` = temuan langsung Closed** dan action plan `Terverifikasi` |
 | Departemen yang Bertanggung Jawab | `findings.department` | Tidak | |
 | PIC Yang Bertanggung Jawab | `findings.pic_name` | Tidak | Nama PIC (label jabatan seperti "Manager Produksi & Marketing" ikut tersimpan apa adanya). Jika cocok dengan pengguna PIC aktif, action plan tertugaskan kepadanya; jika tidak, tertugaskan sementara ke pengimpor (muncul sebagai peringatan) |
 | Respond Update dari Manajemen dan Estimasi Penyelesaian | `findings.management_response` | Tidak | |
@@ -53,6 +53,7 @@ Template mengikuti format file asli (27 kolom: No, Team Leader, Pembuat Issue, T
 
 - **Satu file = satu transaksi.** Semua baris divalidasi terlebih dahulu. Jika ada satu baris saja yang tidak valid, **seluruh file ditolak** (Baru: 0, Di-update: 0) dan semua kesalahan ditampilkan sekaligus — perbaiki file memakai tombol **Download Hasil Gagal (Excel)**, lalu import ulang file yang sudah diperbaiki.
 - **Dedup (anti-duplikat):** temuan dikenali dari kombinasi **No. Laporan + Urutan + Judul** (huruf besar/kecil dan spasi di tepi diabaikan). Bila sudah ada, hanya field follow-up-nya yang diperbarui (IA Follow Up, Respond Update, Tanggal Done, Departemen, PIC) — data inti tidak ditimpa dan **tidak dibuat duplikat**. Bila belum ada, temuan baru dibuat beserta 1 action plan dari kolom Rekomendasi dan Due Date.
+- **Status dari IA Follow Up:** baris `Done` menghasilkan temuan **Closed** dengan action plan **Terverifikasi** (berlaku juga saat re-upload: temuan existing yang barisnya kini Done akan ditutup). Baris `Progress`/kosong menghasilkan temuan **Open** dengan action plan `Belum Jalan` — status temuan existing tidak diubah oleh baris Progress, jadi alur tindak lanjut PIC → verifikasi auditor tetap berjalan normal.
 - Baris yang No. Laporan **dan** Judulnya sama-sama kosong dilewati (baris kosong/catatan/footer).
 - **Gagal** pada ringkasan adalah jumlah **baris unik** yang gagal validasi. Tabel baris gagal mengelompokkan semua alasan per baris.
 

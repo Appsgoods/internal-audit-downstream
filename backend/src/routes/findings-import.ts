@@ -36,6 +36,9 @@ const app = new Hono<Env>();
 // db.batch() D1 (transaksional per file: gagal di tengah = rollback semua).
 // Dedup per No.Laporan + Urutan + Judul (trim + lowercase): yang sudah ada hanya
 // diperbarui field follow-up-nya; yang baru dibuat + 1 action plan.
+// Aturan status: IA Follow Up "Done" -> temuan Closed (action plan Terverifikasi);
+// selain itu temuan baru Open dengan plan Belum Jalan (menunggu verifikasi normal).
+// Pada jalur update, Done menutup temuan existing; Progress tidak mengubah status.
 // Format file asli memakai 27 kolom (No, Team Leader, ..., Tipe Risiko, Kategori
 // Risiko); kolom di luar mapping diabaikan. Due Date pada file asli sering kosong:
 // target tanggal action plan jatuh ke kolom "Today", lalu Tanggal audit, lalu
@@ -430,28 +433,50 @@ app.post("/", async (c) => {
 
     if (existing) {
       // Sudah ada: perbarui field follow-up saja, jangan duplikat, jangan timpa data inti.
-      statements.push(db.prepare(
-        `UPDATE findings SET
-           follow_up_status = COALESCE(NULLIF(?, ''), follow_up_status),
-           management_response = COALESCE(NULLIF(?, ''), management_response),
-           done_date = COALESCE(NULLIF(?, ''), done_date),
-           department = COALESCE(NULLIF(?, ''), department),
-           pic_name = COALESCE(NULLIF(?, ''), pic_name),
-           updated_at = ?
-         WHERE id = ? AND archived_at IS NULL`
-      ).bind(
+      // Pengecualian status (sesuai aturan import): IA Follow Up Done menutup
+      // temuan (Closed + action plan aktif Terverifikasi); Progress tidak
+      // mengubah status sama sekali (temuan tetap terbuka untuk verifikasi normal).
+      const updateSets = [
+        "follow_up_status = COALESCE(NULLIF(?, ''), follow_up_status)",
+        "management_response = COALESCE(NULLIF(?, ''), management_response)",
+        "done_date = COALESCE(NULLIF(?, ''), done_date)",
+        "department = COALESCE(NULLIF(?, ''), department)",
+        "pic_name = COALESCE(NULLIF(?, ''), pic_name)",
+      ];
+      const updateBinds: unknown[] = [
         r.followUpStatusRaw,
         r.managementResponse,
         r.doneDate ?? "",
         r.department,
         r.picName,
-        now,
-        existing.id
-      ));
+      ];
+      if (r.isDone) {
+        updateSets.push(
+          "status = 'Closed'",
+          "closed_by = ?",
+          "closed_at = COALESCE(closed_at, ?)",
+          "verified_by = COALESCE(verified_by, ?)",
+          "verified_at = COALESCE(verified_at, ?)"
+        );
+        updateBinds.push(user.id, now, user.id, now);
+      }
+      updateSets.push("updated_at = ?");
+      updateBinds.push(now, existing.id);
+      statements.push(db.prepare(
+        `UPDATE findings SET ${updateSets.join(", ")} WHERE id = ? AND archived_at IS NULL`
+      ).bind(...updateBinds));
+      if (r.isDone) {
+        statements.push(db.prepare(
+          `UPDATE action_plans
+           SET status = 'Terverifikasi', verified_by = COALESCE(verified_by, ?),
+               verified_at = COALESCE(verified_at, ?), updated_at = ?
+           WHERE finding_id = ? AND archived_at IS NULL AND status != 'Terverifikasi'`
+        ).bind(user.id, now, now, existing.id));
+      }
       statements.push(db.prepare(
         `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
-         VALUES (?, ?, ?, ?, 'FINDING_IMPORT_UPDATE', ?, NULL, ?)`
-      ).bind(crypto.randomUUID(), existing.id, user.id, user.role, `Follow-up diperbarui melalui import massal (${fileName}, baris ${r.rowNumber})`, now));
+         VALUES (?, ?, ?, ?, 'FINDING_IMPORT_UPDATE', ?, ?, ?)`
+      ).bind(crypto.randomUUID(), existing.id, user.id, user.role, `Follow-up diperbarui melalui import massal (${fileName}, baris ${r.rowNumber})${r.isDone ? "; status ditutup (Done)" : ""}`, r.isDone ? "Closed" : null, now));
       statements.push(logStatement(
         "IMPORT_FINDING_UPDATED",
         `Import massal memperbarui follow-up temuan: ${r.reportNumber} — ${r.title} (file ${fileName}, baris ${r.rowNumber})`,
@@ -464,8 +489,10 @@ app.post("/", async (c) => {
     const findingId = crypto.randomUUID();
     const planId = crypto.randomUUID();
     const nomor = `IA-IMP-${now.slice(0, 10).replace(/-/g, "")}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-    const findingStatus = r.isDone ? "Menunggu Verifikasi" : "Open";
-    const planStatus = r.isDone ? "Selesai" : "Belum Jalan";
+    // Aturan status import: Done -> Closed (plan Terverifikasi); selain itu
+    // Open dengan plan Belum Jalan, menunggu tindak lanjut & verifikasi normal.
+    const findingStatus = r.isDone ? "Closed" : "Open";
+    const planStatus = r.isDone ? "Terverifikasi" : "Belum Jalan";
     const periode = r.auditDate ? r.auditDate.slice(0, 7) : now.slice(0, 7);
 
     statements.push(db.prepare(
@@ -473,8 +500,8 @@ app.post("/", async (c) => {
          (id, nomor, no_laporan, urutan, periode, nama_pt, judul, deskripsi, faktor_penyebab,
           indikasi_risiko, rekomendasi, action_plan, prioritas, risk_level, tipe_risiko, nilai_temuan,
           status, follow_up_status, management_response, department, pic_name, done_date, tanggal_audit,
-          created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          created_by, created_at, updated_at, verified_by, verified_at, closed_by, closed_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).bind(
       findingId,
       nomor,
@@ -501,12 +528,16 @@ app.post("/", async (c) => {
       r.auditDate,
       user.id,
       now,
-      now
+      now,
+      r.isDone ? user.id : null,
+      r.isDone ? now : null,
+      r.isDone ? user.id : null,
+      r.isDone ? now : null
     ));
     statements.push(db.prepare(
-      `INSERT INTO action_plans (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, created_at, updated_at)
-       VALUES (?, ?, ?, 'Korektif', ?, ?, ?, ?, ?)`
-    ).bind(planId, findingId, r.recommendation || r.title, r.picId, r.dueDate, planStatus, now, now));
+      `INSERT INTO action_plans (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, verified_by, verified_at, created_at, updated_at)
+       VALUES (?, ?, ?, 'Korektif', ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(planId, findingId, r.recommendation || r.title, r.picId, r.dueDate, planStatus, r.isDone ? user.id : null, r.isDone ? now : null, now, now));
     statements.push(db.prepare(
       `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
        VALUES (?, ?, ?, ?, 'FINDING_CREATE', ?, ?, ?)`
