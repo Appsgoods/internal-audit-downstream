@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api, apiDownload } from "../lib/api";
 import { notify } from "../lib/toast";
 import type { Finding, User } from "../types";
@@ -186,6 +186,14 @@ export default function FindingsList({ user }: { user: User }) {
             >
               {showArchived ? "Lihat Aktif" : "Lihat Arsip"}
             </button>
+          )}
+          {canCreate && !showArchived && (
+            <Link
+              to="/findings/import"
+              className="bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 font-bold rounded-xl px-4 py-2.5 text-sm transition-all"
+            >
+              Import Temuan
+            </Link>
           )}
           {canCreate && !showArchived && (
             <button

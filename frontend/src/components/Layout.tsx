@@ -18,6 +18,7 @@ type Notification = {
 const NAV_ITEMS = [
   { to: "/", label: "Dashboard", icon: "▦", end: true, roles: ["Admin", "Auditor", "PIC"] },
   { to: "/findings", label: "Temuan", icon: "☷", end: false, roles: ["Admin", "Auditor", "PIC"] },
+  { to: "/findings/import", label: "Import Temuan", icon: "⇪", end: false, roles: ["Admin", "Auditor"] },
   { to: "/audit-logs", label: "Audit Log", icon: "≣", end: false, roles: ["Admin", "Auditor"] },
   { to: "/admin", label: "Admin", icon: "◎", end: false, roles: ["Admin"] },
 ];
@@ -25,6 +26,7 @@ const NAV_ITEMS = [
 const PAGE_META: Record<string, { title: string; subtitle: string }> = {
   "/": { title: "Executive Dashboard", subtitle: "Ringkasan kondisi tindak lanjut audit" },
   "/findings": { title: "Daftar Temuan", subtitle: "Kelola temuan audit dan action plan" },
+  "/findings/import": { title: "Import Temuan", subtitle: "Import massal temuan dari Excel / CSV" },
   "/audit-logs": { title: "Audit Trail", subtitle: "Rekam jejak seluruh aktivitas sistem" },
   "/admin": { title: "Admin Settings", subtitle: "Kelola user dan pengaturan sistem" },
 };

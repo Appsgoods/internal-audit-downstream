@@ -5,6 +5,7 @@ import ToastHost from "./components/ToastHost";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import FindingsList from "./pages/FindingsList";
+import FindingsImport from "./pages/FindingsImport";
 import AdminSettings from "./pages/AdminSettings";
 import { api, getToken, setToken } from "./lib/api";
 import type { User } from "./types";
@@ -62,6 +63,9 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Dashboard user={user} />} />
         <Route path="/findings" element={<FindingsList user={user} />} />
+        {user.role !== "PIC" && (
+          <Route path="/findings/import" element={<FindingsImport user={user} />} />
+        )}
         {user.role === "Admin" && (
           <Route path="/admin" element={<AdminSettings user={user} />} />
         )}
