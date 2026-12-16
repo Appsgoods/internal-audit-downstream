@@ -6,7 +6,7 @@ import { writeLog } from "../lib/audit";
 import { createNotification } from "../lib/notifications";
 import { UNASSIGNED_PIC_EMAIL } from "../lib/findings-import";
 import { generateResetToken, hashResetToken, resetTokenExpiry } from "../lib/password-reset";
-import { resolveAppBaseUrl } from "../lib/email";
+import { resolveAppBaseUrl } from "../lib/appUrl";
 
 const app = new Hono<Env>();
 
@@ -292,7 +292,6 @@ app.post("/action-plans/reassign-unassigned", async (c) => {
   if (reassigned > 0) {
     await writeLog(c.env.DB, user, "REASSIGN_UNASSIGNED_PLANS", `Menetapkan ${reassigned} action plan yang belum ditentukan kepada ${pic.nama}`);
     await createNotification(c.env.DB, {
-      env: c.env,
       userId: toPicId,
       type: "PLAN_ASSIGNED",
       title: "Action Plan ditugaskan (massal)",

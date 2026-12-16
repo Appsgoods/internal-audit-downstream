@@ -13,7 +13,6 @@ import commentsRoutes from "./routes/comments";
 import evidenceRoutes from "./routes/evidence";
 import notificationRoutes from "./routes/notifications";
 import settingsRoutes from "./routes/settings";
-import { sendNotificationEmail } from "./lib/email";
 
 const app = new Hono<Env>();
 
@@ -91,7 +90,7 @@ app.onError((err, c) => {
 import { getCutoffWindow, getJakartaDateParts, periodsToBackfill, previousPeriod } from "./lib/cutoff";
 export { getCutoffWindow, getJakartaDateParts, previousPeriod };
 
-async function createDeadlineNotifications(db: D1Database, nowIso: string, env?: Env["Bindings"]) {
+async function createDeadlineNotifications(db: D1Database, nowIso: string) {
   const j = getJakartaDateParts(new Date(nowIso));
   const today = `${j.year}-${String(j.month).padStart(2,"0")}-${j.day}`;
   const soon = new Date(Date.parse(`${today}T00:00:00.000Z`) + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -128,14 +127,6 @@ async function createDeadlineNotifications(db: D1Database, nowIso: string, env?:
         `INSERT INTO notifications (id, user_id, finding_id, action_plan_id, type, title, message, is_read, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`
       ).bind(crypto.randomUUID(), recipientId, row.finding_id, row.id, type, title, message, nowIso).run();
-      // Salinan email best-effort (aktif hanya bila email terkonfigurasi).
-      if (env) {
-        const rec = await db.prepare("SELECT email FROM users WHERE id = ? AND is_active = 1")
-          .bind(recipientId).first<{ email: string }>();
-        if (rec?.email) {
-          await sendNotificationEmail(env, rec.email, title, message, row.finding_id);
-        }
-      }
     }
   }
 }
@@ -267,7 +258,7 @@ const worker = {
     })());
 
     // Notifikasi jatuh tempo/overdue (dedupe harian per action plan + type).
-    ctx.waitUntil(createDeadlineNotifications(env.DB, scheduledAt.toISOString(), env));
+    ctx.waitUntil(createDeadlineNotifications(env.DB, scheduledAt.toISOString()));
   },
 };
 

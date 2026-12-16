@@ -126,7 +126,6 @@ export default function App() {
       <>
         <Routes>
           <Route path="/login" element={<Login onLogin={setUser} />} />
-          <Route path="/forgot-password" element={<ResetPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>

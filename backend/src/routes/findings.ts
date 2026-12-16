@@ -487,7 +487,6 @@ app.post("/", async (c) => {
   for (const uniquePicId of [...new Set(planInputs.map((p) => p.pic_id))]) {
     const firstPlanIdx = planInputs.findIndex((p) => p.pic_id === uniquePicId);
     await createNotification(c.env.DB, {
-      env: c.env,
       userId: uniquePicId,
       findingId,
       actionPlanId: planIds[firstPlanIdx],
@@ -613,7 +612,6 @@ app.patch("/:id", async (c) => {
   await writeLog(c.env.DB, user, "EDIT_FINDING", `Mengedit temuan ${findingAuditLabel(editRef)}`, id);
   if (picId !== undefined && plan) {
     await createNotification(c.env.DB, {
-      env: c.env,
       userId: picId,
       findingId: id,
       actionPlanId: plan.id,
@@ -703,7 +701,6 @@ app.post("/:id/workflow", async (c) => {
     const verifyRef = await getFindingRef(c.env.DB, id);
     await writeLog(c.env.DB, user, "VERIFY_FINDING", `Memverifikasi dan menutup temuan ${findingAuditLabel(verifyRef)}`, id);
     await createNotification(c.env.DB, {
-      env: c.env,
       userId: finding.created_by,
       findingId: id,
       type: "FINDING_CLOSED",
@@ -746,7 +743,6 @@ app.post("/:id/workflow", async (c) => {
     await writeLog(c.env.DB, user, "REOPEN_FINDING", `Membuka kembali temuan ${findingAuditLabel(reopenRef)}`, id);
     if (finding.created_by) {
       await createNotification(c.env.DB, {
-      env: c.env,
         userId: finding.created_by,
         findingId: id,
         type: "FINDING_REOPENED",
@@ -795,7 +791,6 @@ app.post("/:id/workflow", async (c) => {
   for (const row of picRows.results ?? []) recipients.add(row.pic_id);
   for (const recipient of recipients) {
     await createNotification(c.env.DB, {
-      env: c.env,
       userId: recipient,
       findingId: id,
       type: "FINDING_REVISION",
@@ -906,7 +901,6 @@ app.post("/:id/action-plans", async (c) => {
       VALUES (?, ?, ?, ?, 'PLAN_CREATED', ?, 'Belum Jalan', ?)`).bind(crypto.randomUUID(), planId, user.id, user.role, `Action Plan dibuat: ${tindakan.slice(0, 120)}`, now),
   ]);
   await createNotification(c.env.DB, {
-      env: c.env,
     userId: picId, findingId, actionPlanId: planId, type: "PLAN_ASSIGNED",
     title: "Action Plan baru",
     message: `${finding.judul} (${finding.nomor}) — target ${targetTanggal}.`,
@@ -986,7 +980,6 @@ app.post("/:id/action-plans/split", async (c) => {
 
   for (const picId of new Set(normalized.map((r) => r.pic_id))) {
     await createNotification(c.env.DB, {
-      env: c.env,
       userId: picId, findingId, type: "PLAN_ASSIGNED",
       title: "Action Plan baru",
       message: `${finding.judul} (${finding.nomor}) — hasil pemecahan action plan.`,
@@ -1079,7 +1072,6 @@ app.patch("/:id/action-plans/:planId", async (c) => {
     const editRef = await getFindingRef(c.env.DB, findingId);
     if (newPicId && newPicId !== plan.pic_id) {
       await createNotification(c.env.DB, {
-      env: c.env,
         userId: newPicId, findingId, actionPlanId: planId, type: "PLAN_ASSIGNED",
         title: "Action Plan ditugaskan kepada Anda",
         message: `${editRef?.judul || "Temuan"} (${editRef?.no_laporan || "-"}) — silakan periksa tindak lanjut Anda.`,
@@ -1165,7 +1157,6 @@ app.patch("/:id/action-plans/:planId", async (c) => {
   const notificationKind = getActionPlanNotificationKind(isPic, nextStatus);
   if (notificationKind === "SUBMISSION") {
     await notifyRoles(c.env.DB, ["Admin", "Auditor"], {
-      env: c.env,
       findingId,
       actionPlanId: planId,
       type: "SUBMISSION",
@@ -1174,7 +1165,6 @@ app.patch("/:id/action-plans/:planId", async (c) => {
     });
   } else if (notificationKind === "VERIFIED") {
     await createNotification(c.env.DB, {
-      env: c.env,
       userId: plan.pic_id,
       findingId,
       actionPlanId: planId,
@@ -1184,7 +1174,6 @@ app.patch("/:id/action-plans/:planId", async (c) => {
     });
   } else if (notificationKind === "RETURNED") {
     await createNotification(c.env.DB, {
-      env: c.env,
       userId: plan.pic_id,
       findingId,
       actionPlanId: planId,

@@ -698,7 +698,6 @@ app.post("/", async (c) => {
   for (const n of pendingNotifications) {
     if (placeholderPicId && n.picId === placeholderPicId) continue;
     await createNotification(db, {
-      env: c.env,
       userId: n.picId, findingId: n.findingId, actionPlanId: n.planId,
       type: "ASSIGNMENT", title: n.title, message: n.message,
     });

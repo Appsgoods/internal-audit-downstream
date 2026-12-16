@@ -5,8 +5,7 @@ import { hashPassword, needsRehash, verifyPassword } from "../lib/password";
 import { createToken } from "../lib/jwt";
 import { isValidEmail } from "../lib/validation";
 import { writeLog } from "../lib/audit";
-import { generateResetToken, hashResetToken, resetTokenExpiry } from "../lib/password-reset";
-import { isEmailConfigured, resolveAppBaseUrl, sendEmail } from "../lib/email";
+import { hashResetToken } from "../lib/password-reset";
 
 const app = new Hono<Env>();
 const MAX_FAILED = 5;
@@ -201,38 +200,6 @@ app.patch("/password", auth, async (c) => {
     .bind(await hashPassword(next), user.id).run();
   await writeLog(c.env.DB, user, "CHANGE_PASSWORD", "Mengubah password akun sendiri");
   return c.json({ message: "Password berhasil diubah. Silakan login kembali." });
-});
-
-// Minta reset password (publik): balasan selalu generik agar tidak membocorkan
-// keberadaan akun. Bila email terkonfigurasi (RESEND_API_KEY + EMAIL_FROM),
-// token dibuat, disimpan sebagai hash, dan tautannya dikirim ke email
-// pengguna. Bila email belum dikonfigurasi, tidak ada token yang dibuat dan
-// pengguna diarahkan ke Admin — tautan reset dari Super Admin tetap berfungsi.
-app.post("/forgot-password", async (c) => {
-  const body = await c.req.json<any>().catch(() => ({}));
-  const email = String(body.email || "").trim().toLowerCase();
-  const genericAdmin = { message: "Jika email terdaftar dan akun aktif, minta tautan reset resminya kepada Admin TI (Super Admin)." };
-  if (!isEmailConfigured(c.env)) return c.json(genericAdmin);
-  const genericSent = { message: "Jika email terdaftar dan akun aktif, tautan reset telah dikirim ke email Anda. Periksa kotak masuk termasuk folder spam." };
-  if (!email || !isValidEmail(email)) return c.json(genericSent);
-  const user = await c.env.DB.prepare("SELECT id, is_active FROM users WHERE email = ?").bind(email).first<{ id: string; is_active: number }>();
-  if (user && user.is_active === 1) {
-    const nowIso = new Date().toISOString();
-    const token = generateResetToken();
-    await c.env.DB.batch([
-      c.env.DB.prepare("UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL").bind(nowIso, user.id),
-      c.env.DB.prepare(
-        "INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)"
-      ).bind(crypto.randomUUID(), user.id, await hashResetToken(token), resetTokenExpiry(), nowIso),
-    ]);
-    const base = resolveAppBaseUrl(c.env, c.req.header("Origin"), new URL(c.req.url).origin);
-    await sendEmail(c.env, {
-      to: email,
-      subject: "[IA-DS] Atur ulang password Anda",
-      text: `Seseorang meminta pengaturan ulang password akun IA-DS dengan email ini.\n\nAtur password baru Anda lewat tautan berikut (berlaku 1 jam, satu kali pakai):\n${base}/reset-password?token=${token}\n\nBila Anda tidak meminta ini, abaikan email ini — password Anda tidak berubah.`,
-    });
-  }
-  return c.json(genericSent);
 });
 
 app.post("/reset-password", async (c) => {

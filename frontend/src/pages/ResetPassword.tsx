@@ -1,37 +1,18 @@
 import { FormEvent, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import AppIcon, { Spinner } from "../components/icons";
 
+// Halaman atur ulang password dari tautan reset yang dibuatkan Super Admin
+// (Pengaturan Admin → Tautan Reset). Tidak ada jalur lupa-password via email.
 export default function ResetPassword() {
-  const location = useLocation();
-  const isResetMode = location.pathname.startsWith("/reset-password");
   const [searchParams] = useSearchParams();
-  const [email, setEmail] = useState("");
   const [token, setToken] = useState(() => searchParams.get("token") || "");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-
-  async function submitForgot(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setSuccess(null);
-    setLoading(true);
-    try {
-      const res = await api<{ message?: string }>("/api/auth/forgot-password", {
-        method: "POST",
-        body: JSON.stringify({ email: email.trim().toLowerCase() }),
-      });
-      setSuccess(res.message || "Jika email terdaftar dan akun aktif, tautan reset telah dikirim ke email Anda.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Terjadi kesalahan");
-    } finally {
-      setLoading(false);
-    }
-  }
 
   async function submitReset(e: FormEvent) {
     e.preventDefault();
@@ -66,11 +47,10 @@ export default function ResetPassword() {
           </div>
         </div>
 
-        <h1 className="text-2xl font-bold text-white">{isResetMode ? "Atur Ulang Password" : "Lupa Password"}</h1>
+        <h1 className="text-2xl font-bold text-white">Atur Ulang Password</h1>
         <p className="mt-2 text-sm leading-relaxed text-slate-400">
-          {isResetMode
-            ? "Masukkan password baru Anda. Tautan ini hanya berlaku satu kali dan berakhir dalam 1 jam."
-            : "Masukkan email akun Anda. Bila akun aktif ditemukan, tautan atur ulang password akan dikirim ke email tersebut."}
+          Masukkan password baru Anda. Tautan ini hanya berlaku satu kali dan berakhir dalam 1 jam.
+          Bila tautan sudah kedaluwarsa, minta tautan baru kepada Admin TI.
         </p>
 
         {error && <div role="alert" className="mt-4 rounded-xl border border-red-400/40 bg-red-400/10 p-3.5 text-sm leading-relaxed text-red-100">{error}</div>}
@@ -83,7 +63,7 @@ export default function ResetPassword() {
           </div>
         )}
 
-        {!success && (isResetMode ? (
+        {!success && (
           <form onSubmit={submitReset} className="mt-5 space-y-4">
             <div>
               <label htmlFor="reset-token" className="field-label">Token Reset</label>
@@ -102,18 +82,7 @@ export default function ResetPassword() {
               {loading ? "Memproses…" : "Simpan Password Baru"}
             </button>
           </form>
-        ) : (
-          <form onSubmit={submitForgot} className="mt-5 space-y-4">
-            <div>
-              <label htmlFor="forgot-email" className="field-label">Email Akun</label>
-              <input id="forgot-email" required type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="field" autoComplete="email" placeholder="email@perusahaan.com" />
-            </div>
-            <button type="submit" disabled={loading} className="btn-primary min-h-[48px] w-full text-base">
-              {loading && <Spinner className="h-5 w-5" />}
-              {loading ? "Memproses…" : "Buat Token Reset"}
-            </button>
-          </form>
-        ))}
+        )}
 
         <p className="mt-6 flex items-center justify-between border-t border-white/[0.06] pt-4 text-xs text-slate-400">
           <Link to="/login" className="inline-flex min-h-[44px] items-center gap-1 font-bold text-teal-300 hover:underline">
