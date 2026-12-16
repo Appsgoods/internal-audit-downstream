@@ -92,7 +92,9 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
   async function salinTautan() {
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      // Bangun deep-link eksplisit: URL saat ini belum tentu memuat ?open= (detail bisa dibuka dari state lokal daftar).
+      const tautan = `${window.location.origin}/findings?open=${encodeURIComponent(findingId)}`;
+      await navigator.clipboard.writeText(tautan);
       notify.success("Tautan langsung ke temuan ini disalin");
     } catch {
       notify.error("Gagal menyalin tautan. Salin alamat dari bilah alamat browser.");
@@ -358,7 +360,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     <>
       <input type="file" ref={fileInputRef} className="hidden" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp" onChange={handleFileUpload} />
 
-      <div className="fixed inset-0 z-[100] flex flex-col bg-app" role="dialog" aria-modal="true" aria-label="Detail temuan">
+      <div className="detail-print-root fixed inset-0 z-[100] flex flex-col bg-app" role="dialog" aria-modal="true" aria-label="Detail temuan">
         {/* Header layar penuh */}
         <header className="flex flex-shrink-0 items-start justify-between gap-4 border-b border-white/10 bg-white/5 px-4 py-3 lg:px-8">
           <div className="min-w-0">
@@ -408,7 +410,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
         </nav>
 
         {/* Isi */}
-        <div className="flex-1 overflow-y-auto">
+        <div className="detail-print-area flex-1 overflow-y-auto">
           <div className="mx-auto grid max-w-[1400px] gap-6 p-4 lg:grid-cols-[minmax(0,1fr)_minmax(360px,440px)] lg:p-8">
             {/* KOLOM KIRI */}
             <div className="space-y-6">
@@ -749,7 +751,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
             {/* KOLOM KANAN: DISKUSI ala sosial media */}
             <aside id="detail-diskusi" className="scroll-mt-4 lg:sticky lg:top-6 lg:self-start">
-              <div className="flex max-h-[70vh] flex-col overflow-hidden rounded-xl border border-white/10 bg-white/[0.03] lg:h-[calc(100vh-7rem)] lg:max-h-none">
+              <div className="flex max-h-[70vh] flex-col overflow-hidden rounded-xl border border-white/10 bg-white/[0.03] print:h-auto print:max-h-none print:overflow-visible lg:h-[calc(100vh-7rem)] lg:max-h-none">
                 <div className="flex flex-shrink-0 items-center justify-between border-b border-white/10 bg-white/5 px-4 py-3">
                   <h3 className="text-sm font-bold text-white">Diskusi Temuan</h3>
                   <span className="flex items-center gap-2">
@@ -767,7 +769,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                 </div>
 
                 <div className={`${discussionOpen ? "flex min-h-0 flex-1 flex-col" : "hidden"} lg:flex lg:min-h-0 lg:flex-1 lg:flex-col`}>
-                <div className="flex-1 space-y-3 overflow-y-auto p-4">
+                <div className="flex-1 space-y-3 overflow-y-auto p-4 print:overflow-visible">
                   {comments.length === 0 ? (
                     <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-slate-300"><AppIcon name="fileText" className="h-8 w-8 text-slate-400" />Belum ada komentar. Mulai diskusi di bawah.</div>
                   ) : (
