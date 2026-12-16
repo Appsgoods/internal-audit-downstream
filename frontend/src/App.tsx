@@ -11,6 +11,7 @@ import type { User } from "./types";
 import AuditLogs from "./pages/AuditLogs";
 import Notifications from "./pages/Notifications";
 import { DisplaySettingsProvider } from "./lib/displaySettings";
+import { notify } from "./lib/toast";
 import ResetPassword from "./pages/ResetPassword";
 
 // Halaman import memuat SheetJS (xlsx) yang besar — dimuat terpisah hanya saat dibutuhkan.
@@ -44,6 +45,52 @@ export default function App() {
       })
       .finally(() => setLoading(false));
   }, []);
+
+  // Edit akun oleh Admin (nama/email/role/departemen, ganti password, atau
+  // nonaktifkan akun) harus langsung tercermin di sesi PIC/Auditor yang sedang
+  // login — tanpa menunggu login ulang. Profil dimuat ulang berkala (60 detik)
+  // dan setiap tab kembali fokus; bila sesi ditolak server (password diganti /
+  // akun dinonaktifkan Admin), pengguna diarahkan login kembali.
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    async function refreshProfile() {
+      try {
+        const res = await api<{ data: User }>("/api/auth/me");
+        if (active && res.data) {
+          setUser((prev) =>
+            prev && JSON.stringify(prev) === JSON.stringify(res.data) ? prev : res.data
+          );
+        }
+      } catch (e) {
+        const message = e instanceof Error ? e.message : "";
+        const sessionRejected =
+          /401|Silakan login|Sesi|Token tidak valid|Akun tidak aktif/i.test(message);
+        if (active && sessionRejected) {
+          setToken(null);
+          setUser(null);
+          notify.info("Sesi Anda telah diperbarui. Silakan login kembali.");
+        }
+        // Galat jaringan/sementara diabaikan — sesi tetap berlaku.
+      }
+    }
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refreshProfile();
+    }, 60000);
+    const onFocus = () => { void refreshProfile(); };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") void refreshProfile();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [userId]);
 
   function handleLogout() {
     setToken(null);

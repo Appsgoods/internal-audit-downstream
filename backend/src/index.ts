@@ -30,7 +30,10 @@ app.use("*", cors({
     return "";
   },
   allowHeaders: ["Content-Type", "Authorization"],
-  allowMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+  // PUT wajib ada: endpoint pengaturan tampilan global (/api/settings/display)
+  // memakai PUT — tanpa ini browser memblokir preflight dan edit Admin tidak
+  // pernah tersimpan untuk Auditor & PIC.
+  allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   credentials: true,
 }));
 
