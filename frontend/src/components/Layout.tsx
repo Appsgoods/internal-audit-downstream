@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode, type FormEvent } from "rea
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { api, setToken } from "../lib/api";
 import { fmtDateTime, waktuRelatif } from "../lib/format";
+import { useFocusTrap } from "../lib/focusTrap";
 import { notify } from "../lib/toast";
 import AppIcon, { type IconName } from "./icons";
 import type { User } from "../types";
@@ -337,6 +338,9 @@ function PasswordModal({ onClose, onChanged }: { onClose: () => void; onChanged:
   const [next, setNext] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const modalRef = useRef<HTMLFormElement>(null);
+
+  useFocusTrap(true, modalRef);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -369,7 +373,7 @@ function PasswordModal({ onClose, onChanged }: { onClose: () => void; onChanged:
   return (
     <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 print:hidden" role="dialog" aria-modal="true" aria-label="Ganti Password">
       <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!saving) onClose(); }} />
-      <form onSubmit={submit} className="relative w-full max-w-md rounded-2xl border border-white/10 bg-surface p-6 shadow-pop space-y-4">
+      <form ref={modalRef} onSubmit={submit} className="relative w-full max-w-md rounded-2xl border border-white/10 bg-surface p-6 shadow-pop space-y-4">
         <h3 className="text-white font-bold text-lg">Ganti Password</h3>
         {error && <div role="alert" className="bg-red-400/10 border border-red-400/40 text-red-100 p-3 rounded-xl text-sm">{error}</div>}
         <div>

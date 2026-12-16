@@ -233,12 +233,40 @@ export default function FindingsImport({ user }: { user: User }) {
         manual tetap tersedia di halaman Daftar Temuan.
       </p>
 
+      {/* Indikator langkah wizard: posisi pengguna selalu terlihat (NN/g #1 Visibility of System Status) */}
+      <ol className="flex flex-wrap items-center gap-2 sm:gap-3" aria-label="Langkah import temuan">
+        {["Unggah file", "Periksa & petakan kolom", "Hasil import"].map((label, idx) => {
+          const step = idx + 1;
+          const activeStep = result ? 3 : parsed ? 2 : 1;
+          const done = step < activeStep;
+          const current = step === activeStep;
+          return (
+            <li key={label} aria-current={current ? "step" : undefined} className="flex items-center gap-2 sm:gap-3">
+              {idx > 0 && <span aria-hidden="true" className="hidden h-px w-6 bg-white/15 sm:block" />}
+              <span
+                aria-hidden="true"
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-sm font-bold ${
+                  done
+                    ? "border-teal-400 bg-teal-400 text-ink"
+                    : current
+                      ? "border-teal-400 bg-teal-400/10 text-teal-300"
+                      : "border-white/15 text-slate-400"
+                }`}
+              >
+                {done ? <AppIcon name="check" className="h-4 w-4" /> : step}
+              </span>
+              <span className={`text-sm ${current ? "font-bold text-white" : done ? "text-teal-200" : "text-slate-400"}`}>{label}</span>
+            </li>
+          );
+        })}
+      </ol>
+
       {/* Dropzone */}
       <div
         onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
         onDragLeave={() => setDragOver(false)}
         onDrop={onDrop}
-        className={`glass-panel rounded-2xl border-2 border-dashed p-8 text-center transition-colors ${
+        className={`glass-panel rounded-2xl border-2 border-dashed p-8 text-center transition-colors print:hidden ${
           dragOver ? "border-teal-400 bg-teal-500/10" : "border-white/15"
         }`}
       >
@@ -250,7 +278,7 @@ export default function FindingsImport({ user }: { user: User }) {
             type="button"
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
-            className="bg-teal-400 hover:bg-teal-300 text-ink font-bold rounded-xl px-5 py-2.5 text-sm transition-all disabled:opacity-50"
+            className="btn-primary px-5"
           >
             Pilih File
           </button>
@@ -259,7 +287,7 @@ export default function FindingsImport({ user }: { user: User }) {
               type="button"
               disabled={uploading}
               onClick={resetFile}
-              className="bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 font-bold rounded-xl px-4 py-2.5 text-sm transition-all disabled:opacity-50"
+              className="btn-secondary px-5"
             >
               Hapus File
             </button>
@@ -304,9 +332,9 @@ export default function FindingsImport({ user }: { user: User }) {
               <table className="w-full text-sm text-left">
                 <thead className="bg-white/5 border-b border-white/10">
                   <tr>
-                    <th className="p-3 text-xs uppercase text-slate-300 font-bold">Kolom Excel</th>
-                    <th className="p-3 text-xs uppercase text-slate-300 font-bold">Kolom Database</th>
-                    <th className="p-3 text-xs uppercase text-slate-300 font-bold">Wajib</th>
+                    <th scope="col" className="th p-3">Kolom Excel</th>
+                    <th scope="col" className="th p-3">Kolom Database</th>
+                    <th scope="col" className="th p-3">Wajib</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
@@ -342,9 +370,9 @@ export default function FindingsImport({ user }: { user: User }) {
               <table className="w-full text-sm text-left">
                 <thead className="bg-white/5 border-b border-white/10">
                   <tr>
-                    <th className="p-3 text-xs uppercase text-slate-300 font-bold whitespace-nowrap">Baris</th>
+                    <th scope="col" className="th p-3 whitespace-nowrap">Baris</th>
                     {previewFields.map((def) => (
-                      <th key={def.field} className="p-3 text-xs uppercase text-slate-300 font-bold whitespace-nowrap max-w-[220px]">
+                      <th key={def.field} className="th p-3 whitespace-nowrap max-w-[220px]">
                         <span className="block truncate" title={parsed.headerTextByField[def.field]}>{parsed.headerTextByField[def.field]}</span>
                       </th>
                     ))}
@@ -373,7 +401,7 @@ export default function FindingsImport({ user }: { user: User }) {
               type="button"
               onClick={() => void handleImport()}
               disabled={!file || uploading || parsing}
-              className="bg-teal-400 hover:bg-teal-300 text-ink font-bold rounded-xl px-8 py-3 transition-all disabled:opacity-50"
+              className="btn-primary px-8 py-3 text-base"
             >
               {uploading ? "Mengimpor…" : "Import"}
             </button>
@@ -392,15 +420,15 @@ export default function FindingsImport({ user }: { user: User }) {
             {result.message && <p className="text-xs text-slate-300 mt-1">{result.message}</p>}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
               <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-center">
-                <div className="text-3xl font-black text-emerald-300">{result.created}</div>
+                <div className="text-3xl font-bold text-emerald-300">{result.created}</div>
                 <div className="text-xs font-bold uppercase tracking-wide text-emerald-200 mt-1">Baru</div>
               </div>
               <div className="rounded-xl border border-teal-500/30 bg-teal-500/10 p-4 text-center">
-                <div className="text-3xl font-black text-teal-300">{result.updated}</div>
+                <div className="text-3xl font-bold text-teal-300">{result.updated}</div>
                 <div className="text-xs font-bold uppercase tracking-wide text-teal-200 mt-1">Di-update</div>
               </div>
               <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-center">
-                <div className="text-3xl font-black text-red-300">{result.failed}</div>
+                <div className="text-3xl font-bold text-red-300">{result.failed}</div>
                 <div className="text-xs font-bold uppercase tracking-wide text-red-200 mt-1">Gagal</div>
               </div>
             </div>
@@ -415,7 +443,7 @@ export default function FindingsImport({ user }: { user: User }) {
                 <button
                   type="button"
                   onClick={() => downloadFailedRows(result.errors, parsed)}
-                  className="bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-200 font-bold rounded-xl px-4 py-2.5 text-sm transition-all"
+                  className="btn-danger px-4"
                 >
                   Download Hasil Gagal (Excel)
                 </button>
@@ -444,9 +472,9 @@ export default function FindingsImport({ user }: { user: User }) {
                 <table className="w-full text-sm text-left">
                   <thead className="bg-white/5 border-b border-white/10">
                     <tr>
-                      <th className="p-3 text-xs uppercase text-slate-300 font-bold whitespace-nowrap">Baris</th>
-                      <th className="p-3 text-xs uppercase text-slate-300 font-bold">Isi Baris</th>
-                      <th className="p-3 text-xs uppercase text-slate-300 font-bold">Alasan Gagal</th>
+                      <th scope="col" className="th p-3 whitespace-nowrap">Baris</th>
+                      <th scope="col" className="th p-3">Isi Baris</th>
+                      <th scope="col" className="th p-3">Alasan Gagal</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/5">

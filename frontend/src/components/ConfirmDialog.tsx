@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { useFocusTrap } from "../lib/focusTrap";
 
 type ConfirmDialogProps = {
   open: boolean;
@@ -32,31 +33,18 @@ export default function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
-  const cancelRef = useRef<HTMLButtonElement>(null);
+
+  // Fokus awal jatuh ke tombol pertama (Batal) agar Enter tidak terpicu ke aksi destruktif;
+  // Tab berputar di dalam dialog dan fokus kembali ke pemicu saat tutup (lib/focusTrap).
+  useFocusTrap(open, dialogRef);
 
   useEffect(() => {
     if (!open) return;
-    // Jebak fokus di dalam dialog (Tab berputar) dan fokus awal ke tombol aman (Batal)
-    // agar Enter tidak terpicu ke aksi destruktif; fokus dikembalikan saat dialog tutup.
-    const previouslyFocused = document.activeElement as HTMLElement | null;
-    cancelRef.current?.focus();
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape" && !busy) { onCancel(); return; }
-      if (e.key !== "Tab" || !dialogRef.current) return;
-      const focusable = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>("button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled)")
-      );
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      if (e.key === "Escape" && !busy) onCancel();
     }
     window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      previouslyFocused?.focus?.();
-    };
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, busy, onCancel]);
 
   if (!open) return null;
@@ -79,7 +67,6 @@ export default function ConfirmDialog({
         <p className="mt-2 text-sm text-slate-200 leading-relaxed">{message}</p>
         <div className="mt-5 flex justify-end gap-2">
           <button
-            ref={cancelRef}
             type="button"
             disabled={busy}
             onClick={onCancel}

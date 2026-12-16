@@ -622,11 +622,14 @@ function CutoffReport({
                 <th scope="col" className="th text-right">Dalam Proses</th>
                 <th scope="col" className="th text-right">Terverifikasi</th>
                 <th scope="col" className="th text-right">Terverifikasi %</th>
+                <th scope="col" className="th text-right" title="Perubahan poin persentase terverifikasi vs bulan sebelumnya secara kronologis">Δ Poin</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
-              {[...sorted].reverse().map((m) => {
+              {sorted.map((m, idx) => ({ m, idx })).reverse().map(({ m, idx }) => {
                 const pct = pctOf(m);
+                const prevM = idx > 0 ? sorted[idx - 1] : null;
+                const deltaPoin = prevM ? pct - pctOf(prevM) : null;
                 const numButton = (group: string, value: number, cls: string, label: string) => (
                   <button
                     type="button"
@@ -655,6 +658,15 @@ function CutoffReport({
                     <td className="p-4 text-right">{numButton("on_progress", m.on_progress, "text-blue-300", "Dalam proses")}</td>
                     <td className="p-4 text-right">{numButton("verified", m.verified, "text-emerald-300", "Terverifikasi")}</td>
                     <td className="p-4 text-right font-bold tabular-nums text-emerald-300">{pct}%</td>
+                    <td className="p-4 text-right tabular-nums">
+                      {deltaPoin === null ? (
+                        <span className="text-slate-400">—</span>
+                      ) : (
+                        <span className={deltaPoin > 0 ? "font-bold text-emerald-300" : deltaPoin < 0 ? "font-bold text-red-300" : "text-slate-400"}>
+                          {deltaPoin > 0 ? `+${deltaPoin}` : deltaPoin}
+                        </span>
+                      )}
+                    </td>
                   </tr>
                 );
               })}

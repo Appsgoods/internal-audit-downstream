@@ -5,6 +5,7 @@ import { notify } from "../lib/toast";
 import type { Role, User } from "../types";
 import ConfirmDialog from "../components/ConfirmDialog";
 import StatusPill from "../components/StatusPill";
+import { Spinner } from "../components/icons";
 
 type AdminUser = User & { is_active: number; created_at: string };
 type EvidenceRow = {
@@ -30,6 +31,8 @@ function formatBytes(bytes: number) {
 export default function AdminSettings({ user }: { user: User }) {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [userQuery, setUserQuery] = useState("");
+  const [toggleTarget, setToggleTarget] = useState<AdminUser | null>(null);
+  const [toggleBusy, setToggleBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -256,6 +259,18 @@ export default function AdminSettings({ user }: { user: User }) {
     }
   }
 
+  // Konfirmasi dulu sebelum mengubah status akun (NN/g #5 Error Prevention) — cegah salah klik.
+  async function confirmToggle() {
+    if (!toggleTarget || toggleBusy) return;
+    setToggleBusy(true);
+    try {
+      await toggleActive(toggleTarget);
+    } finally {
+      setToggleBusy(false);
+      setToggleTarget(null);
+    }
+  }
+
   function startEdit(u: AdminUser) {
     setEditingId(u.id);
     setEditNama(u.nama || "");
@@ -369,7 +384,7 @@ export default function AdminSettings({ user }: { user: User }) {
           </div>
         </div>
         {loading ? (
-          <div className="p-10 text-center text-slate-300 font-medium">Memuat data user…</div>
+          <div className="flex items-center justify-center gap-2 p-10 font-medium text-slate-300"><Spinner className="h-5 w-5 text-teal-300" />Memuat data user…</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
@@ -438,7 +453,7 @@ export default function AdminSettings({ user }: { user: User }) {
                           <div className="flex flex-wrap items-center justify-end gap-1">
                             <button onClick={() => startEdit(u)} className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-slate-200 transition-colors hover:bg-white/[0.06] hover:text-white">Edit</button>
                             <button
-                              onClick={() => toggleActive(u)}
+                              onClick={() => setToggleTarget(u)}
                               disabled={u.id === user.id}
                               className={`inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold transition-colors disabled:text-slate-500 ${
                                 u.is_active === 1
@@ -497,7 +512,7 @@ export default function AdminSettings({ user }: { user: User }) {
         </div>
 
         {evidenceLoading ? (
-          <div className="p-10 text-center text-slate-300">Memuat daftar bukti…</div>
+          <div className="flex items-center justify-center gap-2 p-10 text-slate-300"><Spinner className="h-5 w-5 text-teal-300" />Memuat daftar bukti…</div>
         ) : evidence.length === 0 ? (
           <div className="p-10 text-center text-slate-300 italic">Belum ada file bukti yang tersimpan.</div>
         ) : (
@@ -593,6 +608,23 @@ export default function AdminSettings({ user }: { user: User }) {
           </>
         )}
       </section>
+
+      <ConfirmDialog
+        open={toggleTarget !== null}
+        title={toggleTarget?.is_active === 1 ? "Nonaktifkan Pengguna" : "Aktifkan Pengguna"}
+        message={
+          toggleTarget
+            ? toggleTarget.is_active === 1
+              ? `Nonaktifkan akun ${toggleTarget.nama}? Pengguna ini tidak dapat login hingga diaktifkan kembali.`
+              : `Aktifkan kembali akun ${toggleTarget.nama}? Pengguna ini dapat login lagi.`
+            : ""
+        }
+        confirmLabel={toggleTarget?.is_active === 1 ? "Ya, Nonaktifkan" : "Ya, Aktifkan"}
+        tone={toggleTarget?.is_active === 1 ? "danger" : "primary"}
+        busy={toggleBusy}
+        onCancel={() => { if (!toggleBusy) setToggleTarget(null); }}
+        onConfirm={confirmToggle}
+      />
 
       <ConfirmDialog
         open={deleteTarget !== null}

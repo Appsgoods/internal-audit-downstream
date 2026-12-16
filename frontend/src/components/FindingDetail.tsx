@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, apiDownload, apiUpload } from "../lib/api";
 import { waktuRelatif } from "../lib/format";
+import { useFocusTrap } from "../lib/focusTrap";
 import { notify } from "../lib/toast";
 import type { Comment, Finding, FindingVersion, User } from "../types";
 import ConfirmDialog from "./ConfirmDialog";
@@ -51,6 +52,22 @@ function activityDotClass(type: string): string {
   return "border-teal-400/60 bg-teal-500/40";
 }
 
+const AVATAR_COLORS = [
+  "border-teal-500/50 bg-teal-900 text-white",
+  "border-violet-500/50 bg-violet-900 text-white",
+  "border-blue-500/50 bg-blue-900 text-white",
+  "border-rose-500/50 bg-rose-900 text-white",
+  "border-emerald-500/50 bg-emerald-900 text-white",
+  "border-amber-500/50 bg-amber-800 text-white",
+];
+
+/** Warna avatar deterministik dari nama — pengguna berbeda mudah dibedakan sekilas di diskusi. */
+function avatarColorClass(nama: string): string {
+  let h = 0;
+  for (const ch of nama) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return AVATAR_COLORS[h % AVATAR_COLORS.length];
+}
+
 function fmtDate(value?: string | null) {
   return value ? new Date(value).toLocaleString("id-ID") : "-";
 }
@@ -70,6 +87,17 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   const [uploading, setUploading] = useState<string | null>(null);
   const [evidenceBusy, setEvidenceBusy] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const returnModalRef = useRef<HTMLDivElement>(null);
+  const revisionModalRef = useRef<HTMLDivElement>(null);
+
+  async function salinTautan() {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      notify.success("Tautan langsung ke temuan ini disalin");
+    } catch {
+      notify.error("Gagal menyalin tautan. Salin alamat dari bilah alamat browser.");
+    }
+  }
   const [activePlanId, setActivePlanId] = useState<string | null>(null);
 
   const [activityFilter, setActivityFilter] = useState("semua");
@@ -89,6 +117,9 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     onConfirm: () => Promise<void>;
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+
+  useFocusTrap(returnPlanId !== null, returnModalRef);
+  useFocusTrap(revisionOpen, revisionModalRef);
 
   const canReview = user.role === "Admin" || user.role === "Auditor";
 
@@ -329,7 +360,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
       <div className="fixed inset-0 z-[100] flex flex-col bg-app" role="dialog" aria-modal="true" aria-label="Detail temuan">
         {/* Header layar penuh */}
-        <header className="flex flex-shrink-0 items-start justify-between gap-4 border-b border-white/10 bg-white/5 px-4 py-3 print:hidden lg:px-8">
+        <header className="flex flex-shrink-0 items-start justify-between gap-4 border-b border-white/10 bg-white/5 px-4 py-3 lg:px-8">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs font-mono font-bold">
               <span className="text-teal-400">{finding?.no_laporan || "MEMUAT..."}</span>
@@ -338,7 +369,15 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
             </div>
             <h2 title={finding?.judul || undefined} className="mt-1 line-clamp-2 text-lg font-bold text-white leading-tight lg:text-2xl">{finding?.judul}</h2>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 print:hidden">
+            <button onClick={salinTautan} className="btn-secondary px-3.5" title="Salin tautan langsung ke temuan ini">
+              <AppIcon name="link" className="h-4 w-4" />
+              <span className="hidden sm:inline">Salin Tautan</span>
+            </button>
+            <button onClick={() => window.print()} className="btn-secondary px-3.5" title="Cetak detail temuan">
+              <AppIcon name="printer" className="h-4 w-4" />
+              <span className="hidden sm:inline">Cetak</span>
+            </button>
             <button onClick={loadData} disabled={loading} className="flex h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-sm font-bold text-slate-200 hover:bg-white/10 disabled:opacity-50 sm:px-4">
               <AppIcon name="refresh" className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
               <span className="hidden sm:inline">{loading ? "Memuat..." : "Muat ulang"}</span>
@@ -734,7 +773,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                   ) : (
                     comments.map((c) => (
                       <div key={c.id} className="flex gap-3">
-                        <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-teal-500/50 bg-teal-900 text-xs font-bold text-white">
+                        <div className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border text-xs font-bold ${avatarColorClass(c.nama)}`}>
                           {c.nama.charAt(0).toUpperCase()}
                         </div>
                         <div className="min-w-0 flex-1 rounded-xl rounded-tl-sm border border-white/10 bg-white/5 p-3">
@@ -806,7 +845,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
       {returnPlanId && (
         <div className="fixed inset-0 z-[120] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Kembalikan Action Plan">
           <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!planBusy) setReturnPlanId(null); }} />
-          <div className="relative w-full max-w-lg rounded-xl border border-white/10 bg-surface p-6">
+          <div ref={returnModalRef} className="relative w-full max-w-lg rounded-xl border border-white/10 bg-surface p-6">
             <h3 className="text-lg font-bold text-white">Kembalikan Action Plan</h3>
             <p className="mt-1 text-xs text-slate-300">Tuliskan catatan perbaikan untuk PIC agar tindak lanjut dapat segera disesuaikan.</p>
             <textarea
@@ -844,7 +883,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
       {revisionOpen && (
         <div className="fixed inset-0 z-[120] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Minta Revisi Temuan">
           <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!workflowBusy) setRevisionOpen(false); }} />
-          <div className="relative w-full max-w-lg rounded-xl border border-white/10 bg-surface p-6">
+          <div ref={revisionModalRef} className="relative w-full max-w-lg rounded-xl border border-white/10 bg-surface p-6">
             <h3 className="text-lg font-bold text-white">Minta Revisi Temuan</h3>
             <p className="mt-1 text-xs text-slate-300">Catatan ini akan dikirim ke PIC dan pembuat temuan, serta Action Plan yang menunggu akan dikembalikan.</p>
             <textarea

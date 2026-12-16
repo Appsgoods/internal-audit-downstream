@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, apiDownload } from "../lib/api";
 import { notify } from "../lib/toast";
+import { fmtDateTime, waktuRelatif } from "../lib/format";
 import type { Finding, User } from "../types";
 import FindingDetail from "../components/FindingDetail";
 import StatusPill from "../components/StatusPill";
@@ -768,8 +769,8 @@ function CommentPreview({ finding, interactive = false }: { finding: Finding; in
             <span className={`block truncate text-xs text-slate-200 ${interactive ? "group-hover:text-white" : ""}`}>
               <strong className="text-slate-200">{finding.last_comment_by}:</strong> {finding.last_comment}
             </span>
-            <span className="text-xs text-slate-300">
-              {finding.last_comment_at ? new Date(finding.last_comment_at).toLocaleString("id-ID") : ""}
+            <span className="text-xs text-slate-300" title={finding.last_comment_at ? fmtDateTime(finding.last_comment_at) : undefined}>
+              {finding.last_comment_at ? waktuRelatif(finding.last_comment_at) : ""}
             </span>
           </>
         ) : (
