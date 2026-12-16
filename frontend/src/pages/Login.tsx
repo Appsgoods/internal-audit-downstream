@@ -1,4 +1,5 @@
 import { FormEvent, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { Link } from "react-router-dom";
 import { api, isApiConfigured, setToken } from "../lib/api";
 import AppIcon, { Spinner, type IconName } from "../components/icons";
 import type { User } from "../types";
@@ -282,6 +283,14 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
               {loading && <Spinner className="h-5 w-5" />}
               {loading ? "Memproses…" : isRegister ? "Daftar sebagai PIC" : "Masuk"}
             </button>
+
+            {!isRegister && (
+              <div className="text-center">
+                <Link to="/forgot-password" className="inline-flex min-h-[44px] items-center text-sm font-bold text-teal-300 transition-colors hover:text-teal-200 hover:underline">
+                  Lupa password?
+                </Link>
+              </div>
+            )}
 
             {isRegister ? (
               <p className="text-center text-xs leading-relaxed text-slate-400">

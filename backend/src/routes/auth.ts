@@ -5,6 +5,7 @@ import { hashPassword, needsRehash, verifyPassword } from "../lib/password";
 import { createToken } from "../lib/jwt";
 import { isValidEmail } from "../lib/validation";
 import { writeLog } from "../lib/audit";
+import { generateResetToken, hashResetToken, resetTokenExpiry } from "../lib/password-reset";
 
 const app = new Hono<Env>();
 const MAX_FAILED = 5;
@@ -199,6 +200,54 @@ app.patch("/password", auth, async (c) => {
     .bind(await hashPassword(next), user.id).run();
   await writeLog(c.env.DB, user, "CHANGE_PASSWORD", "Mengubah password akun sendiri");
   return c.json({ message: "Password berhasil diubah. Silakan login kembali." });
+});
+
+// Minta reset password (publik): balasan selalu generik agar tidak membocorkan
+// keberadaan akun. Token hanya disimpan sebagai hash dan hanya dapat dipakai
+// lewat tautan yang dibuatkan Super Admin di Pengaturan Admin (belum ada
+// pengiriman email otomatis pada sistem ini).
+app.post("/forgot-password", async (c) => {
+  const body = await c.req.json<any>().catch(() => ({}));
+  const email = String(body.email || "").trim().toLowerCase();
+  const generic = { message: "Jika email terdaftar dan akun aktif, token reset telah dibuat. Minta tautan resminya kepada Admin TI (Super Admin)." };
+  if (!email || !isValidEmail(email)) return c.json(generic);
+  const user = await c.env.DB.prepare("SELECT id, is_active FROM users WHERE email = ?").bind(email).first<{ id: string; is_active: number }>();
+  if (user && user.is_active === 1) {
+    const nowIso = new Date().toISOString();
+    await c.env.DB.batch([
+      c.env.DB.prepare("UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL").bind(nowIso, user.id),
+      c.env.DB.prepare(
+        "INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)"
+      ).bind(crypto.randomUUID(), user.id, await hashResetToken(generateResetToken()), resetTokenExpiry(), nowIso),
+    ]);
+  }
+  return c.json(generic);
+});
+
+app.post("/reset-password", async (c) => {
+  const body = await c.req.json<any>().catch(() => ({}));
+  const token = String(body.token || "").trim();
+  const next = String(body.new_password || "");
+  if (!token) return c.json({ message: "Token reset wajib diisi" }, 400);
+  if (next.length < 10) return c.json({ message: "Password baru minimal 10 karakter" }, 400);
+  const nowIso = new Date().toISOString();
+  const row = await c.env.DB.prepare(
+    `SELECT prt.user_id, prt.expires_at, prt.used_at, u.is_active
+     FROM password_reset_tokens prt JOIN users u ON u.id = prt.user_id WHERE prt.token_hash = ?`
+  ).bind(await hashResetToken(token)).first<{ user_id: string; expires_at: string; used_at: string | null; is_active: number }>();
+  if (!row || row.used_at || row.expires_at <= nowIso || row.is_active !== 1) {
+    return c.json({ message: "Tautan reset tidak valid atau sudah kedaluwarsa. Minta tautan baru kepada Admin TI." }, 400);
+  }
+  const userRow = await c.env.DB.prepare("SELECT id, nama, role FROM users WHERE id = ?").bind(row.user_id).first<{ id: string; nama: string; role: string }>();
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?")
+      .bind(await hashPassword(next), row.user_id),
+    c.env.DB.prepare("UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL").bind(nowIso, row.user_id),
+  ]);
+  if (userRow) {
+    await writeLog(c.env.DB, userRow, "RESET_PASSWORD", "Mengatur ulang password melalui tautan reset");
+  }
+  return c.json({ message: "Password berhasil diatur ulang. Silakan login dengan password baru." });
 });
 
 export default app;

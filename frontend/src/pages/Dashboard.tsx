@@ -70,6 +70,10 @@ export default function Dashboard({ user }: { user: User }) {
     try { localStorage.setItem(`ia_ds_dash_sections_${user.id}`, JSON.stringify(next)); } catch { /* penyimpanan tidak tersedia */ }
   }
   function toggleSection(key: DashSection, value: boolean) {
+    if (!value && Object.values(dashSections).filter(Boolean).length <= 1) {
+      notify.info("Minimal satu seksi dashboard harus tetap tampil.");
+      return;
+    }
     persistSections({ ...dashSections, [key]: value });
   }
 
@@ -159,8 +163,7 @@ export default function Dashboard({ user }: { user: User }) {
       const newSlide = (title: string) => {
         const slide = pptx.addSlide();
         slide.background = { color: NAVY };
-        if (logoDataUri) slide.addImage({ data: logoDataUri, x: 12.35, y: 0.32, w: 0.55, h: 0.55 });
-        slide.addText(title, { x: 0.7, y: 0.4, w: 11.4, h: 0.6, fontSize: 30, bold: true, color: WHITE, fontFace: FONT });
+        slide.addText(title, { x: 0.7, y: 0.4, w: 11.9, h: 0.6, fontSize: 30, bold: true, color: WHITE, fontFace: FONT });
         slide.addShape("rect", { x: 0.7, y: 1.1, w: 1.1, h: 0.06, fill: { color: TEAL }, line: { type: "none" } });
         slide.addText(`IA-DS v1.0.0 \u00b7 Edisi 2026 \u00b7 Internal Audit Downstream \u00b7 ${dateText} \u00b7 Dibuat oleh Y7U`, { x: 0.7, y: 7.08, w: 11.9, h: 0.3, fontSize: 11, color: MUTED, fontFace: FONT });
         return slide;
@@ -300,6 +303,7 @@ export default function Dashboard({ user }: { user: User }) {
 
       // Slide penutup — informasi versi & dokumen (nama pembuat dicantumkan di bagian versi).
       const s9 = newSlide("Informasi Versi & Dokumen");
+      if (logoDataUri) s9.addImage({ data: logoDataUri, x: 12.35, y: 0.32, w: 0.55, h: 0.55 });
       s9.addShape("roundRect", { x: 0.7, y: 1.55, w: 11.93, h: 3.6, fill: { color: PANEL }, line: { type: "none" }, rectRadius: 0.08 });
       s9.addText([
         "Aplikasi       : IA-DS v1.0.0 \u2014 Edisi 2026",

@@ -51,7 +51,7 @@ export default function FindingsList({ user }: { user: User }) {
   const [dir, setDir] = useState(urlDir);
   const [filterPics, setFilterPics] = useState<PIC[]>([]);
   const [filterPts, setFilterPts] = useState<PT[]>([]);
-  const [showFilters, setShowFilters] = useState(() => Boolean(urlPrioritas || urlPicId || urlTipeRisiko || urlNamaPt || urlRiskLevel));
+  const [showFilters, setShowFilters] = useState(() => Boolean(urlPrioritas || urlPlanStatus || urlDue || urlPicId || urlTipeRisiko || urlNamaPt || urlRiskLevel));
 
   // Kustomisasi kolom tabel khusus Super Admin (Admin), tersimpan per akun di browser ini.
   const isSuperAdmin = user.role === "Admin";
@@ -286,6 +286,10 @@ export default function FindingsList({ user }: { user: User }) {
       const params = new URLSearchParams();
       if (picId) params.set("pic_id", picId);
       if (planStatus) params.set("status", planStatus);
+      if (appliedQ) params.set("q", appliedQ);
+      if (status === "open") params.set("finding_status", "open");
+      else if (["Open", "In Progress", "Menunggu Verifikasi", "Perlu Perbaikan", "Closed"].includes(status)) params.set("finding_status", status);
+      if (prioritas) params.set("prioritas", prioritas);
       if (overdue) params.set("overdue", "1");
       const q = params.toString();
       await apiDownload(
@@ -502,7 +506,7 @@ export default function FindingsList({ user }: { user: User }) {
           <option value="">Semua Status</option>
           <option value="open">Belum Closed (semua)</option>
           <option value="overdue">Overdue (Action Plan)</option>
-          <option value="Open">Open</option>
+          {status === "Open" && <option value="Open">Open</option>}
           <option value="In Progress">In Progress</option>
           <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
           <option value="Perlu Perbaikan">Perlu Perbaikan</option>
@@ -529,6 +533,22 @@ export default function FindingsList({ user }: { user: User }) {
             <option value="Tinggi">Tinggi</option>
             <option value="Sedang">Sedang</option>
             <option value="Rendah">Rendah</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="findings-plan-status" className="field-label">Status Action Plan</label>
+          <select id="findings-plan-status" className="field select-chevron" value={planStatus} onChange={(e) => { setPlanStatus(e.target.value); setPage(1); updateParam("plan_status", e.target.value); }}>
+            <option value="">Semua Status AP</option>
+            {["Belum Jalan", "Jalan", "Selesai", "Perlu Perbaikan", "Terverifikasi"].map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="findings-due" className="field-label">Jatuh Tempo</label>
+          <select id="findings-due" className="field select-chevron" value={due} onChange={(e) => { setDue(e.target.value); setPage(1); updateParam("due", e.target.value); }}>
+            <option value="">Semua Jatuh Tempo</option>
+            <option value="overdue">Overdue saja</option>
+            <option value="soon">≤ 7 hari lagi</option>
+            <option value="track">Masih aman (&gt; 7 hari)</option>
           </select>
         </div>
         {user.role !== "PIC" && (

@@ -33,6 +33,9 @@ export default function AdminSettings({ user }: { user: User }) {
   const [userQuery, setUserQuery] = useState("");
   const [toggleTarget, setToggleTarget] = useState<AdminUser | null>(null);
   const [toggleBusy, setToggleBusy] = useState(false);
+  const [resetLink, setResetLink] = useState<{ nama: string; url: string; expiresAt: string } | null>(null);
+  const [resetBusyId, setResetBusyId] = useState<string | null>(null);
+  const [resetCopied, setResetCopied] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -325,6 +328,20 @@ export default function AdminSettings({ user }: { user: User }) {
     }
   }
 
+  async function makeResetLink(u: AdminUser) {
+    if (resetBusyId) return;
+    setResetBusyId(u.id);
+    setResetCopied(false);
+    try {
+      const res = await api<{ reset_url: string; expires_at: string }>(`/api/admin/users/${u.id}/reset-link`, { method: "POST" });
+      setResetLink({ nama: u.nama, url: res.reset_url, expiresAt: res.expires_at });
+    } catch (err) {
+      notify.error(err instanceof Error ? err.message : "Gagal membuat tautan reset password");
+    } finally {
+      setResetBusyId(null);
+    }
+  }
+
   function startEdit(u: AdminUser) {
     setEditingId(u.id);
     setEditNama(u.nama || "");
@@ -506,6 +523,14 @@ export default function AdminSettings({ user }: { user: User }) {
                         <td className="p-4 text-right">
                           <div className="flex flex-wrap items-center justify-end gap-1">
                             <button onClick={() => startEdit(u)} className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-slate-200 transition-colors hover:bg-white/[0.06] hover:text-white">Edit</button>
+                            <button
+                              onClick={() => void makeResetLink(u)}
+                              disabled={resetBusyId !== null || u.is_active !== 1}
+                              title={u.is_active === 1 ? "Buat tautan reset password untuk pengguna ini" : "Akun belum aktif"}
+                              className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-teal-300 transition-colors hover:bg-teal-400/10 disabled:text-slate-500"
+                            >
+                              {resetBusyId === u.id ? "Membuat…" : "Tautan Reset"}
+                            </button>
                             <button
                               onClick={() => setToggleTarget(u)}
                               disabled={u.id === user.id}
@@ -748,6 +773,47 @@ export default function AdminSettings({ user }: { user: User }) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {resetLink && (
+        <div className="fixed inset-0 z-[120] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Tautan reset password">
+          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setResetLink(null)} />
+          <div className="flex min-h-full items-center justify-center p-4">
+            <div className="relative w-full max-w-md rounded-2xl border border-teal-400/30 bg-surface p-6 shadow-pop">
+              <h3 className="text-lg font-bold text-white">Tautan Reset Password — {resetLink.nama}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-slate-300">
+                Bagikan tautan ini lewat kanal tepercaya milik Anda. Tautan hanya berlaku satu kali sampai{" "}
+                <strong className="text-teal-200">{new Date(resetLink.expiresAt).toLocaleString("id-ID")}</strong> dan hanya ditampilkan sekali di sini.
+              </p>
+              <label htmlFor="reset-link-url" className="field-label mt-4">Tautan Reset</label>
+              <input
+                id="reset-link-url"
+                readOnly
+                className="field font-mono text-xs"
+                value={resetLink.url}
+                onFocus={(e) => e.currentTarget.select()}
+              />
+              <div className="mt-5 flex justify-end gap-2">
+                <button
+                  type="button"
+                  className="btn-primary px-5"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(resetLink.url);
+                      setResetCopied(true);
+                      notify.success("Tautan reset disalin");
+                    } catch {
+                      notify.info("Salin tautan secara manual dari kotak di atas");
+                    }
+                  }}
+                >
+                  {resetCopied ? "Disalin" : "Salin Tautan"}
+                </button>
+                <button type="button" onClick={() => setResetLink(null)} className="btn-secondary px-5">Tutup</button>
+              </div>
+            </div>
           </div>
         </div>
       )}

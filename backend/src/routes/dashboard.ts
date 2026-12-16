@@ -55,15 +55,13 @@ app.get("/", async (c) => {
   const plansAggPromise = runQuery(
     c.env.DB,
     `SELECT ap.status, COUNT(*) AS n,
-            COALESCE(SUM(CASE WHEN ap.target_tanggal < ? THEN 1 ELSE 0 END), 0) AS overdue_n,
-            COALESCE(SUM(CASE WHEN ap.target_tanggal >= ? AND ap.target_tanggal <= date(?, '+7 day') THEN 1 ELSE 0 END), 0) AS due_soon_n,
-            COALESCE(SUM(CASE WHEN ap.target_tanggal > date(?, '+7 day') THEN 1 ELSE 0 END), 0) AS on_track_n
+            COALESCE(SUM(CASE WHEN ap.target_tanggal < ? THEN 1 ELSE 0 END), 0) AS overdue_n
        FROM action_plans ap
        JOIN findings f ON f.id = ap.finding_id
        WHERE ap.archived_at IS NULL AND f.archived_at IS NULL ${scopePlan}
        GROUP BY ap.status`,
-    [today, today, today, today, ...bindPlan]
-  ).all<{ status: string; n: number; overdue_n: number; due_soon_n: number; on_track_n: number }>();
+    [today, ...bindPlan]
+  ).all<{ status: string; n: number; overdue_n: number }>();
 
   // 3. Snapshot cut-off bulanan.
   // Auditor/Admin: pakai kolom ringkasan yang sudah dihitung saat snapshot dibuat

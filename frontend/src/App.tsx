@@ -9,6 +9,8 @@ import AdminSettings from "./pages/AdminSettings";
 import { api, getToken, setToken } from "./lib/api";
 import type { User } from "./types";
 import AuditLogs from "./pages/AuditLogs";
+import Notifications from "./pages/Notifications";
+import ResetPassword from "./pages/ResetPassword";
 
 // Halaman import memuat SheetJS (xlsx) yang besar — dimuat terpisah hanya saat dibutuhkan.
 const FindingsImport = lazy(() => import("./pages/FindingsImport"));
@@ -76,6 +78,8 @@ export default function App() {
       <>
         <Routes>
           <Route path="/login" element={<Login onLogin={setUser} />} />
+          <Route path="/forgot-password" element={<ResetPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
         <ToastHost />
@@ -104,6 +108,7 @@ export default function App() {
         {user.role !== "PIC" && (
           <Route path="/audit-logs" element={<AuditLogs user={user} />} />
         )}
+        <Route path="/notifications" element={<Notifications />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <ToastHost />

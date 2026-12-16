@@ -5,6 +5,7 @@ import { isValidEmail } from "../lib/validation";
 import { writeLog } from "../lib/audit";
 import { createNotification } from "../lib/notifications";
 import { UNASSIGNED_PIC_EMAIL } from "../lib/findings-import";
+import { generateResetToken, hashResetToken, resetTokenExpiry } from "../lib/password-reset";
 
 const app = new Hono<Env>();
 
@@ -153,6 +154,30 @@ app.patch("/users/:id", async (c) => {
   await writeLog(c.env.DB, self, "EDIT_USER", `Memperbarui akun ${target.nama} (${id})`);
 
   return c.json({ message: "User diperbarui" });
+});
+
+// Buat tautan reset password untuk pengguna — khusus Super Admin (route /api/admin
+// sudah dilindungi allow("Admin")). Token asli hanya dikembalikan sekali di respons ini;
+// Super Admin membagikannya lewat kanal tepercaya miliknya kepada pengguna.
+app.post("/users/:id/reset-link", async (c) => {
+  const self = c.get("user");
+  const id = c.req.param("id");
+  const target = await c.env.DB.prepare("SELECT id, nama, email, is_active FROM users WHERE id = ?")
+    .bind(id).first<{ id: string; nama: string; email: string; is_active: number }>();
+  if (!target) return c.json({ message: "Pengguna tidak ditemukan" }, 404);
+  if (target.is_active !== 1) return c.json({ message: "Akun belum aktif; tautan reset tidak dibuat." }, 400);
+  const nowIso = new Date().toISOString();
+  const token = generateResetToken();
+  const expiresAt = resetTokenExpiry();
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL").bind(nowIso, id),
+    c.env.DB.prepare(
+      "INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)"
+    ).bind(crypto.randomUUID(), id, await hashResetToken(token), expiresAt, nowIso),
+  ]);
+  await writeLog(c.env.DB, self, "RESET_LINK_CREATED", `Membuat tautan reset password untuk ${target.nama} (${target.email})`);
+  const origin = new URL(c.req.url).origin;
+  return c.json({ reset_url: `${origin}/reset-password?token=${token}`, expires_at: expiresAt });
 });
 
 // Unduh backup snapshot seluruh data inti (JSON). Password hash & session_version tidak disertakan.

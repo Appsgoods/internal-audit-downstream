@@ -162,3 +162,36 @@ PIC massal.
 - `npm run build` ✅ · `tsc --noUnusedLocals --noUnusedParameters` ✅ bersih ·
   backend `typecheck` ✅ · backend test **30/30** ✅.
 
+## Update pasca-review — Batch 1–3 dikerjakan (commit setelah audit ini)
+
+Disetujui pemilik repo lalu dikerjakan dan diverifikasi ulang di browser:
+
+- **Hapus:** kolom SQL `due_soon_n`/`on_track_n`; logo PPT kini hanya di sampul +
+  slide versi (media PPT 9→2 berkas, ukuran 793KB→374KB pada data uji);
+  opsi dropdown "Open" hanya muncul bila nilai URL memang Open;
+  hapus satuan audit log tidak lagi menulis baris pengganti (total benar-benar
+  berkurang; marker hanya untuk hapus keseluruhan).
+- **Perbaiki:** guard pagination Jejak Audit (tak nyangkut di halaman kosong);
+  guard minimal satu seksi tampil pada kustomisasi Dashboard; label aktivitas
+  `ADMIN_VERIFY`/`ADMIN_RETURN`/`ADMIN_EDIT` untuk Super Admin;
+  ekspor Action Plan kini mengikuti kata kunci, status temuan, dan prioritas;
+  ekspor CSV memakai helper `saveCsv` (revoke tertunda + escaping).
+- **Baru (Batch 2/3):** select filter Status Action Plan & Jatuh Tempo di
+  Daftar Temuan; field import (respons manajemen, status follow-up, departemen,
+  PIC teks, tanggal done, urutan) tampil di Detail; lupa/reset password
+  (token SHA-256 1 jam sekali pakai, tautan dibuat Super Admin di Pengaturan
+  Admin — migrasi `0010`); pencarian global di header; pratinjau bukti inline
+  (gambar/PDF/video/audio) + unggah banyak berkas berprogres; Pusat Notifikasi
+  (`/notifications`); manifest PWA + ikon 192/512; endpoint pecah-plan atomik
+  `POST .../action-plans/split` (satu batch D1, arsip asal dalam batch yang sama).
+- **Koreksi temuan audit:** pengingat overdue via cron ternyata **sudah ada**
+  (dedupe per hari ke PIC); yang ditambahkan adalah eskalasi ke Auditor/Admin
+  aktif untuk yang overdue.
+- **Tersisa:** diff Riwayat Versi, saved views, rollback batch import, undo
+  hapus massal, SSO, approval berjenjang, report builder terjadwal,
+  setting global server-side. CI GitHub Actions masih gagal instan (bukan kode).
+- **Verifikasi batch ini:** build ✅ · tsc unused ✅ bersih · backend typecheck ✅ ·
+  test **33/33** (termasuk 3 test token reset) ✅ · uji browser: filter baru,
+  field import, preview bukti, pusat notifikasi, lupa/reset password, tautan
+  reset Admin, hapus satuan 3→2 aktivitas, PPT 9 slide 374KB ✅.
+

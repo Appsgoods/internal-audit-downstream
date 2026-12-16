@@ -43,6 +43,8 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
   const [collapsed, setCollapsed] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [logoError, setLogoError] = useState(false);
+  const [globalQ, setGlobalQ] = useState("");
+  const navigateGlobal = useNavigate();
   // Panduan first-open: tampil otomatis sekali per pengguna, bisa dibuka ulang dari header.
   const [showGuide, setShowGuide] = useState(() => !hasSeenOnboarding(user));
   const location = useLocation();
@@ -170,6 +172,28 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <form
+              role="search"
+              className="hidden items-center gap-2 md:flex"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const keyword = globalQ.trim();
+                if (keyword) navigateGlobal(`/findings?q=${encodeURIComponent(keyword)}`);
+              }}
+            >
+              <label htmlFor="global-search" className="sr-only">Cari temuan</label>
+              <input
+                id="global-search"
+                type="search"
+                value={globalQ}
+                onChange={(e) => setGlobalQ(e.target.value)}
+                placeholder="Cari No. Laporan / judul / PT…"
+                className="field w-[220px] xl:w-[300px]"
+              />
+              <button type="submit" className="btn-secondary px-3" aria-label="Cari temuan">
+                <AppIcon name="search" className="h-5 w-5" />
+              </button>
+            </form>
             {(user.role === "Admin" || user.role === "Auditor") && (
               <Link
                 to="/findings?new=1"
@@ -313,6 +337,15 @@ function NotificationsBell() {
                 ))}
               </div>
             )}
+            <div className="border-t border-white/10 p-2">
+              <Link
+                to="/notifications"
+                onClick={() => setOpen(false)}
+                className="flex min-h-[44px] items-center justify-center rounded-lg text-sm font-bold text-teal-300 transition-colors hover:bg-white/5"
+              >
+                Lihat semua notifikasi
+              </Link>
+            </div>
           </div>
         </>
       )}

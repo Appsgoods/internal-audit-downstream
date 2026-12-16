@@ -96,21 +96,31 @@ async function createDeadlineNotifications(db: D1Database, nowIso: string) {
       AND (ap.target_tanggal < ? OR ap.target_tanggal <= ?)
   `).bind(today, soon).all<{ id: string; finding_id: string; pic_id: string; target_tanggal: string; judul: string; nomor: string }>();
 
+  // Eskalasi overdue: selain PIC yang bersangkutan, Admin & Auditor aktif juga diberi
+  // tahu agar keterlambatan tidak hanya terlihat oleh PIC. Dedupe tetap per hari per pengguna.
+  const reviewerRows = await db.prepare(
+    "SELECT id FROM users WHERE is_active = 1 AND role IN ('Admin', 'Auditor')"
+  ).all<{ id: string }>();
+  const reviewerIds = (reviewerRows.results ?? []).map((r) => r.id);
+
   for (const row of rows.results ?? []) {
     const isOverdue = row.target_tanggal < today;
     const type = isOverdue ? "OVERDUE" : "DUE_SOON";
     const title = isOverdue ? "Action Plan overdue" : "Action Plan mendekati jatuh tempo";
     const message = `${row.judul} (${row.nomor}) target ${row.target_tanggal}.`;
-    const existing = await db.prepare(`
-      SELECT id FROM notifications
-      WHERE user_id = ? AND action_plan_id = ? AND type = ? AND substr(datetime(created_at, '+7 hours'), 1, 10) = ?
-      LIMIT 1
-    `).bind(row.pic_id, row.id, type, today).first();
-    if (existing) continue;
-    await db.prepare(
-      `INSERT INTO notifications (id, user_id, finding_id, action_plan_id, type, title, message, is_read, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`
-    ).bind(crypto.randomUUID(), row.pic_id, row.finding_id, row.id, type, title, message, nowIso).run();
+    const recipients = isOverdue ? [row.pic_id, ...reviewerIds.filter((id) => id !== row.pic_id)] : [row.pic_id];
+    for (const recipientId of recipients) {
+      const existing = await db.prepare(`
+        SELECT id FROM notifications
+        WHERE user_id = ? AND action_plan_id = ? AND type = ? AND substr(datetime(created_at, '+7 hours'), 1, 10) = ?
+        LIMIT 1
+      `).bind(recipientId, row.id, type, today).first();
+      if (existing) continue;
+      await db.prepare(
+        `INSERT INTO notifications (id, user_id, finding_id, action_plan_id, type, title, message, is_read, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`
+      ).bind(crypto.randomUUID(), recipientId, row.finding_id, row.id, type, title, message, nowIso).run();
+    }
   }
 }
 

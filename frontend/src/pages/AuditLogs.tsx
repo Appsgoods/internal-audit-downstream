@@ -52,6 +52,8 @@ export default function AuditLogs({ user }: { user: User }) {
         setActions(res.actions || []);
         setTotal(res.total);
         setPages(res.pages);
+        // Halaman bisa menjadi kosong setelah penghapusan — kembali ke halaman terakhir yang berisi.
+        if (page > res.pages) setPage(res.pages);
       })
       .catch((err) => {
         if (loadSeqRef.current !== seq) return;
@@ -80,7 +82,7 @@ export default function AuditLogs({ user }: { user: User }) {
     setDeleteBusy(true);
     try {
       await api(`/api/audit-logs/${deleteTarget.id}`, { method: "DELETE" });
-      notify.success("Catatan audit log dihapus. Penghapusan ini tercatat sebagai satu baris baru.");
+      notify.success("Catatan audit log berhasil dihapus.");
       setDeleteTarget(null);
       loadLogs();
     } catch (err) {
@@ -235,7 +237,7 @@ export default function AuditLogs({ user }: { user: User }) {
       <ConfirmDialog
         open={deleteTarget !== null}
         title="Hapus Catatan Audit Log"
-        message={deleteTarget ? `Hapus catatan “${deleteTarget.action}” oleh ${deleteTarget.user_nama} (${fmtDateTime(deleteTarget.created_at)})? Penghapusan ini akan tercatat sebagai satu baris audit log baru oleh Anda.` : ""}
+        message={deleteTarget ? `Hapus catatan “${deleteTarget.action}” oleh ${deleteTarget.user_nama} (${fmtDateTime(deleteTarget.created_at)})? Tindakan ini tidak dapat dibatalkan.` : ""}
         confirmLabel="Hapus Catatan"
         tone="danger"
         busy={deleteBusy}

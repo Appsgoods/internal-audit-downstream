@@ -13,12 +13,10 @@ aplikasi. Dokumen ini mencatat kemampuan barunya dan batasannya dengan jujur.
 - Backend menegakkan aturan yang sama: `DELETE /api/audit-logs/:id` dan
   `DELETE /api/audit-logs` (body `{confirm:"HAPUS SEMUA LOG"}`) menolak
   non-Admin dengan 403.
-- **Catatan integritas:** penghapusan selalu dicatat sebagai satu baris baru
-  (`AUDIT_LOG_DELETE` untuk satuan, `AUDIT_LOG_PURGE` untuk keseluruhan)
-  atas nama Super Admin yang melakukan. Jadi isi lama benar-benar hilang,
-  tetapi tetap ada satu bukti bahwa pembersihan pernah terjadi, oleh siapa,
-  dan kapan. Ini disengaja agar koreksi tidak menjadi penghapusan jejak
-  tanpa saksi.
+- **Catatan integritas:** penghapusan keseluruhan dicatat sebagai satu baris
+  baru `AUDIT_LOG_PURGE` atas nama Super Admin yang melakukan, agar
+  pembersihan massal tetap memiliki bukti. Penghapusan satuan tidak menulis
+  baris baru, sehingga jumlah catatan benar-benar berkurang.
 
 ## 2. Super Admin bebas mengedit (tanpa terkunci status)
 

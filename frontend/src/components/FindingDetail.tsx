@@ -41,6 +41,9 @@ const ACTIVITY_LABEL: Record<string, string> = {
   AUDITOR_VERIFY: "Auditor verifikasi",
   AUDITOR_RETURN: "Auditor kembalikan",
   AUDITOR_EDIT: "Auditor edit",
+  ADMIN_VERIFY: "Super Admin verifikasi",
+  ADMIN_RETURN: "Super Admin kembalikan",
+  ADMIN_EDIT: "Super Admin mengubah",
   EVIDENCE_UPLOAD: "Bukti diunggah",
   EVIDENCE_DELETE: "Bukti dihapus",
   PLAN_CREATED: "Action Plan dibuat",
@@ -61,6 +64,26 @@ function EvidenceThumb({ evidenceId, fileName }: { evidenceId: string; fileName:
   }, [evidenceId]);
   if (!url) return null;
   return <img src={url} alt={fileName} loading="lazy" className="h-11 w-11 shrink-0 rounded-lg border border-white/10 object-cover" />;
+}
+
+function EvidencePreview({ evidenceId, fileName, contentType }: { evidenceId: string; fileName: string; contentType?: string | null }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let objectUrl: string | null = null;
+    let cancelled = false;
+    apiFetchBlob(`/api/evidence/${evidenceId}`)
+      .then((b) => { if (cancelled) return; objectUrl = URL.createObjectURL(b); setUrl(objectUrl); })
+      .catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [evidenceId]);
+  if (failed) return <p className="p-6 text-center text-sm text-slate-400">Pratinjau gagal dimuat. Gunakan tombol Unduh untuk membuka berkas.</p>;
+  if (!url) return <div className="p-10 text-center text-sm text-slate-400">Memuat pratinjau…</div>;
+  if (contentType?.startsWith("image/")) return <img src={url} alt={fileName} className="max-h-[65vh] w-full object-contain" />;
+  if (contentType?.startsWith("video/")) return <video src={url} controls className="max-h-[65vh] w-full" />;
+  if (contentType?.startsWith("audio/")) return <div className="p-6"><audio src={url} controls className="w-full" /></div>;
+  if (contentType === "application/pdf") return <iframe src={url} title={fileName} className="h-[65vh] w-full bg-white" />;
+  return <p className="p-6 text-center text-sm text-slate-400">Pratinjau tidak tersedia untuk jenis berkas ini. Gunakan tombol Unduh untuk membuka berkas.</p>;
 }
 
 function activityDotClass(type: string): string {
@@ -103,8 +126,11 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   const [submitting, setSubmitting] = useState(false);
 
   const [uploading, setUploading] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [evidenceBusy, setEvidenceBusy] = useState<string | null>(null);
+  const [previewEv, setPreviewEv] = useState<{ id: string; fileName: string; contentType?: string | null } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
   const returnModalRef = useRef<HTMLDivElement>(null);
   const revisionModalRef = useRef<HTMLDivElement>(null);
   const planModalRef = useRef<HTMLFormElement>(null);
@@ -150,6 +176,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   useFocusTrap(revisionOpen, revisionModalRef);
   useFocusTrap(planModal !== null, planModalRef);
   useFocusTrap(splitPlan !== null, splitModalRef);
+  useFocusTrap(previewEv !== null, previewRef);
 
   const canReview = user.role === "Admin" || user.role === "Auditor";
 
@@ -226,11 +253,15 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
         if (!workflowBusy) setRevisionOpen(false);
         return;
       }
+      if (previewEv) {
+        setPreviewEv(null);
+        return;
+      }
       onClose();
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [confirmState, returnPlanId, planBusy, revisionOpen, workflowBusy, onClose]);
+  }, [confirmState, returnPlanId, planBusy, revisionOpen, workflowBusy, previewEv, onClose]);
 
   async function submitComment(e: FormEvent) {
     e.preventDefault();
@@ -308,33 +339,18 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
       return;
     }
     setPlanFormBusy(true);
-    // Pecah plan dibuat berurutan per baris (belum ada endpoint atomik di backend).
-    // Hitung yang berhasil agar kegagalan di tengah tidak ditelan diam-diam / berujung dobel saat dicoba ulang.
-    let created = 0;
     try {
-      for (const row of splitRows) {
-        await api(`/api/findings/${findingId}/action-plans`, { method: "POST", body: JSON.stringify(row) });
-        created += 1;
-      }
-      const originalEvidence = (finding?.evidence_files ?? []).filter((ev) => ev.action_plan_id === splitPlan.id).length;
-      const shouldArchive = user.role === "Admin" && splitPlan.status === "Belum Jalan" && originalEvidence === 0;
-      if (shouldArchive) {
-        await api(`/api/findings/${findingId}/action-plans/${splitPlan.id}`, { method: "DELETE" });
-      }
-      notify.success(shouldArchive
-        ? "Action Plan berhasil dipecah — plan asal diarsipkan"
-        : "Action Plan baru berhasil dibuat dari pemecahan");
+      // Atomik di backend: semua baris divalidasi & dibuat dalam satu batch;
+      // bila satu baris gagal, tidak ada plan yang terbuat.
+      const res = await api<{ message: string }>(`/api/findings/${findingId}/action-plans/split`, {
+        method: "POST",
+        body: JSON.stringify({ rows: splitRows, original_plan_id: splitPlan.id }),
+      });
+      notify.success(res.message || "Action Plan baru berhasil dibuat dari pemecahan");
       setSplitPlan(null);
       await loadData();
     } catch (err) {
-      if (created > 0) {
-        notify.error(`Pemecahan berhenti di tengah: ${created} dari ${splitRows.length} action plan sudah dibuat. Periksa daftar action plan sebelum mencoba lagi agar tidak dobel.`);
-        setSplitPlan(null);
-        await loadData();
-      } else {
-        // Belum ada baris yang dibuat — modal tetap terbuka agar bisa diperbaiki dan dicoba lagi.
-        notify.error(err instanceof Error ? err.message : "Gagal memecah Action Plan");
-      }
+      notify.error(err instanceof Error ? err.message : "Gagal memecah Action Plan");
     } finally {
       setPlanFormBusy(false);
     }
@@ -383,27 +399,45 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   }
 
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file || !activePlanId) return;
-    // Dokumen/gambar maks. 10MB; video & rekaman audio sampai 100MB (sejalan validasi backend).
-    const isMedia = file.type.startsWith("video/") || file.type.startsWith("audio/");
-    if (file.size > (isMedia ? 100 : 10) * 1024 * 1024) {
-      return notify.error(isMedia ? "Maksimal 100MB untuk video/audio" : "Maksimal 10MB untuk dokumen/gambar");
-    }
-
-    setUploading(activePlanId);
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("finding_id", findingId);
-    formData.append("action_plan_id", activePlanId);
-
+    const files = Array.from(e.target.files ?? []);
+    const planId = activePlanId;
+    if (!files.length || !planId) return;
+    setUploading(planId);
+    let succeeded = 0;
+    const failed: string[] = [];
     try {
-      await apiUpload("/api/evidence/upload", formData);
-      notify.success("Bukti berhasil diunggah");
-      await loadData();
-    } catch (err) { notify.error(err instanceof Error ? err.message : "Gagal mengunggah berkas"); }
-    finally {
-      setUploading(null); setActivePlanId(null);
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        setUploadProgress(files.length > 1 ? `${i + 1}/${files.length}` : null);
+        // Dokumen/gambar maks. 10MB; video & rekaman audio sampai 100MB (sejalan validasi backend).
+        const isMedia = file.type.startsWith("video/") || file.type.startsWith("audio/");
+        if (file.size > (isMedia ? 100 : 10) * 1024 * 1024) {
+          failed.push(`${file.name} (melebihi batas ukuran)`);
+          continue;
+        }
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("finding_id", findingId);
+        formData.append("action_plan_id", planId);
+        try {
+          await apiUpload("/api/evidence/upload", formData);
+          succeeded += 1;
+        } catch {
+          failed.push(file.name);
+        }
+      }
+      if (succeeded) await loadData();
+      if (succeeded && !failed.length) {
+        notify.success(files.length > 1 ? `${succeeded} berkas berhasil diunggah` : "Bukti berhasil diunggah");
+      } else if (succeeded) {
+        notify.success(`${succeeded} berkas berhasil diunggah, ${failed.length} gagal: ${failed.join(", ")}`);
+      } else {
+        notify.error(`Semua berkas gagal diunggah: ${failed.join(", ")}`);
+      }
+    } finally {
+      setUploading(null);
+      setUploadProgress(null);
+      setActivePlanId(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   }
@@ -482,7 +516,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
   return createPortal(
     <>
-      <input type="file" ref={fileInputRef} className="hidden" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.mp4,.webm,.mov,.mp3,.wav,.m4a,.ogg" onChange={handleFileUpload} />
+      <input type="file" ref={fileInputRef} className="hidden" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.mp4,.webm,.mov,.mp3,.wav,.m4a,.ogg" onChange={handleFileUpload} />
 
       <div className="detail-print-root fixed inset-0 z-[100] flex flex-col bg-app" role="dialog" aria-modal="true" aria-label="Detail temuan">
         {/* Header layar penuh */}
@@ -591,6 +625,28 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                           <strong className="text-white">Dampak Risiko</strong>
                           <p className="mt-1 whitespace-pre-wrap break-words text-slate-200">{finding.indikasi_risiko}</p>
                         </div>
+                      )}
+                      {finding.management_response && (
+                        <div>
+                          <strong className="text-white">Respons Manajemen &amp; Estimasi Penyelesaian</strong>
+                          <p className="mt-1 whitespace-pre-wrap break-words text-slate-200">{finding.management_response}</p>
+                        </div>
+                      )}
+                      {finding.follow_up_status && (
+                        <div>
+                          <strong className="text-white">Status Follow-up IA</strong>
+                          <p className="mt-1 text-slate-200">{finding.follow_up_status}</p>
+                        </div>
+                      )}
+                      {(finding.department || finding.pic_name || finding.done_date || finding.urutan) && (
+                        <p className="text-xs text-slate-400">
+                          {[
+                            finding.department ? `Departemen: ${finding.department}` : "",
+                            finding.pic_name ? `PIC (teks import): ${finding.pic_name}` : "",
+                            finding.done_date ? `Selesai: ${finding.done_date}` : "",
+                            finding.urutan ? `Urutan: ${finding.urutan}` : "",
+                          ].filter(Boolean).join(" · ")}
+                        </p>
                       )}
                       <div>
                         <strong className="text-white">Deskripsi Temuan</strong>
@@ -766,7 +822,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                     disabled={uploading === ap.id}
                                     className="btn-secondary px-4"
                                   >
-                                    {uploading === ap.id ? "Mengunggah..." : "Unggah Bukti"}
+                                    {uploading === ap.id ? `Mengunggah${uploadProgress ? ` ${uploadProgress}` : ""}...` : "Unggah Bukti"}
                                   </button>
                                 )}
                                 {finding.status !== "Closed" && user.role === "PIC" && ap.pic_id === user.id && ["Belum Jalan", "Jalan", "Perlu Perbaikan"].includes(ap.status) && (
@@ -832,7 +888,8 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                         </span>
                                       </span>
                                       <div className="flex items-center gap-2">
-                                        <button onClick={() => downloadEvidence(ev.id, ev.file_name)} className="btn-primary px-4">Buka</button>
+                                        <button onClick={() => setPreviewEv({ id: ev.id, fileName: ev.file_name, contentType: ev.content_type })} className="btn-primary px-4">Lihat</button>
+                                        <button onClick={() => downloadEvidence(ev.id, ev.file_name)} className="btn-secondary px-4">Unduh</button>
                                         {(user.role === "Admin" || (canReview && finding.status !== "Closed" && ap.status !== "Terverifikasi" && ap.status !== "Selesai")) && (
                                           <button
                                             onClick={() => deleteEvidence(ev.id, ev.file_name)}
@@ -1034,6 +1091,25 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
           </div>
         </div>
       </div>
+
+      {/* Pratinjau bukti (inline) */}
+      {previewEv && (
+        <div className="fixed inset-0 z-[130] flex items-center justify-center p-4 print:hidden" role="dialog" aria-modal="true" aria-label={`Pratinjau ${previewEv.fileName}`}>
+          <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={() => setPreviewEv(null)} />
+          <div ref={previewRef} className="relative flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-surface shadow-pop">
+            <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
+              <h3 className="min-w-0 truncate text-sm font-bold text-white" title={previewEv.fileName}>{previewEv.fileName}</h3>
+              <div className="flex shrink-0 items-center gap-2">
+                <button type="button" onClick={() => downloadEvidence(previewEv.id, previewEv.fileName)} className="btn-secondary px-3.5">Unduh</button>
+                <button type="button" onClick={() => setPreviewEv(null)} className="flex h-11 w-11 items-center justify-center rounded-full bg-white/5 text-white transition-colors hover:bg-white/20" aria-label="Tutup pratinjau"><AppIcon name="x" className="h-5 w-5" /></button>
+              </div>
+            </div>
+            <div className="overflow-y-auto">
+              <EvidencePreview evidenceId={previewEv.id} fileName={previewEv.fileName} contentType={previewEv.contentType} />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal kembalikan Action Plan */}
       {returnPlanId && (

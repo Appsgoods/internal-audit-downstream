@@ -53,14 +53,14 @@ app.get("/", async (c) => {
 });
 
 // Hapus SATU catatan audit log — khusus Super Admin (role Admin).
-// Penghapusan selalu dicatat sebagai satu baris baru agar koreksi tetap dapat ditelusuri.
+// Berbeda dengan hapus keseluruhan, penghapusan satuan tidak menulis baris baru
+// agar jumlah catatan benar-benar berkurang.
 app.delete("/:id", async (c) => {
   const user = c.get("user");
   if (user.role !== "Admin") return c.json({ message: "Hanya Super Admin yang dapat menghapus audit log" }, 403);
   const id = c.req.param("id");
   const result = await c.env.DB.prepare("DELETE FROM audit_logs WHERE id = ?").bind(id).run();
   if ((result.meta?.changes ?? 0) < 1) return c.json({ message: "Catatan audit log tidak ditemukan" }, 404);
-  await writeLog(c.env.DB, user, "AUDIT_LOG_DELETE", `Super Admin menghapus 1 catatan audit log (${id})`);
   return c.json({ message: "Catatan audit log berhasil dihapus" });
 });
 
