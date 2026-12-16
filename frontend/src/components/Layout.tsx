@@ -4,7 +4,6 @@ import { api, setToken } from "../lib/api";
 import { useFocusTrap } from "../lib/focusTrap";
 import { notify } from "../lib/toast";
 import AppIcon, { type IconName } from "./icons";
-import OnboardingGuide, { hasSeenOnboarding, markOnboardingSeen } from "./OnboardingGuide";
 import type { User } from "../types";
 
 const NAV_GROUPS = ["Ringkasan", "Sistem"] as const;
@@ -29,18 +28,10 @@ const PAGE_META: Record<string, string> = {
 
 export default function Layout({ user, onLogout, children }: { user: User; onLogout: () => void; children: ReactNode; }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [logoError, setLogoError] = useState(false);
-  // Panduan first-open: tampil otomatis sekali per pengguna, bisa dibuka ulang dari header.
-  const [showGuide, setShowGuide] = useState(() => !hasSeenOnboarding(user));
   const location = useLocation();
   const meta = PAGE_META[location.pathname] ?? "IA-DS";
-
-  function closeGuide() {
-    markOnboardingSeen(user);
-    setShowGuide(false);
-  }
 
   useEffect(() => {
     if (!sidebarOpen) return;
@@ -60,8 +51,8 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
       </a>
 
       {/* Sidebar */}
-      <aside className={`fixed lg:relative inset-y-0 left-0 z-50 w-[264px] ${collapsed ? "lg:w-[76px]" : "lg:w-[264px]"} bg-surface border-r border-white/[0.06] flex flex-col transition-[width,transform] duration-300 print:hidden ${sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
-        <div className={`py-4 flex items-center gap-3 border-b border-white/[0.06] ${collapsed ? "lg:flex-col lg:px-2" : "px-5"}`}>
+      <aside className={`fixed lg:relative inset-y-0 left-0 z-50 w-[264px] bg-surface border-r border-white/[0.06] flex flex-col transition-transform duration-300 print:hidden ${sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
+        <div className="py-4 px-5 flex items-center gap-3 border-b border-white/[0.06]">
           {logoError ? (
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-400/10 border border-teal-400/30 text-sm font-bold text-teal-300">
               IA
@@ -74,20 +65,10 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
               onError={() => setLogoError(true)}
             />
           )}
-          <div className={`min-w-0 ${collapsed ? "lg:hidden" : ""}`}>
+          <div className={`min-w-0`}>
             <div className="text-white font-bold text-lg leading-tight tracking-wide">IA-DS</div>
             <div className="text-xs uppercase tracking-[0.22em] font-bold leading-tight text-teal-300">Downstream</div>
           </div>
-          <button
-            type="button"
-            onClick={() => setCollapsed((v) => !v)}
-            aria-label={collapsed ? "Lebarkan sidebar" : "Lipat sidebar"}
-            aria-expanded={!collapsed}
-            title={collapsed ? "Lebarkan sidebar" : "Lipat sidebar"}
-            className={`${collapsed ? "" : "ml-auto "}hidden h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 transition-colors hover:text-white lg:inline-flex`}
-          >
-            <AppIcon name="arrowRight" className={`h-4 w-4 transition-transform duration-200 ${collapsed ? "" : "rotate-180"}`} />
-          </button>
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-4" aria-label="Navigasi utama">
@@ -96,7 +77,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
             if (items.length === 0) return null;
             return (
               <div key={group} className="mb-5 last:mb-0">
-                <div className={`px-2.5 pb-2 text-xs font-bold uppercase tracking-[0.18em] text-slate-400 ${collapsed ? "lg:hidden" : ""}`}>
+                <div className={`px-2.5 pb-2 text-xs font-bold uppercase tracking-[0.18em] text-slate-400`}>
                   {group}
                 </div>
                 <div className="space-y-1">
@@ -111,11 +92,11 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
                           isActive
                             ? "bg-teal-400/10 text-teal-100 shadow-[inset_2px_0_0_#2dd4bf]"
                             : "text-slate-300 hover:bg-white/[0.05] hover:text-white"
-                        }${collapsed ? " lg:justify-center lg:px-0" : ""}`
+                        }`
                       }
                     >
                       <AppIcon name={item.icon} className="h-5 w-5 shrink-0" />
-                      <span className={collapsed ? "lg:hidden" : ""}>{item.label}</span>
+                      <span>{item.label}</span>
                     </NavLink>
                   ))}
                 </div>
@@ -125,18 +106,18 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
         </nav>
 
         <div className="border-t border-white/[0.06] bg-black/20 p-4">
-          <div className={`mb-4 flex items-center gap-3 px-1 ${collapsed ? "lg:justify-center lg:px-0" : ""}`}>
+          <div className={`mb-4 flex items-center gap-3 px-1`}>
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-teal-400/40 bg-teal-400/10 text-sm font-bold text-teal-200">
               {initials}
             </div>
-            <div className={`min-w-0 flex-1 ${collapsed ? "lg:hidden" : ""}`}>
+            <div className={`min-w-0 flex-1`}>
               <div className="truncate text-sm font-bold text-white">{user.nama}</div>
               <div className="truncate text-xs font-semibold uppercase tracking-widest text-teal-300">{user.role === "Admin" ? "Super Admin" : user.role}{user.departemen ? ` · ${user.departemen}` : ""}</div>
             </div>
           </div>
           <button onClick={() => setShowPassword(true)} className="btn-secondary mb-2 w-full" title="Ganti Password">
             <AppIcon name="keyRound" className="h-4 w-4" />
-            <span className={collapsed ? "lg:hidden" : ""}>Ganti Password</span>
+            <span>Ganti Password</span>
           </button>
           <button
             onClick={onLogout}
@@ -144,7 +125,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
             className="btn-secondary w-full !border-red-400/30 !text-red-300 hover:!bg-red-400/10"
           >
             <AppIcon name="logOut" className="h-4 w-4" />
-            <span className={collapsed ? "lg:hidden" : ""}>Keluar</span>
+            <span>Keluar</span>
           </button>
         </div>
       </aside>
@@ -159,25 +140,6 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-            {(user.role === "Admin" || user.role === "Auditor") && (
-              <Link
-                to="/findings?new=1"
-                className="btn-primary hidden xl:inline-flex"
-              >
-                <AppIcon name="plus" className="h-4 w-4" />
-                Temuan Baru
-              </Link>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowGuide(true)}
-              className="btn-secondary px-3.5"
-              aria-label="Buka panduan penggunaan"
-              title="Panduan penggunaan sesuai peran Anda"
-            >
-              <AppIcon name="info" className="h-5 w-5" />
-              <span className="hidden sm:inline">Panduan</span>
-            </button>
             <NotificationsBell />
           </div>
         </header>
@@ -195,7 +157,6 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
       )}
 
       {showPassword && <PasswordModal onClose={() => setShowPassword(false)} onChanged={onLogout} />}
-      {showGuide && <OnboardingGuide user={user} onClose={closeGuide} />}
     </div>
   );
 }

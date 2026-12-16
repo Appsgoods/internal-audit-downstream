@@ -252,18 +252,6 @@ export default function FindingsList({ user }: { user: User }) {
     }
   }, [user.role]);
 
-  // Tomb "Temuan Baru" di topbar membuka form tambah (sekali pakai, lalu parameter dibersihkan)
-  useEffect(() => {
-    if (searchParams.get("new") === "1" && canCreate) {
-      setShowForm(true);
-      setEditData(null);
-      const next = new URLSearchParams(searchParams);
-      next.delete("new");
-      setSearchParams(next, { replace: true });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams.get("new")]);
-
   function scrollKeForm() {
     window.setTimeout(() => {
       formSectionRef.current?.scrollIntoView({
@@ -327,7 +315,7 @@ export default function FindingsList({ user }: { user: User }) {
     });
   }
 
-  async function downloadApExport(overdue: boolean) {
+  async function downloadApExport() {
     if (apExportBusy) return;
     setApExportBusy(true);
     try {
@@ -338,11 +326,10 @@ export default function FindingsList({ user }: { user: User }) {
       if (status === "open") params.set("finding_status", "open");
       else if (["Open", "In Progress", "Menunggu Verifikasi", "Perlu Perbaikan", "Closed"].includes(status)) params.set("finding_status", status);
       if (prioritas) params.set("prioritas", prioritas);
-      if (overdue) params.set("overdue", "1");
       const q = params.toString();
       await apiDownload(
         `/api/findings/export-action-plans${q ? `?${q}` : ""}`,
-        `action-plan${overdue ? "-overdue" : ""}-${new Date().toISOString().slice(0, 10)}.csv`,
+        `action-plan-${new Date().toISOString().slice(0, 10)}.csv`,
         ["text/csv"],
       );
     } catch (e) {
@@ -425,20 +412,12 @@ export default function FindingsList({ user }: { user: User }) {
             {exporting ? "Mengunduh…" : "Unduh CSV"}
           </button>
           <button
-            onClick={() => void downloadApExport(false)}
+            onClick={() => void downloadApExport()}
             disabled={apExportBusy}
             className="btn-secondary"
-            title="Unduh seluruh action plan (mengikuti filter PIC aktif)"
+            title="Unduh seluruh action plan (mengikuti filter aktif; pakai filter Jatuh Tempo = Overdue untuk yang overdue saja)"
           >
             Unduh Action Plan
-          </button>
-          <button
-            onClick={() => void downloadApExport(true)}
-            disabled={apExportBusy}
-            className="btn-secondary"
-            title="Unduh action plan yang overdue saja"
-          >
-            Unduh Overdue
           </button>
           {isSuperAdmin && (
             <button type="button" onClick={() => setShowColPanel((v) => !v)} aria-expanded={showColPanel} className="btn-secondary">

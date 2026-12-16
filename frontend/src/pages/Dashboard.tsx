@@ -48,7 +48,6 @@ export default function Dashboard({ user }: { user: User }) {
   const [loading, setLoading] = useState(true);
   const [showAnalysis, setShowAnalysis] = useState(false);
   const [cutoffLimit, setCutoffLimit] = useState(6);
-  const [pptxBusy, setPptxBusy] = useState(false);
   const navigate = useNavigate();
 
   // Kustomisasi tampilan Dashboard oleh Super Admin (Admin) disimpan di server
@@ -108,230 +107,6 @@ export default function Dashboard({ user }: { user: User }) {
     );
   }
 
-  async function downloadPptx() {
-    if (!data || pptxBusy) return;
-    const d = data;
-    setPptxBusy(true);
-    try {
-      const { default: PptxGenJS } = await import("pptxgenjs");
-      const pptx = new PptxGenJS();
-      pptx.defineLayout({ name: "WIDE", width: 13.333, height: 7.5 });
-      pptx.layout = "WIDE";
-      pptx.author = "Y7U";
-      (pptx as any).company = "Internal Audit — Downstream";
-      // Logo perusahaan (IA-DS) untuk sampul & kepala tiap slide; gagal muat tidak menggagalkan PPT.
-      let logoDataUri: string | null = null;
-      try {
-        const logoRes = await fetch("/assets/logo.png");
-        if (logoRes.ok) {
-          const logoBlob = await logoRes.blob();
-          logoDataUri = await new Promise<string | null>((resolve) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
-            reader.onerror = () => resolve(null);
-            reader.readAsDataURL(logoBlob);
-          });
-        }
-      } catch { logoDataUri = null; }
-      pptx.title = "Ringkasan Eksekutif Audit IA-DS";
-      const NAVY = "0E1A2B";
-      const PANEL = "13263F";
-      const TEAL = "2DD4BF";
-      const WHITE = "FFFFFF";
-      const BODY = "E2E8F0";
-      const MUTED = "94A3B8";
-      const FONT = "Calibri";
-      const dateText = new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
-      const num = (n: number) => n.toLocaleString("id-ID");
-      const pctOf = (v: number, t: number) => (t > 0 ? Math.round((v / t) * 100) : 0);
-      const months = [...(d.monthly_cutoff ?? [])].filter((m) => m.total > 0).sort((a, b) => a.bulan.localeCompare(b.bulan));
-      const lastCutoff = months.length ? months[months.length - 1] : null;
-      const chartTitleOpts = { chartArea: { fill: { color: NAVY } }, catAxisLabelColor: BODY, valAxisLabelColor: MUTED };
-
-      const addInsight = (slide: ReturnType<typeof pptx.addSlide>, lines: string[]) => {
-        slide.addShape("roundRect", { x: 0.7, y: 5.5, w: 11.93, h: 1.35, fill: { color: PANEL }, line: { type: "none" }, rectRadius: 0.08 });
-        slide.addText("PEMBACAAN UNTUK KOMITE", { x: 1.0, y: 5.62, w: 6, h: 0.3, fontSize: 12, bold: true, color: TEAL, fontFace: FONT });
-        slide.addText(lines.map((l) => `\u2022 ${l}`).join("\n"), { x: 1.0, y: 5.98, w: 11.3, h: 0.8, fontSize: 13, color: BODY, fontFace: FONT, lineSpacing: 16 });
-      };
-      const newSlide = (title: string) => {
-        const slide = pptx.addSlide();
-        slide.background = { color: NAVY };
-        slide.addText(title, { x: 0.7, y: 0.4, w: 11.9, h: 0.6, fontSize: 30, bold: true, color: WHITE, fontFace: FONT });
-        slide.addShape("rect", { x: 0.7, y: 1.1, w: 1.1, h: 0.06, fill: { color: TEAL }, line: { type: "none" } });
-        slide.addText(`IA-DS v1.0.0 \u00b7 Edisi 2026 \u00b7 Internal Audit Downstream \u00b7 ${dateText} \u00b7 Dibuat oleh Y7U`, { x: 0.7, y: 7.08, w: 11.9, h: 0.3, fontSize: 11, color: MUTED, fontFace: FONT });
-        return slide;
-      };
-
-      // Slide 1 — Sampul
-      const cover = pptx.addSlide();
-      cover.background = { color: NAVY };
-      if (logoDataUri) cover.addImage({ data: logoDataUri, x: 0.7, y: 0.45, w: 1.05, h: 1.05 });
-      cover.addShape("roundRect", { x: 10.83, y: 0.55, w: 1.8, h: 0.42, fill: { color: PANEL }, line: { color: TEAL, width: 1 }, rectRadius: 0.08 });
-      cover.addText("RAHASIA \u2014 INTERNAL", { x: 10.83, y: 0.63, w: 1.8, h: 0.3, fontSize: 10, bold: true, color: TEAL, fontFace: FONT, align: "center" });
-      cover.addShape("rect", { x: 0.7, y: 1.9, w: 1.4, h: 0.09, fill: { color: TEAL }, line: { type: "none" } });
-      cover.addText("IA-DS", { x: 0.7, y: 2.15, w: 11.9, h: 1, fontSize: 54, bold: true, color: TEAL, fontFace: FONT });
-      cover.addText("Ringkasan Eksekutif Internal Audit Downstream", { x: 0.7, y: 3.25, w: 11.9, h: 0.6, fontSize: 26, color: WHITE, fontFace: FONT });
-      cover.addText(`${dateText}  \u00b7  ${num(d.total_findings)} temuan aktif  \u00b7  ${num(d.closed_count)} closed (${d.progress_percent}%)  \u00b7  ${num(d.overdue_count)} tindakan overdue`, { x: 0.7, y: 4.15, w: 11.9, h: 0.5, fontSize: 16, color: MUTED, fontFace: FONT });
-      cover.addText("Dibuat oleh Y7U", { x: 0.7, y: 6.32, w: 11.9, h: 0.35, fontSize: 13, bold: true, color: TEAL, fontFace: FONT });
-      cover.addText("Dokumen internal untuk rapat Komite Audit. Seluruh angka berasal dari data sistem IA-DS per tanggal di atas.", { x: 0.7, y: 6.7, w: 11.9, h: 0.35, fontSize: 12, color: MUTED, fontFace: FONT });
-
-      // Slide 2 — Kartu KPI + pembacaan eksekutif
-      const s2 = newSlide("Ringkasan Eksekutif");
-      const cards = [
-        { label: "Total Temuan Aktif", value: num(d.total_findings), sub: `${num(d.closed_count)} closed (${d.progress_percent}%)` },
-        { label: "Menunggu Verifikasi Auditor", value: num(d.findings["Menunggu Verifikasi"] || 0), sub: "temuan siap diperiksa" },
-        { label: "Tindakan Overdue", value: num(d.overdue_count), sub: "melewati target tanggal" },
-        { label: "Terverifikasi di Snapshot Terakhir", value: lastCutoff ? `${pctOf(lastCutoff.verified, lastCutoff.total)}%` : "-", sub: lastCutoff ? formatBulan(lastCutoff.bulan) : "belum ada snapshot" },
-      ];
-      cards.forEach((c, i) => {
-        const x = 0.7 + i * 3.08;
-        s2.addShape("roundRect", { x, y: 1.55, w: 2.85, h: 1.95, fill: { color: PANEL }, line: { type: "none" }, rectRadius: 0.1 });
-        s2.addText(c.value, { x: x + 0.2, y: 1.8, w: 2.45, h: 0.75, fontSize: 36, bold: true, color: TEAL, fontFace: FONT, align: "center" });
-        s2.addText(c.label, { x: x + 0.2, y: 2.62, w: 2.45, h: 0.5, fontSize: 13, bold: true, color: WHITE, fontFace: FONT, align: "center" });
-        s2.addText(c.sub, { x: x + 0.2, y: 3.12, w: 2.45, h: 0.35, fontSize: 11, color: MUTED, fontFace: FONT, align: "center" });
-      });
-      const openCount = d.total_findings - d.closed_count;
-      addInsight(s2, [
-        `Dari ${num(d.total_findings)} temuan aktif, ${num(d.closed_count)} (${d.progress_percent}%) telah selesai dan closed; ${num(openCount)} sisanya masih dalam proses tindak lanjut atau verifikasi.`,
-        d.overdue_count > 0
-          ? `${num(d.overdue_count)} tindakan telah melewati target tanggal penyelesaian \u2014 titik perhatian utama rapat ini.`
-          : "Tidak ada tindakan yang overdue pada tanggal laporan ini.",
-        (d.findings["Menunggu Verifikasi"] || 0) > 0
-          ? `Sebanyak ${num(d.findings["Menunggu Verifikasi"])} temuan menunggu verifikasi auditor; kecepatan pemeriksaan ini menentukan kecepatan penyelesaian akhir.`
-          : "Tidak ada antrean verifikasi yang tertunda saat ini.",
-      ]);
-
-      // Slide 3 — Donut komposisi status temuan
-      const statusDefs = [
-        { label: "Open", color: "3B82F6" },
-        { label: "In Progress", color: "22D3EE" },
-        { label: "Menunggu Verifikasi", color: "A855F7" },
-        { label: "Perlu Perbaikan", color: "F59E0B" },
-        { label: "Closed", color: "10B981" },
-      ];
-      const dominant = statusDefs.map((x) => ({ ...x, v: d.findings[x.label] || 0 })).sort((a, b) => b.v - a.v)[0];
-      const s3 = newSlide("Komposisi Status Temuan");
-      s3.addChart("doughnut", [{ name: "Temuan", labels: statusDefs.map((x) => x.label), values: statusDefs.map((x) => d.findings[x.label] || 0) }],
-        { x: 0.7, y: 1.45, w: 11.93, h: 3.9, chartColors: statusDefs.map((x) => x.color), showValue: true, showLegend: true, legendPos: "b", chartArea: { fill: { color: NAVY } } });
-      addInsight(s3, [
-        dominant && dominant.v > 0 ? `Status terbesar saat ini adalah ${dominant.label} (${num(dominant.v)} temuan, ${pctOf(dominant.v, d.total_findings)}% dari total).` : "Belum ada temuan aktif pada periode ini.",
-        `Proporsi closed baru ${pctOf(d.closed_count, d.total_findings)}% \u2014 ${num(openCount)} temuan masih memerlukan penyelesaian atau keputusan lanjut.`,
-      ]);
-
-      // Slide 4 — Tren snapshot cut-off (% terverifikasi per bulan)
-      if (months.length > 0) {
-        const s4 = newSlide("Tren Penyelesaian Bulanan (Snapshot Cut-off)");
-        s4.addChart("line", [{ name: "% Terverifikasi", labels: months.map((m) => `${formatBulanSingkat(m.bulan)} ${m.bulan.slice(2, 4)}`), values: months.map((m) => pctOf(m.verified, m.total)) }],
-          { x: 0.7, y: 1.45, w: 11.93, h: 3.9, chartColors: [TEAL], showValue: true, valAxisMaxVal: 100, ...chartTitleOpts });
-        const firstM = months[0];
-        const lastM = months[months.length - 1];
-        const deltaPoin = pctOf(lastM.verified, lastM.total) - pctOf(firstM.verified, firstM.total);
-        addInsight(s4, [
-          `Pada snapshot terakhir (${formatBulan(lastM.bulan)}), ${pctOf(lastM.verified, lastM.total)}% action plan telah terverifikasi dari ${num(lastM.total)} action plan tercatat.`,
-          months.length > 1
-            ? `Dibandingkan ${formatBulan(firstM.bulan)}, capaian berubah ${deltaPoin > 0 ? "+" : ""}${deltaPoin} poin persentase \u2014 snapshot bersifat historis dan tidak berubah mengikuti status bulan berikutnya.`
-            : "Baru satu periode snapshot yang bermakna terbentuk; tren akan terbaca mulai bulan berikutnya.",
-        ]);
-      }
-
-      // Slide 5 — Temuan per area (PT)
-      const areas = [...(d.per_area ?? [])].sort((a, b) => b.n - a.n).slice(0, 8);
-      if (areas.length > 0) {
-        const s5 = newSlide("Temuan per Area (PT)");
-        s5.addChart("bar", [{ name: "Temuan", labels: areas.map((a) => a.label), values: areas.map((a) => a.n) }],
-          { x: 0.7, y: 1.45, w: 11.93, h: 3.9, chartColors: [TEAL], barDir: "bar", showValue: true, ...chartTitleOpts });
-        const topArea = areas[0];
-        addInsight(s5, [
-          `${topArea.label} menyumbang temuan terbanyak: ${num(topArea.n)} temuan (${pctOf(topArea.n, d.total_findings)}% dari total) \u2014 konsentrasi risiko tertinggi saat ini.`,
-          `Sebaran ini membantu Komite memprioritaskan pendalaman audit pada area dengan beban temuan terbesar.`,
-        ]);
-      }
-
-      // Slide 6 — Profil risiko
-      const riskValue = (label: string) => d.per_risk_level?.find((r) => r.label === label)?.n ?? 0;
-      const riskDefs = [
-        { label: "High", color: "F87171" },
-        { label: "Medium", color: "FBBF24" },
-        { label: "Low", color: "34D399" },
-        { label: "Belum Dinilai", color: "64748B" },
-      ];
-      const topRiskType = (d.per_tipe_risiko ?? [])[0];
-      const s6 = newSlide("Profil Risiko Temuan");
-      s6.addChart("bar", [{ name: "Temuan", labels: riskDefs.map((r) => r.label), values: riskDefs.map((r) => riskValue(r.label)) }],
-        { x: 0.7, y: 1.45, w: 11.93, h: 3.9, chartColors: riskDefs.map((r) => r.color), showValue: true, ...chartTitleOpts });
-      addInsight(s6, [
-        riskValue("High") > 0
-          ? `Sebanyak ${num(riskValue("High"))} temuan berlevel risiko High \u2014 perlu kepastian batas waktu penyelesaiannya dari Komite.`
-          : "Tidak ada temuan berlevel risiko High pada laporan ini.",
-        topRiskType ? `Kategori risiko terbanyak adalah ${topRiskType.label} (${num(topRiskType.n)} temuan).` : "Data kategori risiko belum tersedia.",
-      ]);
-
-      // Slide 7 — Kinerja PIC
-      const pics = [...(d.top_pic ?? [])].slice(0, 8);
-      if (pics.length > 0) {
-        const s7 = newSlide("Kinerja PIC (Action Plan Terverifikasi)");
-        s7.addChart("bar", [{ name: "% Terverifikasi", labels: pics.map((pic) => pic.nama), values: pics.map((pic) => pctOf(pic.verified, pic.total)) }],
-          { x: 0.7, y: 1.45, w: 11.93, h: 3.9, chartColors: [TEAL], barDir: "bar", showValue: true, valAxisMaxVal: 100, ...chartTitleOpts });
-        const bestPic = pics[0];
-        const maxOverduePic = [...pics].sort((a, b) => b.overdue - a.overdue)[0];
-        addInsight(s7, [
-          bestPic ? `${bestPic.nama} mencatat capaian terverifikasi tertinggi: ${pctOf(bestPic.verified, bestPic.total)}% dari ${num(bestPic.total)} action plan.` : "",
-          maxOverduePic && maxOverduePic.overdue > 0 ? `${maxOverduePic.nama} masih memiliki ${num(maxOverduePic.overdue)} tindakan overdue \u2014 disarankan pendampingan dan rencana pemulihan terjadwal.` : "Tidak ada PIC dengan tindakan overdue pada daftar ini.",
-        ].filter(Boolean));
-      }
-
-      // Slide 8 — Usulan tindak lanjut komite
-      const s8 = newSlide("Usulan Tindak Lanjut Komite");
-      const nextMonth = (() => {
-        const base = lastCutoff ? new Date(Date.UTC(Number(lastCutoff.bulan.slice(0, 4)), Number(lastCutoff.bulan.slice(5, 7)), 1)) : new Date();
-        base.setUTCMonth(base.getUTCMonth() + 1);
-        return formatBulan(`${base.getUTCFullYear()}-${String(base.getUTCMonth() + 1).padStart(2, "0")}`);
-      })();
-      addInsight(s8, [
-        d.overdue_count > 0 ? `Minta rencana pemulihan penyelesaian untuk ${num(d.overdue_count)} tindakan overdue dari PIC terkait, dengan target baru yang terukur.` : "Pertahankan disiplin target: tidak ada tindakan overdue saat ini.",
-        (d.findings["Menunggu Verifikasi"] || 0) > 0 ? `Percepat pemeriksaan ${num(d.findings["Menunggu Verifikasi"] || 0)} temuan yang menunggu verifikasi agar tidak menjadi penghambat penutupan.` : "Antrean verifikasi bersih \u2014 pertahankan ritme pemeriksaannya.",
-        areas[0] ? `Berikan atensi khusus pada area ${areas[0].label} (${num(areas[0].n)} temuan) sebagai konsentrasi risiko terbesar.` : "Sebaran area temuan relatif merata.",
-        `Pantau capaian berikutnya pada snapshot cut-off ${nextMonth} untuk menilai perbaikan secara historis dan konsisten.`,
-      ]);
-
-      // Slide penutup — informasi versi & dokumen (nama pembuat dicantumkan di bagian versi).
-      const s9 = newSlide("Informasi Versi & Dokumen");
-      if (logoDataUri) s9.addImage({ data: logoDataUri, x: 12.35, y: 0.32, w: 0.55, h: 0.55 });
-      s9.addShape("roundRect", { x: 0.7, y: 1.55, w: 11.93, h: 3.6, fill: { color: PANEL }, line: { type: "none" }, rectRadius: 0.08 });
-      s9.addText([
-        "Aplikasi       : IA-DS v1.0.0 \u2014 Edisi 2026",
-        "Fungsi         : Internal Audit \u2014 Downstream",
-        "Dokumen        : Ringkasan Eksekutif Audit (PPT)",
-        "Dibuat oleh    : Y7U",
-        `Tanggal terbit : ${dateText}`,
-        "Klasifikasi    : RAHASIA \u2014 Internal",
-        "Sumber data    : Sistem IA-DS per tanggal terbit di atas",
-      ].join("\n"), { x: 1.1, y: 1.95, w: 11.1, h: 2.8, fontSize: 15, color: BODY, fontFace: FONT, lineSpacing: 26 });
-
-      await pptx.writeFile({ fileName: `ringkasan-eksekutif-ia-ds-${new Date().toISOString().slice(0, 10)}.pptx` });
-      notify.success("PPT ringkasan eksekutif berhasil diunduh");
-    } catch (e) {
-      notify.error(e instanceof Error ? e.message : "Gagal membuat PPT");
-    } finally {
-      setPptxBusy(false);
-    }
-  }
-
-  // Cetak hanya satu seksi dashboard (mis. laporan cut-off) tanpa seluruh halaman.
-  function printSection(id: string) {
-    const target = document.getElementById(id);
-    if (!target) { window.print(); return; }
-    target.classList.add("print-target");
-    document.body.classList.add("print-area-only");
-    const cleanup = () => {
-      document.body.classList.remove("print-area-only");
-      target.classList.remove("print-target");
-      window.removeEventListener("afterprint", cleanup);
-    };
-    window.addEventListener("afterprint", cleanup);
-    window.setTimeout(() => window.print(), 50);
-  }
-
   function kpiValue(key: string): number {
     if (!data) return 0;
     if (key === "total") return data.total_findings;
@@ -354,19 +129,10 @@ export default function Dashboard({ user }: { user: User }) {
             Ringkasan kondisi tindak lanjut audit. Klik kartu atau baris untuk langsung membuka data terkait.
           </p>
         </div>
-        {/* Cetak ringkasan & PPT eksekutif adalah artefak rapat komite — hanya untuk Auditor/Admin */}
-        {user.role !== "PIC" && (
+        {isSuperAdmin && (
           <div className="flex flex-wrap gap-2 print:hidden">
-            {isSuperAdmin && (
-              <button type="button" onClick={() => setShowCustomize((v) => !v)} aria-expanded={showCustomize} className="btn-secondary px-4">
-                <AppIcon name="sliders" className="h-4 w-4" /> Atur Tampilan
-              </button>
-            )}
-            <button type="button" onClick={() => window.print()} className="btn-secondary px-4">
-              Cetak Ringkasan
-            </button>
-            <button type="button" disabled={pptxBusy} onClick={() => void downloadPptx()} className="btn-primary px-4">
-              <AppIcon name="folder" className="h-4 w-4" /> {pptxBusy ? "Membuat PPT..." : "Unduh PPT Eksekutif"}
+            <button type="button" onClick={() => setShowCustomize((v) => !v)} aria-expanded={showCustomize} className="btn-secondary px-4">
+              <AppIcon name="sliders" className="h-4 w-4" /> Atur Tampilan
             </button>
           </div>
         )}
@@ -494,7 +260,7 @@ export default function Dashboard({ user }: { user: User }) {
 
       {/* LAPORAN SNAPSHOT CUT-OFF — KPI, chart tren & komposisi, tabel; klik bulan/angka untuk drill-down */}
       {dashSections.cutoff && (
-      <div id="print-cutoff">
+      <div>
       <Panel
         title="Laporan Snapshot Cut-off"
         action={
@@ -504,7 +270,6 @@ export default function Dashboard({ user }: { user: User }) {
                 <button type="button" aria-pressed={cutoffLimit === 6} onClick={() => changeCutoffLimit(6)} className={`min-h-[44px] px-3.5 text-sm font-bold transition-colors ${cutoffLimit === 6 ? "bg-teal-400 text-ink" : "text-slate-300 hover:bg-white/10"}`}>6 Terakhir</button>
                 <button type="button" aria-pressed={cutoffLimit === 60} onClick={() => changeCutoffLimit(60)} className={`min-h-[44px] px-3.5 text-sm font-bold transition-colors ${cutoffLimit === 60 ? "bg-teal-400 text-ink" : "text-slate-300 hover:bg-white/10"}`}>Semua</button>
               </div>
-              <button type="button" onClick={() => printSection("print-cutoff")} className="btn-secondary px-4">Cetak Laporan</button>
               <button type="button" onClick={exportCutoffCsv} className="btn-primary px-4">Unduh CSV</button>
             </div>
           ) : undefined
