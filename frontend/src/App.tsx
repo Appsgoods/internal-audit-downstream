@@ -9,7 +9,6 @@ import AdminSettings from "./pages/AdminSettings";
 import { api, getToken, setToken } from "./lib/api";
 import type { User } from "./types";
 import AuditLogs from "./pages/AuditLogs";
-import ActionPlans from "./pages/ActionPlans";
 
 // Halaman import memuat SheetJS (xlsx) yang besar — dimuat terpisah hanya saat dibutuhkan.
 const FindingsImport = lazy(() => import("./pages/FindingsImport"));
@@ -89,7 +88,6 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Dashboard user={user} />} />
         <Route path="/findings" element={<FindingsList user={user} />} />
-        <Route path="/action-plans" element={<ActionPlans user={user} />} />
         {user.role !== "PIC" && (
           <Route
             path="/findings/import"

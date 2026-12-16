@@ -56,6 +56,7 @@ export default function FindingsList({ user }: { user: User }) {
   
   const [showArchived, setShowArchived] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [apExportBusy, setApExportBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const loadSeqRef = useRef(0);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -261,6 +262,26 @@ export default function FindingsList({ user }: { user: User }) {
     });
   }
 
+  async function downloadApExport(overdue: boolean) {
+    if (apExportBusy) return;
+    setApExportBusy(true);
+    try {
+      const params = new URLSearchParams();
+      if (picId) params.set("pic_id", picId);
+      if (overdue) params.set("overdue", "1");
+      const q = params.toString();
+      await apiDownload(
+        `/api/findings/export-action-plans${q ? `?${q}` : ""}`,
+        `action-plan${overdue ? "-overdue" : ""}-${new Date().toISOString().slice(0, 10)}.csv`,
+        ["text/csv"],
+      );
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal mengunduh laporan action plan");
+    } finally {
+      setApExportBusy(false);
+    }
+  }
+
   async function handleExport() {
     if (exporting) return;
     setExporting(true);
@@ -331,6 +352,22 @@ export default function FindingsList({ user }: { user: User }) {
             className="btn-secondary"
           >
             {exporting ? "Mengekspor…" : "Export CSV"}
+          </button>
+          <button
+            onClick={() => void downloadApExport(false)}
+            disabled={apExportBusy}
+            className="btn-secondary"
+            title="Unduh seluruh action plan (mengikuti filter PIC aktif)"
+          >
+            Export Action Plan
+          </button>
+          <button
+            onClick={() => void downloadApExport(true)}
+            disabled={apExportBusy}
+            className="btn-secondary"
+            title="Unduh action plan yang overdue saja"
+          >
+            Export Overdue
           </button>
           {canDelete && (
             <button
