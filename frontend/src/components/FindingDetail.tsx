@@ -486,10 +486,6 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
               <AppIcon name="printer" className="h-4 w-4" />
               <span className="hidden sm:inline">Cetak</span>
             </button>
-            <button onClick={loadData} disabled={loading} className="flex h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-sm font-bold text-slate-200 hover:bg-white/10 disabled:opacity-50 sm:px-4">
-              <AppIcon name="refresh" className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-              <span className="hidden sm:inline">{loading ? "Memuat..." : "Muat ulang"}</span>
-            </button>
             <button onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded-full bg-white/5 text-white transition-colors hover:bg-white/20" aria-label="Tutup"><AppIcon name="x" className="h-5 w-5" /></button>
           </div>
         </header>

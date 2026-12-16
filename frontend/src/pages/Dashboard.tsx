@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import AppIcon, { type IconName } from "../components/icons";
 import StatusPill from "../components/StatusPill";
 import EmptyState from "../components/EmptyState";
-import { waktuRelatif } from "../lib/format";
+import { notify } from "../lib/toast";
 import type { DashboardData, Finding, User } from "../types";
 
 type ColorKey = "blue" | "red" | "amber" | "purple" | "green";
@@ -34,33 +34,31 @@ const KPI_CARDS: {
   { key: "ap_inprogress", label: "AP Dalam Proses", icon: "refresh", color: "blue", hint: "Action plan sedang dijalankan PIC", filter: "plan_status=Jalan" },
 ];
 
-const ACTIVITY_LABEL: Record<string, string> = {
-  PIC_SUBMIT: "mengajukan verifikasi",
-  PIC_PROGRESS: "memperbarui progres action plan",
-  AUDITOR_VERIFY: "memverifikasi action plan",
-  AUDITOR_RETURN: "mengembalikan action plan",
-  COMMENT: "berkomentar",
-  CREATE: "membuat temuan",
-  UPDATE: "memperbarui temuan",
-  CLOSE: "menutup temuan",
-  PLAN_CREATED: "menambah action plan",
-};
+
 
 export default function Dashboard({ user }: { user: User }) {
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [showAnalysis, setShowAnalysis] = useState(false);
+  const [cutoffLimit, setCutoffLimit] = useState(6);
+  const [pptxBusy, setPptxBusy] = useState(false);
   const navigate = useNavigate();
 
-  const load = () => {
+  const load = (limitOverride?: number) => {
     setLoading(true);
     setError(null);
-    api<DashboardData>("/api/dashboard")
+    const lim = limitOverride ?? cutoffLimit;
+    api<DashboardData>(lim > 6 ? `/api/dashboard?cutoff_limit=${lim}` : "/api/dashboard")
       .then(setData)
       .catch((e) => setError(e instanceof Error ? e.message : "Gagal memuat dashboard"))
       .finally(() => setLoading(false));
   };
+
+  function changeCutoffLimit(n: number) {
+    setCutoffLimit(n);
+    load(n);
+  }
 
   useEffect(() => {
     load();
@@ -90,6 +88,64 @@ export default function Dashboard({ user }: { user: User }) {
     a.download = `laporan-cutoff-${sorted[sorted.length - 1]?.bulan || "snapshot"}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  async function downloadPptx() {
+    if (!data || pptxBusy) return;
+    const d = data;
+    setPptxBusy(true);
+    try {
+      const { default: PptxGenJS } = await import("pptxgenjs");
+      const pptx = new PptxGenJS();
+      pptx.defineLayout({ name: "WIDE", width: 13.333, height: 7.5 });
+      pptx.layout = "WIDE";
+      pptx.author = "IA-DS";
+      pptx.title = "Ringkasan Eksekutif Audit IA-DS";
+      const NAVY = "0E1A2B";
+      const TEAL = "2DD4BF";
+      const WHITE = "FFFFFF";
+      const MUTED = "94A3B8";
+      const PANEL = "13263F";
+      const dateText = new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+      const s1 = pptx.addSlide();
+      s1.background = { color: NAVY };
+      s1.addText("IA-DS", { x: 0.7, y: 2.1, w: 11.9, h: 1, fontSize: 48, bold: true, color: TEAL, fontFace: "Calibri" });
+      s1.addText("Ringkasan Eksekutif Internal Audit Downstream", { x: 0.7, y: 3.15, w: 11.9, h: 0.6, fontSize: 26, color: WHITE, fontFace: "Calibri" });
+      s1.addText(`${dateText}  \u00b7  ${d.total_findings} temuan aktif  \u00b7  ${d.closed_count} closed (${d.progress_percent}%)  \u00b7  ${d.overdue_count} action plan overdue`, { x: 0.7, y: 4.1, w: 11.9, h: 0.5, fontSize: 16, color: MUTED, fontFace: "Calibri" });
+      const addTableSlide = (title: string, headers: string[], rows: string[][]) => {
+        const slide = pptx.addSlide();
+        slide.background = { color: NAVY };
+        slide.addText(title, { x: 0.7, y: 0.45, w: 11.9, h: 0.6, fontSize: 30, bold: true, color: WHITE, fontFace: "Calibri" });
+        slide.addTable([
+          headers.map((h) => ({ text: h, options: { bold: true, color: NAVY, fill: { color: TEAL }, fontFace: "Calibri" } })),
+          ...rows.map((r) => r.map((c) => ({ text: c, options: { color: WHITE, fill: { color: PANEL }, fontFace: "Calibri" } }))),
+        ], { x: 0.7, y: 1.5, w: 11.93, fontSize: 14, border: { type: "none" }, colW: headers.map(() => 11.93 / headers.length) });
+      };
+      addTableSlide("Indikator Utama", ["Indikator", "Jumlah"], [
+        ["Total temuan aktif", String(d.total_findings)],
+        ["Temuan closed", `${d.closed_count} (${d.progress_percent}%)`],
+        ["Belum closed", String(d.total_findings - d.closed_count)],
+        ["Menunggu verifikasi (temuan)", String(d.findings["Menunggu Verifikasi"] || 0)],
+        ["Action plan terverifikasi", String(d.action_plans["Terverifikasi"] || 0)],
+        ["Action plan dalam proses (Jalan)", String(d.action_plans["Jalan"] || 0)],
+        ["Action plan overdue", String(d.overdue_count)],
+      ]);
+      if (d.monthly_cutoff?.length) {
+        addTableSlide("Tren Monthly Cut-off", ["Bulan", "Total AP", "Sudah Follow-up", "Belum", "Dalam Proses", "Terverifikasi", "% Terverifikasi"], [...d.monthly_cutoff].sort((a, b) => a.bulan.localeCompare(b.bulan)).map((m) => [m.bulan, String(m.total), String(m.followed_up), String(m.not_followed_up), String(m.on_progress), String(m.verified), `${m.total > 0 ? Math.round((m.verified / m.total) * 100) : 0}%`]));
+      }
+      if (d.top_pic?.length) {
+        addTableSlide("Kinerja PIC", ["PIC", "Total AP", "Terverifikasi", "Overdue", "% Terverifikasi"], (d.top_pic ?? []).map((pic) => [pic.nama, String(pic.total), String(pic.verified), String(pic.overdue), `${pic.total > 0 ? Math.round((pic.verified / pic.total) * 100) : 0}%`]));
+      }
+      if (d.per_area?.length) {
+        addTableSlide("Temuan per Area (PT)", ["Area (PT)", "Jumlah Temuan"], (d.per_area ?? []).map((a) => [a.label, String(a.n)]));
+      }
+      await pptx.writeFile({ fileName: `ringkasan-eksekutif-ia-ds-${new Date().toISOString().slice(0, 10)}.pptx` });
+      notify.success("PPT ringkasan eksekutif berhasil diunduh");
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal membuat PPT");
+    } finally {
+      setPptxBusy(false);
+    }
   }
 
   // Cetak hanya satu seksi dashboard (mis. laporan cut-off) tanpa seluruh halaman.
@@ -131,27 +187,13 @@ export default function Dashboard({ user }: { user: User }) {
             Ringkasan kondisi tindak lanjut audit. Klik kartu atau baris untuk langsung membuka data terkait.
           </p>
         </div>
-        <div className="flex w-full max-w-xs flex-col gap-2 print:hidden">
-          <button type="button" onClick={() => window.print()} className="btn-secondary self-end px-4">
+        <div className="flex flex-wrap gap-2 print:hidden">
+          <button type="button" onClick={() => window.print()} className="btn-secondary px-4">
             Cetak Ringkasan
           </button>
-        <button
-          type="button"
-          onClick={() => navigate("/findings?status=Closed")}
-          title="Lihat temuan Closed"
-          className="w-full rounded-2xl border border-white/[0.07] bg-surface p-4 text-left transition-colors hover:border-teal-300/30"
-        >
-          <div className="flex items-baseline justify-between gap-3">
-            <span className="text-xs font-bold uppercase tracking-[0.14em] text-slate-300">Tingkat Penyelesaian</span>
-            <span className="text-xl font-bold tabular-nums text-teal-300">{data.progress_percent}%</span>
-          </div>
-          <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuenow={data.progress_percent} aria-valuemin={0} aria-valuemax={100} aria-label="Tingkat penyelesaian">
-            <div className="h-full rounded-full bg-teal-400 transition-all duration-500" style={{ width: `${Math.min(100, Math.max(0, data.progress_percent))}%` }} />
-          </div>
-          <p className="mt-2 text-xs text-slate-400">
-            {data.closed_count} dari {data.total_findings} temuan sudah closed.
-          </p>
-        </button>
+          <button type="button" disabled={pptxBusy} onClick={() => void downloadPptx()} className="btn-primary px-4">
+            <AppIcon name="folder" className="h-4 w-4" /> {pptxBusy ? "Membuat PPT..." : "Unduh PPT Eksekutif"}
+          </button>
         </div>
       </section>
 
@@ -198,54 +240,6 @@ export default function Dashboard({ user }: { user: User }) {
           );
         })}
       </div>
-
-      {/* AGING — panduan prioritas digabung ke caption Distribusi Prioritas di bawah agar tidak redundan */}
-      <Panel title="Aging Action Plan Aktif">
-          {(() => {
-            const total = aging.overdue + aging.due_soon + aging.on_track;
-            const rows = [
-              { label: "Overdue", value: aging.overdue, due: "overdue", dot: "bg-red-400", bar: "bg-red-400", text: "text-red-300" },
-              { label: "Jatuh tempo 7 hari", value: aging.due_soon, due: "soon", dot: "bg-amber-400", bar: "bg-amber-400", text: "text-amber-300" },
-              { label: "On track", value: aging.on_track, due: "track", dot: "bg-emerald-400", bar: "bg-emerald-400", text: "text-emerald-300" },
-            ];
-            if (total === 0) {
-              return <EmptyState icon="list" title="Tidak ada action plan aktif." />;
-            }
-            return (
-              <div>
-                <div className="flex h-3 w-full overflow-hidden rounded-full bg-white/10" role="img" aria-label={`Overdue ${aging.overdue}, jatuh tempo 7 hari ${aging.due_soon}, on track ${aging.on_track}`}>
-                  {rows.map((r) => (
-                    <div
-                      key={r.label}
-                      className={`h-full ${r.bar} transition-all duration-500`}
-                      style={{ width: `${(r.value / total) * 100}%` }}
-                    />
-                  ))}
-                </div>
-                <div className="mt-4 space-y-1">
-                  {rows.map((r) => (
-                    <button
-                      key={r.label}
-                      type="button"
-                      onClick={() => navigate(`/findings?due=${r.due}`)}
-                      title={`Lihat temuan: ${r.label}`}
-                      className="-mx-2 flex min-h-[44px] w-[calc(100%+1rem)] items-center gap-3 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-white/[0.04]"
-                    >
-                      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${r.dot}`} />
-                      <span className="flex-1 text-slate-200">{r.label}</span>
-                      <span className="text-xs tabular-nums text-slate-400">
-                        {Math.round((r.value / total) * 100)}%
-                      </span>
-                      <strong className={`min-w-8 text-right text-base font-bold tabular-nums ${r.text}`}>{r.value}</strong>
-                      <AppIcon name="arrowRight" className="h-4 w-4 shrink-0 text-slate-500" />
-                    </button>
-                  ))}
-                </div>
-                <p className="mt-3 text-xs text-slate-400">Klik baris untuk membuka daftar temuan pada kelompok jatuh tempo tersebut.</p>
-              </div>
-            );
-          })()}
-      </Panel>
 
       {/* WORKLIST */}
       <Panel
@@ -295,7 +289,10 @@ export default function Dashboard({ user }: { user: User }) {
         action={
           monthlyCutoff.length > 0 ? (
             <div className="flex flex-wrap gap-2 print:hidden">
-              <Link to="/cutoff" className="btn-secondary px-4">Semua Riwayat</Link>
+              <div className="flex overflow-hidden rounded-xl border border-white/10" role="group" aria-label="Jumlah periode cut-off">
+                <button type="button" aria-pressed={cutoffLimit === 6} onClick={() => changeCutoffLimit(6)} className={`min-h-[44px] px-3.5 text-sm font-bold transition-colors ${cutoffLimit === 6 ? "bg-teal-400 text-ink" : "text-slate-300 hover:bg-white/10"}`}>6 Terakhir</button>
+                <button type="button" aria-pressed={cutoffLimit === 60} onClick={() => changeCutoffLimit(60)} className={`min-h-[44px] px-3.5 text-sm font-bold transition-colors ${cutoffLimit === 60 ? "bg-teal-400 text-ink" : "text-slate-300 hover:bg-white/10"}`}>Semua</button>
+              </div>
               <button type="button" onClick={() => printSection("print-cutoff")} className="btn-secondary px-4">Cetak Laporan</button>
               <button type="button" onClick={exportCutoffCsv} className="btn-primary px-4">Export CSV</button>
             </div>
@@ -363,7 +360,7 @@ export default function Dashboard({ user }: { user: User }) {
 
       {/* INTELIJEN TAMBAHAN — per area, kategori risiko, level risiko, tren closed */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Panel title="Temuan per Area (PT)">
+        <Panel title="Temuan per Area (PT)" action={<CsvButton onClick={() => saveCsv(`per-area-${todayStamp()}.csv`, ["Area (PT)", "Jumlah Temuan"], (data.per_area ?? []).map((a) => [a.label, a.n]))} />}>
           {(data.per_area?.length ?? 0) === 0 ? (
             <EmptyState icon="folder" title="Belum ada data area." />
           ) : (
@@ -375,7 +372,7 @@ export default function Dashboard({ user }: { user: User }) {
           )}
         </Panel>
 
-        <Panel title="Kategori Risiko">
+        <Panel title="Kategori Risiko" action={<CsvButton onClick={() => saveCsv(`per-kategori-risiko-${todayStamp()}.csv`, ["Kategori Risiko", "Jumlah Temuan"], (data.per_tipe_risiko ?? []).map((a) => [a.label, a.n]))} />}>
           {(data.per_tipe_risiko?.length ?? 0) === 0 ? (
             <EmptyState icon="layers" title="Belum ada data kategori risiko." />
           ) : (
@@ -389,7 +386,7 @@ export default function Dashboard({ user }: { user: User }) {
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Panel title="Level Risiko Hasil Audit">
+        <Panel title="Level Risiko Hasil Audit" action={<CsvButton onClick={() => saveCsv(`per-level-risiko-${todayStamp()}.csv`, ["Level Risiko", "Jumlah Temuan"], (data.per_risk_level ?? []).map((a) => [a.label, a.n]))} />}>
           <p className="mb-3 text-xs leading-relaxed text-slate-400">Level risiko dari hasil pemeriksaan audit (High/Medium/Low) — berbeda dari prioritas tindak lanjut pada panel distribusi prioritas.</p>
           {(data.per_risk_level?.length ?? 0) === 0 ? (
             <EmptyState icon="shieldCheck" title="Belum ada data tingkat risiko." />
@@ -440,8 +437,7 @@ export default function Dashboard({ user }: { user: User }) {
       </div>
 
       {/* KINERJA PIC & AKTIVITAS */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Panel title={user.role === "PIC" ? "Kinerja Saya" : "Top Performance PIC"}>
+      <Panel title={user.role === "PIC" ? "Kinerja Saya" : "Top Performance PIC"} action={<CsvButton onClick={() => saveCsv(`per-pic-${todayStamp()}.csv`, ["PIC", "Total Action Plan", "Terverifikasi", "Overdue", "Persentase Terverifikasi (%)"], (data.top_pic ?? []).map((pic) => [pic.nama, pic.total, pic.verified, pic.overdue, pic.total > 0 ? Math.round((pic.verified / pic.total) * 100) : 0]))} />}>
           {(data.top_pic?.length ?? 0) === 0 ? (
             <EmptyState icon="grid" title="Belum ada action plan." />
           ) : (
@@ -476,75 +472,43 @@ export default function Dashboard({ user }: { user: User }) {
           )}
         </Panel>
 
-        <Panel title="Aktivitas Terbaru">
-          {(data.aktivitas_terbaru?.length ?? 0) === 0 ? (
-            <EmptyState icon="clock" title="Belum ada aktivitas." />
-          ) : (
-            <div className="divide-y divide-white/5">
-              {(data.aktivitas_terbaru ?? []).map((a, i) => (
-                <Link
-                  key={`${a.finding_id}-${a.created_at}-${i}`}
-                  to={`/findings?open=${encodeURIComponent(a.finding_id)}`}
-                  className="-mx-2 flex items-start gap-3 rounded-xl px-2 py-3 transition-colors hover:bg-white/[0.04]"
-                >
-                  <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${a.actor_role === "Admin" ? "bg-teal-400" : a.actor_role === "Auditor" ? "bg-violet-400" : "bg-slate-400"}`} aria-hidden="true" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm text-slate-200">
-                      <strong className="font-bold">{a.actor_nama}</strong>{" "}
-                      <span className="text-slate-400">{ACTIVITY_LABEL[a.activity_type] ?? a.activity_type}</span>
-                    </span>
-                    {a.detail && <span className="mt-0.5 line-clamp-2 block text-xs text-slate-400">{a.detail}</span>}
-                  </span>
-                  <span className="shrink-0 text-xs text-slate-400" title={a.created_at}>{waktuRelatif(a.created_at)}</span>
-                </Link>
-              ))}
-            </div>
-          )}
-        </Panel>
-      </div>
 
           </div>
         )}
       </section>
 
-        <Panel
-          title="Temuan Terbaru"
-          action={
-            <Link to="/findings" className="text-xs text-teal-400 hover:text-teal-300 hover:underline font-semibold transition-colors">
-              Lihat semua
-            </Link>
-          }
-        >
-          {data.recent.length === 0 ? (
-            <EmptyState icon="list" title="Belum ada temuan." />
-          ) : (
-            <div className="divide-y divide-white/5">
-              {data.recent.map((f: Finding) => (
-                <Link
-                  key={f.id}
-                  to={`/findings?open=${encodeURIComponent(f.id)}`}
-                  className="flex items-center justify-between gap-3 py-3 px-2 -mx-2 rounded-xl hover:bg-white/5 transition-colors"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="font-mono text-xs text-teal-500/80 font-semibold">{f.nomor}</div>
-                    <div className="text-sm font-semibold text-slate-200 truncate">{f.judul}</div>
-                  </div>
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <span className="hidden sm:inline-flex">
-                      <StatusPill text={f.prioritas} kind="prioritas" />
-                    </span>
-                    <StatusPill text={f.status} />
-                  </div>
-                </Link>
-              ))}
-            </div>
-          )}
-      </Panel>
     </div>
   );
 }
 
 /* ---- Sub Components ---- */
+
+function csvCell(value: unknown): string {
+  let text = value == null ? "" : String(value);
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function saveCsv(fileName: string, headers: string[], rows: unknown[][]) {
+  const lines = [headers.map(csvCell).join(","), ...rows.map((r) => r.map(csvCell).join(","))];
+  const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function CsvButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} title="Unduh CSV panel ini" className="text-xs font-bold text-teal-300 transition-colors hover:text-teal-200 hover:underline">
+      CSV
+    </button>
+  );
+}
+
+const todayStamp = () => new Date().toISOString().slice(0, 10);
 
 function Panel({
   title,

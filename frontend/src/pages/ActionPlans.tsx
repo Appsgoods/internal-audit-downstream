@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { api } from "../lib/api";
+import { api, apiDownload } from "../lib/api";
+import { notify } from "../lib/toast";
 import AppIcon from "../components/icons";
 import StatusPill from "../components/StatusPill";
 import EmptyState, { LoadingRows } from "../components/EmptyState";
@@ -46,6 +47,7 @@ export default function ActionPlans({ user }: { user: User }) {
   const [q, setQ] = useState("");
   const [appliedQ, setAppliedQ] = useState("");
   const [pics, setPics] = useState<PIC[]>([]);
+  const [exportBusy, setExportBusy] = useState(false);
   const navigate = useNavigate();
 
   const load = useCallback(() => {
@@ -83,12 +85,40 @@ export default function ActionPlans({ user }: { user: User }) {
     navigate(`/findings?open=${encodeURIComponent(findingId)}`);
   }
 
+  async function downloadExport(overdue: boolean) {
+    if (exportBusy) return;
+    setExportBusy(true);
+    try {
+      const params = new URLSearchParams();
+      if (status) params.set("status", status);
+      if (picId) params.set("pic_id", picId);
+      if (overdue) params.set("overdue", "1");
+      const q = params.toString();
+      await apiDownload(
+        `/api/findings/export-action-plans${q ? `?${q}` : ""}`,
+        `action-plan${overdue ? "-overdue" : ""}-${new Date().toISOString().slice(0, 10)}.csv`,
+        ["text/csv"],
+      );
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal mengunduh laporan");
+    } finally {
+      setExportBusy(false);
+    }
+  }
+
   const isVerificationQueue = status === "Selesai" && !overdueOnly;
 
   return (
     <div className="space-y-6 animate-fadeIn">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-slate-300">{total} action plan</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={exportBusy} onClick={() => void downloadExport(false)} className="btn-secondary px-4">
+            Export CSV{status || picId ? " (sesuai filter)" : ""}
+          </button>
+          <button type="button" disabled={exportBusy} onClick={() => void downloadExport(true)} className="btn-secondary px-4">
+            Export Overdue
+          </button>
         <button
           type="button"
           aria-pressed={overdueOnly}
@@ -97,6 +127,7 @@ export default function ActionPlans({ user }: { user: User }) {
         >
           <AppIcon name="alert" className="h-4 w-4" /> Hanya Overdue
         </button>
+        </div>
       </div>
 
       {isVerificationQueue && (

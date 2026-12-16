@@ -23,10 +23,8 @@ type NavGroup = (typeof NAV_GROUPS)[number];
 const NAV_ITEMS: { to: string; label: string; icon: IconName; end: boolean; group: NavGroup; roles: string[] }[] = [
   { to: "/", label: "Dashboard", icon: "grid", end: true, group: "Ringkasan", roles: ["Admin", "Auditor", "PIC"] },
   { to: "/findings", label: "Temuan", icon: "list", end: false, group: "Ringkasan", roles: ["Admin", "Auditor", "PIC"] },
-  { to: "/cutoff", label: "Cut-off Bulanan", icon: "history", end: false, group: "Ringkasan", roles: ["Admin", "Auditor", "PIC"] },
   { to: "/action-plans", label: "Action Plan", icon: "check", end: false, group: "Ringkasan", roles: ["Admin", "Auditor", "PIC"] },
   { to: "/findings/import", label: "Import Temuan", icon: "upload", end: false, group: "Sistem", roles: ["Admin", "Auditor"] },
-  { to: "/reports", label: "Laporan", icon: "folder", end: false, group: "Ringkasan", roles: ["Admin", "Auditor", "PIC"] },
   { to: "/audit-logs", label: "Audit Log", icon: "fileText", end: false, group: "Sistem", roles: ["Admin", "Auditor"] },
   { to: "/admin", label: "Admin", icon: "sliders", end: false, group: "Sistem", roles: ["Admin"] },
 ];
@@ -34,9 +32,7 @@ const NAV_ITEMS: { to: string; label: string; icon: IconName; end: boolean; grou
 const PAGE_META: Record<string, { title: string; subtitle: string }> = {
   "/": { title: "Executive Dashboard", subtitle: "Ringkasan kondisi tindak lanjut audit" },
   "/findings": { title: "Daftar Temuan", subtitle: "Kelola temuan audit dan action plan" },
-  "/cutoff": { title: "Riwayat Cut-off Bulanan", subtitle: "Seluruh snapshot cut-off dan sumber datanya" },
   "/action-plans": { title: "Monitoring Action Plan", subtitle: "Seluruh tindak lanjut lintas temuan" },
-  "/reports": { title: "Laporan", subtitle: "Unduh laporan temuan, action plan, dan cut-off" },
   "/findings/import": { title: "Import Temuan", subtitle: "Import massal temuan dari Excel / CSV" },
   "/audit-logs": { title: "Audit Trail", subtitle: "Rekam jejak seluruh aktivitas sistem" },
   "/admin": { title: "Admin Settings", subtitle: "Kelola user dan pengaturan sistem" },
@@ -154,7 +150,6 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
             <AppIcon name="logOut" className="h-4 w-4" />
             <span className={collapsed ? "lg:hidden" : ""}>Keluar</span>
           </button>
-          <p className={`pt-3 text-center text-xs text-slate-400 ${collapsed ? "lg:hidden" : ""}`}>IA-DS v1.0.0 · Edisi 2026</p>
         </div>
       </aside>
 
@@ -165,11 +160,9 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
             <button onClick={() => setSidebarOpen(true)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-white lg:hidden" aria-label="Buka menu"><AppIcon name="menu" className="h-5 w-5" /></button>
             <div className="min-w-0">
               <h1 className="truncate text-lg font-bold text-white lg:text-xl">{meta.title}</h1>
-              <p className="truncate text-[13px] text-slate-400">{meta.subtitle}</p>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-            <GlobalSearch />
             {(user.role === "Admin" || user.role === "Auditor") && (
               <Link
                 to="/findings?new=1"
@@ -200,48 +193,6 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
 
       {showPassword && <PasswordModal onClose={() => setShowPassword(false)} onChanged={onLogout} />}
     </div>
-  );
-}
-
-function GlobalSearch() {
-  const [query, setQuery] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
-  const navigate = useNavigate();
-
-  // Pintasan keyboard profesional: Ctrl/Cmd+K memfokuskan pencarian global dari halaman mana pun.
-  useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        inputRef.current?.focus();
-        inputRef.current?.select();
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    const q = query.trim();
-    navigate(q ? `/findings?q=${encodeURIComponent(q)}` : "/findings");
-  }
-
-  return (
-    <form onSubmit={submit} className="relative hidden md:block" role="search">
-      <label htmlFor="global-search" className="sr-only">Cari temuan</label>
-      <AppIcon name="search" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-      <input
-        ref={inputRef}
-        id="global-search"
-        type="search"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder="Cari no. laporan atau judul…"
-        className="h-11 w-48 rounded-xl border border-white/10 bg-white/[0.04] pl-10 pr-16 text-sm text-white placeholder:text-slate-400 focus:border-teal-300 focus:outline-none lg:w-64"
-      />
-      <kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded-md border border-white/15 bg-white/[0.06] px-1.5 py-0.5 text-xs font-semibold text-slate-300 lg:block" aria-hidden="true">Ctrl K</kbd>
-    </form>
   );
 }
 

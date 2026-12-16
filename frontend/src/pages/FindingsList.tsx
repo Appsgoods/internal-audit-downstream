@@ -52,6 +52,7 @@ export default function FindingsList({ user }: { user: User }) {
   const [dir, setDir] = useState(urlDir);
   const [filterPics, setFilterPics] = useState<PIC[]>([]);
   const [filterPts, setFilterPts] = useState<PT[]>([]);
+  const [showFilters, setShowFilters] = useState(() => Boolean(urlPrioritas || urlPicId || urlTipeRisiko || urlNamaPt || urlRiskLevel));
   
   const [showArchived, setShowArchived] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -292,12 +293,6 @@ export default function FindingsList({ user }: { user: User }) {
     }
   }
 
-  const accessHint =
-    user.role === "Admin"
-      ? "Akses Admin: melihat semua temuan (termasuk arsip), menambah/mengedit, mengarsipkan/memulihkan, dan export data sesuai filter."
-      : user.role === "Auditor"
-        ? "Akses Auditor: melihat semua temuan aktif, menambah/mengedit, memberi verifikasi/perbaikan pada Action Plan, dan export data. Tidak dapat mengarsipkan/memulihkan temuan."
-        : "Akses PIC: melihat hanya temuan yang ditugaskan kepada Anda, memperbarui status Action Plan dan mengunggah bukti, serta export data milik Anda. Tidak dapat menambah/mengedit/arsip temuan.";
 
   // Chip filter aktif (terutama dari drill-down dashboard) — klik × untuk menghapus satu filter.
   function clearParams(keys: string[]) {
@@ -321,6 +316,8 @@ export default function FindingsList({ user }: { user: User }) {
     ...(namaPt ? [{ key: "nama_pt", label: `Area: ${namaPt}`, keys: ["nama_pt"] }] : []),
     ...(riskLevel ? [{ key: "risk_level", label: `Level risiko: ${riskLevel}`, keys: ["risk_level"] }] : []),
   ];
+
+  const activeFilterCount = [prioritas, picId, tipeRisiko, namaPt, riskLevel].filter(Boolean).length;
 
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -374,7 +371,6 @@ export default function FindingsList({ user }: { user: User }) {
           )}
         </div>
       </div>
-      <p className="text-sm leading-relaxed text-slate-400">{accessHint}</p>
 
       {/* Form Tambah/Edit */}
       {(showForm || editData) && canCreate && (
@@ -431,7 +427,15 @@ export default function FindingsList({ user }: { user: User }) {
         <button type="submit" className="btn-primary px-8">
           Cari
         </button>
+        <button type="button" onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters} className="btn-secondary px-4">
+          Filter
+          {activeFilterCount > 0 && (
+            <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-teal-400 px-1 text-xs font-bold text-ink">{activeFilterCount}</span>
+          )}
+          <span className={`transition-transform duration-200 ${showFilters ? "rotate-180" : ""}`}><AppIcon name="chevronDown" className="h-4 w-4" /></span>
+        </button>
        </div>
+       {showFilters && (
        <div className="grid grid-cols-2 gap-3 border-t border-white/[0.06] pt-3 lg:grid-cols-3 xl:grid-cols-6">
         <div>
           <label htmlFor="findings-prioritas" className="field-label">Prioritas</label>
@@ -502,7 +506,7 @@ export default function FindingsList({ user }: { user: User }) {
             <option value="no_laporan:asc">No. Laporan</option>
           </select>
         </div>
-       </div>
+       </div>)}
       </form>
 
       {activeChips.length > 0 && (
@@ -632,20 +636,11 @@ export default function FindingsList({ user }: { user: User }) {
                       {typeof f.plan_total === "number" && f.plan_total > 0 && (
                         <span className="mt-0.5 block text-xs text-teal-300/80">Action Plan: {f.plan_verified ?? 0}/{f.plan_total} terverifikasi</span>
                       )}
-                      {showArchived ? (
-                        <div className="mt-1 flex max-w-[280px] items-start gap-2 text-left opacity-75" title="Diskusi hanya dapat dibuka untuk temuan aktif">
-                          <CommentPreview finding={f} />
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => openFinding(f.id)}
-                          className="group -ml-2 mt-1 flex min-h-[44px] max-w-[280px] items-center gap-2 rounded-lg px-2 text-left"
-                          title="Buka diskusi temuan"
-                          aria-label={`Buka diskusi temuan ${f.judul}, ${(f.comment_count ?? 0)} komentar`}
-                        >
-                          <CommentPreview finding={f} interactive />
-                        </button>
+                      {(f.comment_count ?? 0) > 0 && (
+                        <span className="mt-1 inline-flex items-center gap-1.5 text-xs text-slate-400" title={`${f.comment_count} komentar`}>
+                          <AppIcon name="chat" className="h-3.5 w-3.5 text-teal-300" />
+                          {f.comment_count} komentar
+                        </span>
                       )}
                     </td>
                     <td className="p-4">
@@ -936,10 +931,6 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
         <textarea id="f-deskripsi" required rows={3} value={form.deskripsi} maxLength={10000} onChange={e => setForm({...form, deskripsi: e.target.value})} className={inputClass} placeholder="Jelaskan detail temuan..." />
       </div>
       
-      <div className="md:col-span-2">
-        <label htmlFor="f-action-plan" className={labelClass}>Action Plan / Rekomendasi</label>
-        <textarea id="f-action-plan" required rows={3} value={form.action_plan} maxLength={10000} onChange={e => setForm({...form, action_plan: e.target.value})} className={inputClass} placeholder="Rekomendasi tindakan perbaikan..." />
-      </div>
 
       <div>
         <label htmlFor="f-tipe-risiko" className={labelClass}>Tipe Risiko</label>
@@ -978,11 +969,8 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
         <div className="space-y-3 rounded-xl border border-white/10 bg-white/[0.03] p-4 md:col-span-2">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h3 className="text-sm font-bold text-white">Action Plan Terpisah</h3>
-              <p className="mt-0.5 text-xs leading-relaxed text-slate-400">
-                Pecah pekerjaan menjadi beberapa action plan — masing-masing dengan PIC, target, dan bukti sendiri.
-                Field tindakan/PIC/target di atas menjadi action plan pertama.
-              </p>
+              <h3 className="text-sm font-bold text-white">Action Plan</h3>
+              <p className="mt-0.5 text-xs leading-relaxed text-slate-400">Setiap action plan memiliki tindakan, PIC, target, dan bukti sendiri. PIC &amp; target action plan pertama mengikuti field di atas.</p>
             </div>
             <button
               type="button"
@@ -991,6 +979,13 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
             >
               <AppIcon name="plus" className="h-4 w-4" /> Tambah Action Plan
             </button>
+          </div>
+          <div className="grid gap-3 rounded-xl border border-teal-500/20 bg-teal-500/[0.04] p-3 md:grid-cols-2">
+            <div className="md:col-span-2">
+              <label htmlFor="f-action-plan" className={labelClass}>Tindakan #1 (utama)</label>
+              <textarea id="f-action-plan" required rows={3} maxLength={10000} className={`${inputClass} resize-y`} value={form.action_plan} onChange={(e) => setForm({ ...form, action_plan: e.target.value })} placeholder="Rekomendasi tindakan perbaikan..." />
+            </div>
+            <p className="text-xs text-slate-400 md:col-span-2">PIC dan target untuk action plan ini mengikuti field PIC dan Target Tanggal di atas.</p>
           </div>
           {extraPlans.map((p, idx) => (
             <div key={idx} className="grid gap-3 rounded-xl border border-white/10 bg-black/20 p-3 md:grid-cols-2">
@@ -1070,27 +1065,3 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
   );
 }
 
-function CommentPreview({ finding, interactive = false }: { finding: Finding; interactive?: boolean }) {
-  const count = finding.comment_count ?? 0;
-  return (
-    <>
-      <span className="mt-0.5 flex h-6 min-w-6 items-center justify-center rounded-full bg-teal-500/15 px-1.5 text-xs font-bold text-teal-300">
-        {count > 99 ? "99+" : count}
-      </span>
-      <span className="min-w-0">
-        {finding.last_comment ? (
-          <>
-            <span className={`block truncate text-xs text-slate-200 ${interactive ? "group-hover:text-white" : ""}`}>
-              <strong className="text-slate-200">{finding.last_comment_by}:</strong> {finding.last_comment}
-            </span>
-            <span className="text-xs text-slate-300" title={finding.last_comment_at ? fmtDateTime(finding.last_comment_at) : undefined}>
-              {finding.last_comment_at ? waktuRelatif(finding.last_comment_at) : ""}
-            </span>
-          </>
-        ) : (
-          <span className="text-xs italic text-slate-400">Belum ada komentar</span>
-        )}
-      </span>
-    </>
-  );
-}

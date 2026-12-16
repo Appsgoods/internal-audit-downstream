@@ -460,7 +460,8 @@ app.post("/", async (c) => {
   const priority = String(b.prioritas || "Sedang");
   const risk = String(b.tipe_risiko || "Operasional");
   const amount = Number(b.nilai_temuan ?? 0);
-  if (!judul || !deskripsi || !actionPlan || !picId || !target || !noLaporan || !periode || !namaPt)
+  const plansProvided = Array.isArray(b.action_plans) && b.action_plans.length > 0;
+  if (!judul || !deskripsi || (!actionPlan && !plansProvided) || !picId || !target || !noLaporan || !periode || !namaPt)
     return c.json({ message: "Semua field wajib harus diisi" }, 400);
   if (judul.length > 250 || deskripsi.length > 10000 || actionPlan.length > 10000 ||
       noLaporan.length > 100 || periode.length > 50 || namaPt.length > 150)
@@ -510,7 +511,7 @@ app.post("/", async (c) => {
     c.env.DB.prepare(`INSERT INTO findings
       (id, nomor, no_laporan, periode, nama_pt, judul, deskripsi, action_plan, prioritas, tipe_risiko, nilai_temuan, status, created_by, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Open', ?, ?, ?)`)
-      .bind(findingId, nomor, noLaporan, periode, namaPt, judul, deskripsi, actionPlan, priority, risk, amount, user.id, now, now),
+      .bind(findingId, nomor, noLaporan, periode, namaPt, judul, deskripsi, actionPlan || planInputs[0].tindakan, priority, risk, amount, user.id, now, now),
     ...planInputs.map((p, i) => c.env.DB.prepare(`INSERT INTO action_plans
       (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, 'Belum Jalan', ?, ?)`)
