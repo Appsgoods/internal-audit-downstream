@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { api, isApiConfigured, setToken } from "../lib/api";
 import AppIcon, { Spinner, type IconName } from "../components/icons";
 import type { User } from "../types";
@@ -10,14 +10,19 @@ const FEATURES: { icon: IconName; title: string; desc: string }[] = [
 ];
 
 function BrandMark() {
+  const [logoError, setLogoError] = useState(false);
   return (
     <div className="flex items-center gap-3">
-      <img
-        src="/assets/logo.png"
-        alt=""
-        className="h-11 w-11 shrink-0 object-contain"
-        onError={(e) => { e.currentTarget.style.display = "none"; }}
-      />
+      {logoError ? (
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-teal-400/40 bg-teal-400/10 text-sm font-bold text-teal-300" aria-hidden="true">IA</div>
+      ) : (
+        <img
+          src="/assets/logo.png"
+          alt=""
+          className="h-11 w-11 shrink-0 object-contain"
+          onError={() => setLogoError(true)}
+        />
+      )}
       <div>
         <div className="text-lg font-bold leading-tight tracking-wide text-white">IA-DS</div>
         <div className="text-xs font-bold uppercase tracking-[0.22em] text-teal-300">Internal Audit</div>
@@ -69,11 +74,28 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
     }
   }
 
+  const loginTabRef = useRef<HTMLButtonElement>(null);
+  const registerTabRef = useRef<HTMLButtonElement>(null);
+
   function switchMode() {
     setIsRegister(!isRegister);
     setError(null);
     setSuccess(null);
     setShowPassword(false);
+  }
+
+  function selectMode(register: boolean) {
+    if (register === isRegister) return;
+    switchMode();
+  }
+
+  // Navigasi tab mengikuti pola ARIA: panah kiri/kanan berpindah & memfokuskan tab tujuan.
+  function onTabsKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    e.preventDefault();
+    const toRegister = !isRegister;
+    selectMode(toRegister);
+    (toRegister ? registerTabRef : loginTabRef).current?.focus();
   }
 
   const tabClass = (active: boolean) =>
@@ -90,7 +112,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
           alt=""
           className="absolute inset-0 h-full w-full object-cover"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#060c16] via-[#060c16]/75 to-[#060c16]/45" />
+        <div className="absolute inset-0 bg-gradient-to-t from-deep via-deep/80 to-deep/60" />
         <div className="relative z-10 flex min-h-screen flex-col justify-between p-10 xl:p-14">
           <div className="flex items-center justify-between gap-4">
             <BrandMark />
@@ -147,21 +169,29 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
               : "Masuk untuk melanjutkan ke dashboard audit."}
           </p>
 
-          <div className="mt-7 grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-black/40 p-1" role="tablist" aria-label="Mode formulir">
+          <div className="mt-7 grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-black/40 p-1" role="tablist" aria-label="Mode formulir" onKeyDown={onTabsKeyDown}>
             <button
+              ref={loginTabRef}
+              id="login-tab"
               type="button"
               role="tab"
               aria-selected={!isRegister}
-              onClick={() => { if (isRegister) switchMode(); }}
+              aria-controls="login-form-panel"
+              tabIndex={!isRegister ? 0 : -1}
+              onClick={() => selectMode(false)}
               className={tabClass(!isRegister)}
             >
               Masuk
             </button>
             <button
+              ref={registerTabRef}
+              id="register-tab"
               type="button"
               role="tab"
               aria-selected={isRegister}
-              onClick={() => { if (!isRegister) switchMode(); }}
+              aria-controls="login-form-panel"
+              tabIndex={isRegister ? 0 : -1}
+              onClick={() => selectMode(true)}
               className={tabClass(isRegister)}
             >
               Daftar
@@ -184,7 +214,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+          <form id="login-form-panel" role="tabpanel" aria-labelledby={isRegister ? "register-tab" : "login-tab"} onSubmit={handleSubmit} className="mt-6 space-y-4">
             {isRegister && (
               <div>
                 <label htmlFor="login-nama" className="field-label">Nama Lengkap</label>
@@ -263,7 +293,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
 
           <div className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-5 text-xs text-slate-400">
             <span>Butuh bantuan masuk? Hubungi Admin TI.</span>
-            <span className="tabular-nums">IA-DS v0.1.0</span>
+            <span className="tabular-nums">IA-DS v1.0.0 · Edisi 2026</span>
           </div>
         </div>
       </main>

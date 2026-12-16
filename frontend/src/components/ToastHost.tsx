@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TOAST_EVENT, type ToastPayload } from "../lib/toast";
 import AppIcon, { type IconName } from "./icons";
 
@@ -14,6 +14,20 @@ const ICONS: Record<string, IconName> = { success: "check", error: "alert", info
 
 export default function ToastHost() {
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const timersRef = useRef(new Map<number, number>());
+
+  function dismiss(id: number) {
+    const timer = timersRef.current.get(id);
+    if (timer) window.clearTimeout(timer);
+    timersRef.current.delete(id);
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }
+
+  function armTimer(id: number) {
+    const existing = timersRef.current.get(id);
+    if (existing) window.clearTimeout(existing);
+    timersRef.current.set(id, window.setTimeout(() => dismiss(id), 6000));
+  }
 
   useEffect(() => {
     function onToast(event: Event) {
@@ -21,9 +35,7 @@ export default function ToastHost() {
       if (!detail) return;
       const id = Date.now() + Math.random();
       setToasts((prev) => [...prev, { ...detail, id }]);
-      window.setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 4200);
+      armTimer(id);
     }
     window.addEventListener(TOAST_EVENT, onToast);
     return () => window.removeEventListener(TOAST_EVENT, onToast);
@@ -35,17 +47,19 @@ export default function ToastHost() {
         <div
           key={t.id}
           role="status"
-          className={`pointer-events-auto flex items-start gap-3 rounded-xl border px-4 py-3 text-sm shadow-xl backdrop-blur-md animate-fadeIn ${STYLES[t.kind] ?? STYLES.info}`}
+          onMouseEnter={() => { const timer = timersRef.current.get(t.id); if (timer) window.clearTimeout(timer); }}
+          onMouseLeave={() => armTimer(t.id)}
+          className={`pointer-events-auto flex items-start gap-3 rounded-xl border py-2 pl-4 pr-1 text-sm shadow-pop animate-fadeIn ${STYLES[t.kind] ?? STYLES.info}`}
         >
           <span className="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-white/15">
             <AppIcon name={ICONS[t.kind] ?? "info"} className="h-3.5 w-3.5" />
           </span>
-          <span className="flex-1 break-words font-medium">{t.message}</span>
+          <span className="min-w-0 flex-1 break-words py-1 font-medium">{t.message}</span>
           <button
             type="button"
-            onClick={() => setToasts((prev) => prev.filter((x) => x.id !== t.id))}
-            className="text-white/60 hover:text-white"
-            aria-label="Tutup"
+            onClick={() => dismiss(t.id)}
+            className="-mr-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-white/70 transition-colors hover:text-white"
+            aria-label="Tutup notifikasi"
           >
             <AppIcon name="x" className="h-4 w-4" />
           </button>

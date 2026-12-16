@@ -8,6 +8,7 @@ export default {
         app: "#0A111E",
         surface: "#0E1A2B",
         raised: "#13263F",
+        deep: "#060C16",
         ink: "#052e2b",
       },
       fontFamily: {

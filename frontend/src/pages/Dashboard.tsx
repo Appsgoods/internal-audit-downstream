@@ -34,7 +34,6 @@ export default function Dashboard({ user }: { user: User }) {
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [guideOpen, setGuideOpen] = useState(false);
   const navigate = useNavigate();
 
   const load = () => {
@@ -80,11 +79,15 @@ export default function Dashboard({ user }: { user: User }) {
             Ringkasan kondisi tindak lanjut audit. Klik kartu atau baris untuk langsung membuka data terkait.
           </p>
         </div>
+        <div className="flex w-full max-w-xs flex-col gap-2 print:hidden">
+          <button type="button" onClick={() => window.print()} className="btn-secondary self-end px-4">
+            Cetak Ringkasan
+          </button>
         <button
           type="button"
           onClick={() => navigate("/findings?status=Closed")}
           title="Lihat temuan Closed"
-          className="w-full max-w-xs rounded-2xl border border-white/[0.07] bg-surface p-4 text-left transition-colors hover:border-teal-300/30"
+          className="w-full rounded-2xl border border-white/[0.07] bg-surface p-4 text-left transition-colors hover:border-teal-300/30"
         >
           <div className="flex items-baseline justify-between gap-3">
             <span className="text-xs font-bold uppercase tracking-[0.14em] text-slate-300">Tingkat Penyelesaian</span>
@@ -97,6 +100,7 @@ export default function Dashboard({ user }: { user: User }) {
             {data.closed_count} dari {data.total_findings} temuan sudah closed.
           </p>
         </button>
+        </div>
       </section>
 
       {/* OVERDUE ALERT */}
@@ -135,7 +139,7 @@ export default function Dashboard({ user }: { user: User }) {
                 {kpiValue(kpi.key) || 0}
               </div>
               <div className="mt-2 text-xs leading-relaxed text-slate-400">{kpi.hint}</div>
-              <span className="absolute right-4 top-4 text-slate-400 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-hover:text-teal-300">
+              <span className="absolute right-4 top-4 text-slate-400 opacity-100 transition-opacity duration-200 group-hover:text-teal-300 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100">
                 <AppIcon name="arrowRight" className="h-4 w-4" />
               </span>
             </button>
@@ -143,9 +147,8 @@ export default function Dashboard({ user }: { user: User }) {
         })}
       </div>
 
-      {/* AGING + PANDUAN PRIORITAS */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <Panel title="Aging Action Plan Aktif">
+      {/* AGING — panduan prioritas digabung ke caption Distribusi Prioritas di bawah agar tidak redundan */}
+      <Panel title="Aging Action Plan Aktif">
           {(() => {
             const total = aging.overdue + aging.due_soon + aging.on_track;
             const rows = [
@@ -174,7 +177,7 @@ export default function Dashboard({ user }: { user: User }) {
                       type="button"
                       onClick={() => navigate(`/findings?due=${r.due}`)}
                       title={`Lihat temuan: ${r.label}`}
-                      className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-white/[0.04]"
+                      className="-mx-2 flex min-h-[44px] w-[calc(100%+1rem)] items-center gap-3 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-white/[0.04]"
                     >
                       <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${r.dot}`} />
                       <span className="flex-1 text-slate-200">{r.label}</span>
@@ -190,45 +193,7 @@ export default function Dashboard({ user }: { user: User }) {
               </div>
             );
           })()}
-        </Panel>
-        <section className="glass-panel self-start overflow-hidden rounded-2xl">
-          <button
-            type="button"
-            onClick={() => setGuideOpen(!guideOpen)}
-            aria-expanded={guideOpen}
-            className="flex w-full items-center justify-between px-5 py-4 text-left transition-colors hover:bg-white/5"
-          >
-            <span className="text-sm font-bold text-white">Panduan Prioritas Temuan</span>
-            <span className={`text-slate-300 transition-transform duration-200 ${guideOpen ? "rotate-180" : ""}`}>
-              <AppIcon name="chevronDown" className="h-4 w-4" />
-            </span>
-          </button>
-          {guideOpen && (
-            <div className="animate-fadeIn space-y-3 border-t border-white/10 px-5 py-4 text-sm">
-              {[
-                { label: "Tinggi", cls: "border-red-500/20 bg-red-500/10", dot: "bg-red-400", titleCls: "text-red-200", descCls: "text-red-100/80", desc: "Perlu tindak lanjut segera, berisiko signifikan terhadap operasional/kepatuhan." },
-                { label: "Sedang", cls: "border-amber-500/20 bg-amber-500/10", dot: "bg-amber-400", titleCls: "text-amber-200", descCls: "text-amber-100/80", desc: "Prioritas normal, ditindaklanjuti sesuai target yang disepakati." },
-                { label: "Rendah", cls: "border-emerald-500/20 bg-emerald-500/10", dot: "bg-emerald-400", titleCls: "text-emerald-200", descCls: "text-emerald-100/80", desc: "Dapat dijadwalkan pada siklus perbaikan berikutnya." },
-              ].map((g) => (
-                <button
-                  key={g.label}
-                  type="button"
-                  onClick={() => navigate(`/findings?prioritas=${encodeURIComponent(g.label)}`)}
-                  title={`Lihat temuan prioritas ${g.label}`}
-                  className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition-colors hover:border-teal-300/40 ${g.cls}`}
-                >
-                  <span className={`mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full ${g.dot}`} />
-                  <span className="min-w-0 flex-1">
-                    <span className={`block font-bold ${g.titleCls}`}>{g.label}</span>
-                    <span className={`block text-xs leading-relaxed ${g.descCls}`}>{g.desc}</span>
-                  </span>
-                  <AppIcon name="arrowRight" className="mt-1 h-4 w-4 shrink-0 text-slate-400" />
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
+      </Panel>
 
       {/* WORKLIST */}
       <Panel
@@ -271,6 +236,7 @@ export default function Dashboard({ user }: { user: User }) {
       {/* DISTRIBUTION SECTION */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <Panel title="Distribusi Prioritas">
+          <p className="mb-3 text-xs leading-relaxed text-slate-400">Tinggi = tindak lanjut segera · Sedang = sesuai target disepakati · Rendah = siklus perbaikan berikutnya.</p>
           <DistributionBars
             total={data.total_findings}
             onSelect={(label) => navigate(`/findings?prioritas=${encodeURIComponent(label)}`)}
@@ -338,14 +304,14 @@ export default function Dashboard({ user }: { user: User }) {
                         <span className="block h-full rounded-full bg-teal-400 transition-all duration-500" style={{ width: `${pct}%` }} />
                       </span>
                     </button>
-                    <div className="mt-2 space-y-0.5 text-xs">
+                    <div className="mt-2 space-y-0.5 text-sm">
                       {rows.map((r) => (
                         <button
                           key={r.label}
                           type="button"
                           onClick={() => openCutoff(r.group)}
                           title={`Lihat temuan ${r.label.toLowerCase()} pada cut-off ${label}`}
-                          className="-mx-2 flex min-h-[32px] w-[calc(100%+1rem)] items-center justify-between gap-2 rounded-lg px-2 py-1 text-left transition-colors hover:bg-white/[0.04]"
+                          className="-mx-2 flex min-h-[44px] w-[calc(100%+1rem)] items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-white/[0.04]"
                         >
                           <span className="text-slate-300">{r.label}</span>
                           <strong className={`tabular-nums ${r.valueCls}`}>{r.value}</strong>
@@ -509,10 +475,10 @@ function formatBulan(period: string): string {
 function SkeletonDashboard() {
   return (
     <div className="space-y-6 animate-pulse">
-      <div className="h-32 rounded-3xl bg-white/5 border border-white/10" />
+      <div className="h-36 rounded-2xl bg-white/5 border border-white/10" />
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
         {[...Array(5)].map((_, i) => (
-          <div key={i} className="h-32 rounded-xl bg-white/5 border border-white/10" />
+          <div key={i} className="h-36 rounded-2xl bg-white/5 border border-white/10" />
         ))}
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -531,7 +497,7 @@ function ErrorState({ message, onRetry }: { message: string; onRetry: () => void
         <AppIcon name="alert" className="h-6 w-6 shrink-0 text-red-300" />
         <span className="font-semibold">{message}</span>
       </div>
-      <button onClick={onRetry} className="bg-red-500/20 hover:bg-red-500/40 text-red-100 px-4 py-2 rounded-xl font-bold transition-all">
+      <button onClick={onRetry} className="btn-danger px-5">
         Coba Lagi
       </button>
     </div>

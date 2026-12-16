@@ -1,26 +1,21 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, apiDownload, apiUpload } from "../lib/api";
+import { waktuRelatif } from "../lib/format";
 import { notify } from "../lib/toast";
 import type { Comment, Finding, FindingVersion, User } from "../types";
 import ConfirmDialog from "./ConfirmDialog";
 import StatusPill from "./StatusPill";
 import AppIcon from "./icons";
 
-const PRIORITY: Record<string, { badge: string; label: string; desc: string }> = {
+const PRIORITY: Record<string, { desc: string }> = {
   Tinggi: {
-    badge: "bg-red-500/15 text-red-200 border-red-500/40",
-    label: "Prioritas Tinggi",
     desc: "Perlu tindak lanjut segera. Berpotensi berdampak signifikan pada operasional, kepatuhan, atau keuangan.",
   },
   Sedang: {
-    badge: "bg-amber-500/15 text-amber-200 border-amber-500/40",
-    label: "Prioritas Sedang",
     desc: "Ditindaklanjuti sesuai target yang disepakati tanpa mengabaikan risiko yang ada.",
   },
   Rendah: {
-    badge: "bg-emerald-500/15 text-emerald-200 border-emerald-500/40",
-    label: "Prioritas Rendah",
     desc: "Dapat dijadwalkan pada siklus perbaikan berikutnya.",
   },
 };
@@ -334,7 +329,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
       <div className="fixed inset-0 z-[100] flex flex-col bg-app" role="dialog" aria-modal="true" aria-label="Detail temuan">
         {/* Header layar penuh */}
-        <header className="flex flex-shrink-0 items-start justify-between gap-4 border-b border-white/10 bg-white/5 px-4 py-3 lg:px-8">
+        <header className="flex flex-shrink-0 items-start justify-between gap-4 border-b border-white/10 bg-white/5 px-4 py-3 print:hidden lg:px-8">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs font-mono font-bold">
               <span className="text-teal-400">{finding?.no_laporan || "MEMUAT..."}</span>
@@ -344,29 +339,29 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
             <h2 title={finding?.judul || undefined} className="mt-1 line-clamp-2 text-lg font-bold text-white leading-tight lg:text-2xl">{finding?.judul}</h2>
           </div>
           <div className="flex items-center gap-2">
-            <button onClick={loadData} disabled={loading} className="flex h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 sm:px-4 text-xs font-bold text-slate-200 hover:bg-white/10 disabled:opacity-50">
+            <button onClick={loadData} disabled={loading} className="flex h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-sm font-bold text-slate-200 hover:bg-white/10 disabled:opacity-50 sm:px-4">
               <AppIcon name="refresh" className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
               <span className="hidden sm:inline">{loading ? "Memuat..." : "Muat ulang"}</span>
             </button>
-            <button onClick={onClose} className="flex h-10 w-10 items-center justify-center rounded-full bg-white/5 text-white transition-colors hover:bg-white/20" aria-label="Tutup"><AppIcon name="x" className="h-5 w-5" /></button>
+            <button onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded-full bg-white/5 text-white transition-colors hover:bg-white/20" aria-label="Tutup"><AppIcon name="x" className="h-5 w-5" /></button>
           </div>
         </header>
 
         {/* Sub-navigasi section */}
-        <nav aria-label="Bagian detail temuan" className="flex shrink-0 gap-2 overflow-x-auto border-b border-white/10 bg-surface/60 px-4 py-2 lg:px-8">
+        <nav aria-label="Bagian detail temuan" className="sticky top-0 z-10 flex shrink-0 gap-2 overflow-x-auto border-b border-white/10 bg-surface px-4 py-2 print:hidden lg:px-8">
           {[
             ["Ringkasan", "detail-ringkas"],
             ...(canReview ? [["Verifikasi", "detail-verifikasi"]] : []),
             ["Action Plan", "detail-actionplan"],
             ["Riwayat", "detail-riwayat"],
             ...(user.role !== "PIC" ? [["Versi", "detail-versi"]] : []),
-            ["Diskusi", "detail-diskusi"],
+            [`Diskusi (${comments.length})`, "detail-diskusi"],
           ].map(([label, id]) => (
             <button
               key={id}
               type="button"
               onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" })}
-              className="whitespace-nowrap rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-bold text-slate-200 transition-colors hover:bg-white/10"
+              className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-bold text-slate-200 transition-colors hover:bg-white/10"
             >
               {label}
             </button>
@@ -387,7 +382,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
               ) : error ? (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-red-200">
                   <span>{error}</span>
-                  <button type="button" onClick={loadData} className="rounded-lg border border-red-400/40 px-3 py-1.5 text-xs font-bold text-red-100 transition-colors hover:bg-red-500/20">Coba lagi</button>
+                  <button type="button" onClick={loadData} className="btn-secondary px-4">Coba lagi</button>
                 </div>
               ) : finding && (
                 <>
@@ -401,9 +396,12 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                           Resiko: {finding.risk_level}
                         </span>
                       )}
-                      <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs text-slate-200">{finding.tipe_risiko}</span>
-                      <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs text-slate-200">Nilai: Rp {(finding.nilai_temuan || 0).toLocaleString("id-ID")}</span>
                     </div>
+                    {STATUS_HELP[finding.status] && (
+                      <p className="-mt-2 mb-4 text-xs leading-relaxed text-slate-400">
+                        <strong className="text-slate-300">Status {finding.status}:</strong> {STATUS_HELP[finding.status]}
+                      </p>
+                    )}
 
                     <div className="mt-4 space-y-3 text-sm text-slate-200">
                       <div className="grid grid-cols-2 gap-3 rounded-xl border border-white/10 bg-black/30 p-4 lg:grid-cols-3">
@@ -468,7 +466,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                           disabled={!allVerified || finding.status === "Closed" || workflowBusy !== null}
                           onClick={() => runWorkflow("verify")}
                           title={!allVerified ? "Semua Action Plan harus Terverifikasi sebelum menutup temuan" : ""}
-                          className="rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
+                          className="btn-success px-4 disabled:cursor-not-allowed"
                         >
                           {workflowBusy === "verify" ? "Memproses..." : "Verifikasi & Tutup"}
                         </button>
@@ -476,7 +474,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                           type="button"
                           disabled={workflowBusy !== null}
                           onClick={() => { setRevisionNote(""); setRevisionOpen(true); }}
-                          className="rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-amber-500 disabled:opacity-40"
+                          className="btn-warning px-4"
                         >
                           Minta Revisi
                         </button>
@@ -491,7 +489,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                               tone: "warning",
                               onConfirm: () => runWorkflow("close"),
                             })}
-                            className="rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-bold text-slate-200 transition-colors hover:bg-white/10 disabled:opacity-40"
+                            className="btn-secondary px-4"
                           >
                             {workflowBusy === "close" ? "Memproses..." : "Tutup Manual"}
                           </button>
@@ -526,8 +524,8 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                   <span>Target: {ap.target_tanggal}</span>
                                   <StatusPill text={ap.status} />
                                 </div>
-                                <p className="mt-1 text-xs text-slate-300">{ap.tindakan}</p>
-                                {ap.verification_note && <div className="mt-1 text-xs text-amber-300">Catatan auditor: {ap.verification_note}</div>}
+                                <p className="mt-1 text-sm leading-relaxed text-slate-200">{ap.tindakan}</p>
+                                {ap.verification_note && <div className="mt-1 text-sm text-amber-300">Catatan auditor: {ap.verification_note}</div>}
                               </div>
                               <div className="flex flex-wrap items-center gap-2">
                                 {finding.status !== "Closed" && user.role === "PIC" && ap.pic_id === user.id && ["Belum Jalan", "Jalan", "Perlu Perbaikan"].includes(ap.status) && (
@@ -537,7 +535,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                         type="button"
                                         disabled={planBusy !== null}
                                         onClick={() => updateActionPlan(ap.id, "Jalan")}
-                                        className="inline-flex min-h-[40px] items-center rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-slate-200 transition-colors hover:bg-white/10 disabled:opacity-50"
+                                        className="btn-secondary px-3.5"
                                       >
                                         {planBusy === ap.id ? "Memproses..." : "Mulai / Proses"}
                                       </button>
@@ -546,7 +544,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                       type="button"
                                       disabled={planBusy !== null}
                                       onClick={() => updateActionPlan(ap.id, "Selesai")}
-                                      className="inline-flex min-h-[40px] items-center rounded-lg bg-teal-400 px-3 py-2 text-xs font-bold text-ink hover:bg-teal-300 disabled:opacity-50"
+                                      className="btn-primary px-3.5"
                                     >
                                       {planBusy === ap.id ? "Memproses..." : "Kirim Verifikasi"}
                                     </button>
@@ -558,7 +556,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                       type="button"
                                       disabled={planBusy !== null}
                                       onClick={() => updateActionPlan(ap.id, "Terverifikasi")}
-                                      className="inline-flex min-h-[40px] items-center rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                                      className="btn-success px-3.5"
                                     >
                                       {planBusy === ap.id ? "Memproses..." : "Verifikasi"}
                                     </button>
@@ -566,7 +564,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                       type="button"
                                       disabled={planBusy !== null}
                                       onClick={() => { setReturnNote(""); setReturnPlanId(ap.id); }}
-                                      className="inline-flex min-h-[40px] items-center rounded-lg border border-amber-500/40 bg-transparent px-3 py-2 text-xs font-bold text-amber-200 transition-colors hover:bg-amber-500/10 disabled:opacity-50"
+                                      className="btn-warning px-3.5"
                                     >
                                       Kembalikan
                                     </button>
@@ -576,7 +574,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                   <button
                                     onClick={() => triggerUpload(ap.id)}
                                     disabled={uploading === ap.id}
-                                    className="inline-flex min-h-[40px] items-center rounded-lg border border-teal-500/40 bg-transparent px-4 py-2 text-xs font-bold text-teal-200 transition-colors hover:bg-teal-500/10 disabled:opacity-50"
+                                    className="inline-flex min-h-[44px] items-center rounded-lg border border-teal-500/40 bg-transparent px-4 py-2 text-sm font-bold text-teal-200 transition-colors hover:bg-teal-500/10 disabled:opacity-50"
                                   >
                                     {uploading === ap.id ? "Mengunggah..." : "Upload Bukti"}
                                   </button>
@@ -602,12 +600,12 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                         </span>
                                       </span>
                                       <div className="flex items-center gap-2">
-                                        <button onClick={() => downloadEvidence(ev.id, ev.file_name)} className="inline-flex min-h-[36px] items-center rounded-lg bg-teal-400 px-3 py-2 text-xs font-bold text-ink hover:bg-teal-300">Buka</button>
+                                        <button onClick={() => downloadEvidence(ev.id, ev.file_name)} className="btn-primary px-4">Buka</button>
                                         {canReview && finding.status !== "Closed" && ap.status !== "Terverifikasi" && ap.status !== "Selesai" && (
                                           <button
                                             onClick={() => deleteEvidence(ev.id, ev.file_name)}
                                             disabled={evidenceBusy === ev.id}
-                                            className="inline-flex min-h-[36px] items-center rounded-lg border border-red-500/40 px-3 py-2 text-xs font-bold text-red-300 hover:bg-red-500/20 disabled:opacity-50"
+                                            className="btn-danger px-4"
                                           >
                                             {evidenceBusy === ev.id ? "..." : "Hapus"}
                                           </button>
@@ -633,7 +631,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                           aria-label="Filter jenis aktivitas"
                           value={activityFilter}
                           onChange={(e) => setActivityFilter(e.target.value)}
-                          className="min-h-[36px] rounded-lg border border-white/15 bg-black/30 px-2 py-2 text-xs text-slate-200 focus:outline-none focus:border-teal-300"
+                          className="min-h-[44px] rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-teal-300"
                         >
                           <option value="semua">Semua jenis</option>
                           {activityTypes.map((type) => (
@@ -643,7 +641,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                         <button
                           type="button"
                           onClick={() => setShowActivities((v) => !v)}
-                          className="flex min-h-[36px] items-center rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-slate-200 transition-colors hover:bg-white/10"
+                          className="btn-secondary px-3.5"
                         >
                           <span className="flex items-center gap-1.5">
                             {showActivities ? "Sembunyikan" : "Tampilkan"}
@@ -695,7 +693,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                 <button
                                   onClick={() => restoreVersion(v.id)}
                                   disabled={versionBusy === v.id}
-                                  className="inline-flex min-h-[36px] items-center rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-white/10 disabled:opacity-50"
+                                  className="btn-secondary px-4"
                                 >
                                   {versionBusy === v.id ? "Memulihkan..." : "Pulihkan"}
                                 </button>
@@ -722,7 +720,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                       onClick={() => setDiscussionOpen(!discussionOpen)}
                       aria-expanded={discussionOpen}
                       aria-label={discussionOpen ? "Lipat diskusi" : "Buka diskusi"}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-200 transition-colors hover:bg-white/10 lg:hidden"
+                      className="flex h-11 w-11 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-200 transition-colors hover:bg-white/10 lg:hidden"
                     >
                       <span className={`transition-transform duration-200 ${discussionOpen ? "rotate-180" : ""}`}><AppIcon name="chevronDown" className="h-4 w-4" /></span>
                     </button>
@@ -743,13 +741,13 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                           <div className="mb-1 flex flex-wrap items-center gap-2">
                             <span className="text-xs font-bold text-slate-200">{c.nama}</span>
                             <span className="rounded bg-white/10 px-1.5 py-0.5 text-xs uppercase text-slate-300">{c.role}</span>
-                            <span className="ml-auto text-xs text-slate-400">{fmtDate(c.created_at)}</span>
+                            <span className="ml-auto text-xs text-slate-400" title={fmtDate(c.created_at)}>{waktuRelatif(c.created_at)}</span>
                           </div>
                           <p className="whitespace-pre-wrap break-words text-sm text-slate-200">{c.content}</p>
                           {c.edited_at && <span className="text-xs text-slate-400"> • diedit</span>}
                           <div className="mt-1.5 flex gap-3">
                             {(c.user_id === user.id || user.role === "Admin") && (
-                              <button type="button" onClick={() => { setEditingCommentId(c.id); setNewComment(c.content); }} className="inline-flex min-h-[36px] items-center px-2 text-xs font-bold text-amber-300">Edit</button>
+                              <button type="button" onClick={() => { setEditingCommentId(c.id); setNewComment(c.content); }} className="inline-flex min-h-[44px] items-center px-3 text-sm font-bold text-amber-300">Edit</button>
                             )}
                             {(c.user_id === user.id || user.role === "Admin" || user.role === "Auditor") && (
                               <button
@@ -769,7 +767,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                     }
                                   },
                                 })}
-                                className="inline-flex min-h-[36px] items-center px-2 text-xs font-bold text-red-300"
+                                className="inline-flex min-h-[44px] items-center px-3 text-sm font-bold text-red-300"
                               >
                                 Hapus
                               </button>
@@ -791,10 +789,10 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                       onChange={(e) => setNewComment(e.target.value)}
                       className="field flex-1 resize-y"
                     />
-                    <button type="submit" disabled={submitting || !newComment.trim()} className="rounded-xl bg-teal-400 px-4 py-2.5 text-sm font-bold text-ink hover:bg-teal-300 disabled:opacity-50">
+                    <button type="submit" disabled={submitting || !newComment.trim()} className="btn-primary px-5">
                       {editingCommentId ? "Simpan" : "Kirim"}
                     </button>
-                    {editingCommentId && <button type="button" onClick={() => { setEditingCommentId(null); setNewComment(""); }} className="rounded-xl bg-white/10 px-3 py-2.5 text-xs text-slate-200">Batal</button>}
+                    {editingCommentId && <button type="button" onClick={() => { setEditingCommentId(null); setNewComment(""); }} className="btn-secondary px-4">Batal</button>}
                   </form>
                 </div>
                 </div>
@@ -825,7 +823,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                 type="button"
                 disabled={planBusy !== null}
                 onClick={() => setReturnPlanId(null)}
-                className="rounded-xl bg-white/10 px-4 py-2.5 text-sm font-bold text-slate-200 hover:bg-white/20 disabled:opacity-50"
+                className="btn-secondary px-5"
               >
                 Batal
               </button>
@@ -833,7 +831,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                 type="button"
                 disabled={!returnNote.trim() || planBusy !== null}
                 onClick={() => updateActionPlan(returnPlanId, "Perlu Perbaikan", returnNote.trim())}
-                className="rounded-xl bg-amber-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-amber-500 disabled:opacity-50"
+                className="btn-warning px-5"
               >
                 {planBusy === returnPlanId ? "Mengirim..." : "Kembalikan ke PIC"}
               </button>
@@ -859,12 +857,12 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
               className="field mt-3 resize-y"
             />
             <div className="mt-4 flex justify-end gap-2">
-              <button type="button" disabled={workflowBusy !== null} onClick={() => setRevisionOpen(false)} className="rounded-xl bg-white/10 px-4 py-2.5 text-sm font-bold text-slate-200 hover:bg-white/20 disabled:opacity-50">Batal</button>
+              <button type="button" disabled={workflowBusy !== null} onClick={() => setRevisionOpen(false)} className="btn-secondary px-5">Batal</button>
               <button
                 type="button"
                 disabled={!revisionNote.trim() || workflowBusy !== null}
                 onClick={() => runWorkflow("request_revision", revisionNote.trim())}
-                className="rounded-xl bg-amber-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-amber-500 disabled:opacity-50"
+                className="btn-warning px-5"
               >
                 {workflowBusy === "request_revision" ? "Mengirim..." : "Kirim Permintaan Revisi"}
               </button>

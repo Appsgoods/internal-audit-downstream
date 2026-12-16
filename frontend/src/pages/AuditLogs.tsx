@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
+import { fmtDateTime, waktuRelatif } from "../lib/format";
+import { Spinner } from "../components/icons";
 import type { AuditLog } from "../types";
 
 type AuditResponse = {
@@ -54,29 +56,39 @@ export default function AuditLogs() {
   return (
     <div className="space-y-6 animate-fadeIn">
       <div className="flex flex-wrap justify-between items-center gap-3">
-        <h2 className="text-xl font-black text-white tracking-wide">Audit Trail</h2>
+        <h2 className="sr-only">Audit Trail</h2>
         <span className="text-xs text-slate-300">{total} aktivitas</span>
       </div>
 
       <form
         onSubmit={(e) => { e.preventDefault(); setPage(1); setAppliedQ(q.trim()); }}
-        className="flex flex-wrap gap-2"
+        className="glass-panel flex flex-wrap items-end gap-3 rounded-2xl p-4"
+        role="search"
       >
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Cari No. Laporan, judul temuan, detail, user, aksi..."
-          className="field flex-1 min-w-[200px]"
-        />
-        <select
-          value={action}
-          onChange={(e) => { setAction(e.target.value); setPage(1); }}
-          className="field select-chevron w-auto"
-        >
-          <option value="">Semua Aksi</option>
-          {actions.map((a) => <option key={a} value={a}>{a}</option>)}
-        </select>
-        <button type="submit" className="btn-primary px-5">Cari</button>
+        <div className="min-w-[220px] flex-1">
+          <label htmlFor="audit-q" className="field-label">Cari Aktivitas</label>
+          <input
+            id="audit-q"
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Cari No. Laporan, judul temuan, detail, user, aksi..."
+            className="field"
+          />
+        </div>
+        <div className="w-full sm:w-auto">
+          <label htmlFor="audit-action" className="field-label">Jenis Aksi</label>
+          <select
+            id="audit-action"
+            value={action}
+            onChange={(e) => { setAction(e.target.value); setPage(1); }}
+            className="field select-chevron sm:w-auto"
+          >
+            <option value="">Semua Aksi</option>
+            {actions.map((a) => <option key={a} value={a}>{a}</option>)}
+          </select>
+        </div>
+        <button type="submit" className="btn-primary px-6">Cari</button>
       </form>
 
       {error && (
@@ -88,25 +100,25 @@ export default function AuditLogs() {
 
       <div className="glass-panel rounded-2xl overflow-hidden">
         {loading ? (
-          <div className="p-10 text-center text-slate-300">Memuat log...</div>
+          <div className="flex items-center justify-center gap-2 p-10 text-slate-300"><Spinner className="h-5 w-5 text-teal-300" />Memuat log…</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-white/5 border-b border-white/10">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-white/10 bg-white/5">
                 <tr>
-                  <th className="p-4 text-xs text-slate-300 font-bold">Waktu</th>
-                  <th className="p-4 text-xs text-slate-300 font-bold">User</th>
-                  <th className="p-4 text-xs text-slate-300 font-bold">Aksi</th>
-                  <th className="p-4 text-xs text-slate-300 font-bold">No. Laporan / Judul Temuan</th>
-                  <th className="p-4 text-xs text-slate-300 font-bold">Detail</th>
+                  <th scope="col" className="th">Waktu</th>
+                  <th scope="col" className="th">User</th>
+                  <th scope="col" className="th">Aksi</th>
+                  <th scope="col" className="th">No. Laporan / Judul Temuan</th>
+                  <th scope="col" className="th">Detail</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
                 {logs.map((log) => (
                   <tr key={log.id} className="hover:bg-white/5">
-                    <td className="p-4 text-slate-300 whitespace-nowrap">{new Date(log.created_at).toLocaleString("id-ID")}</td>
-                    <td className="p-4 text-slate-200"><strong>{log.user_nama}</strong> <span className="text-xs bg-white/10 px-1 rounded">{log.user_role}</span></td>
-                    <td className="p-4"><span className="text-teal-400 font-bold">{log.action}</span></td>
+                    <td className="whitespace-nowrap p-4 text-slate-300"><span title={fmtDateTime(log.created_at)}>{waktuRelatif(log.created_at)}</span><span className="block text-xs text-slate-400">{fmtDateTime(log.created_at)}</span></td>
+                    <td className="p-4 text-slate-200"><strong>{log.user_nama}</strong> <span className="rounded bg-white/10 px-1.5 py-0.5 text-xs">{log.user_role}</span></td>
+                    <td className="p-4"><span className="inline-flex whitespace-nowrap rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-xs font-bold text-teal-300">{log.action}</span></td>
                     <td className="p-4">
                       {log.finding_no_laporan || log.finding_judul ? (
                         <>
@@ -129,9 +141,9 @@ export default function AuditLogs() {
 
       {pages > 1 && (
         <div className="flex items-center justify-center gap-3">
-          <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} className="px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-slate-200 text-sm font-bold disabled:opacity-40">Sebelumnya</button>
-          <span className="text-xs text-slate-300">Halaman {page} / {pages}</span>
-          <button onClick={() => setPage((p) => Math.min(pages, p + 1))} disabled={page >= pages} className="px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-slate-200 text-sm font-bold disabled:opacity-40">Berikutnya</button>
+          <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} className="btn-secondary px-4">Sebelumnya</button>
+          <span className="text-sm tabular-nums text-slate-300">Halaman {page} dari {pages}</span>
+          <button onClick={() => setPage((p) => Math.min(pages, p + 1))} disabled={page >= pages} className="btn-secondary px-4">Berikutnya</button>
         </div>
       )}
     </div>

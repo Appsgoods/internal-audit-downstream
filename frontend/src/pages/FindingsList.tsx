@@ -46,6 +46,7 @@ export default function FindingsList({ user }: { user: User }) {
   const [showForm, setShowForm] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(searchParams.get("open"));
   const [editData, setEditData] = useState<Finding | null>(null);
+  const formSectionRef = useRef<HTMLDivElement>(null);
   const [confirmState, setConfirmState] = useState<{
     title: string;
     message: string;
@@ -123,10 +124,24 @@ export default function FindingsList({ user }: { user: User }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams.get("new")]);
 
+  function scrollKeForm() {
+    window.setTimeout(() => {
+      formSectionRef.current?.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        block: "start",
+      });
+    }, 0);
+  }
+
   function handleSearch(e: FormEvent) {
     e.preventDefault();
     setPage(1); // Reset ke halaman 1 setiap kali mencari
     setAppliedQ(q.trim());
+    // Selaraskan kata kunci ke URL agar tampilan bisa dibagikan/di-refresh tanpa kehilangan filter.
+    const next = new URLSearchParams(searchParams);
+    const keyword = q.trim();
+    if (keyword) next.set("q", keyword); else next.delete("q");
+    setSearchParams(next, { replace: true });
   }
 
   async function handleEdit(findingId: string) {
@@ -134,7 +149,7 @@ export default function FindingsList({ user }: { user: User }) {
       const detail = await api<{ data: Finding }>(`/api/findings/${findingId}`);
       setEditData(detail.data);
       setShowForm(false);
-      window.scrollTo(0, 0);
+      scrollKeForm();
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal memuat data temuan untuk diedit");
     }
@@ -223,14 +238,14 @@ export default function FindingsList({ user }: { user: User }) {
     <div className="space-y-6 animate-fadeIn">
       {/* Header */}
       <div className="flex flex-wrap justify-between items-center gap-2">
-        <h2 className="text-xl font-bold text-white tracking-wide">{showArchived ? "Arsip Temuan" : "Daftar Temuan"}</h2>
+        <h2 className="sr-only">{showArchived ? "Arsip Temuan" : "Daftar Temuan"}</h2>
         <div className="flex flex-wrap gap-2">
           <button
             onClick={handleExport}
             disabled={exporting}
             className="btn-secondary"
           >
-            {exporting ? "Mengexport…" : "Export CSV"}
+            {exporting ? "Mengekspor…" : "Export CSV"}
           </button>
           {canDelete && (
             <button
@@ -262,7 +277,7 @@ export default function FindingsList({ user }: { user: User }) {
           )}
           {canCreate && !showArchived && (
             <button
-              onClick={() => { setShowForm(!showForm); setEditData(null); }}
+              onClick={() => { const opening = !showForm; setShowForm(opening); setEditData(null); if (opening) scrollKeForm(); }}
               className="btn-primary"
             >
               <AppIcon name="plus" className="h-4 w-4" />
@@ -271,16 +286,18 @@ export default function FindingsList({ user }: { user: User }) {
           )}
         </div>
       </div>
-      <p className="-mt-4 text-sm leading-relaxed text-slate-400">{accessHint}</p>
+      <p className="text-sm leading-relaxed text-slate-400">{accessHint}</p>
 
       {/* Form Tambah/Edit */}
       {(showForm || editData) && canCreate && (
-        <FindingForm
-          key={editData?.id ?? "new"}
-          initialData={editData}
-          onSaved={() => { setShowForm(false); setEditData(null); load(); }}
-          onCancel={() => { setShowForm(false); setEditData(null); }}
-        />
+        <div ref={formSectionRef} className="scroll-mt-4">
+          <FindingForm
+            key={editData?.id ?? "new"}
+            initialData={editData}
+            onSaved={() => { setShowForm(false); setEditData(null); load(); }}
+            onCancel={() => { setShowForm(false); setEditData(null); }}
+          />
+        </div>
       )}
 
       {/* Search & Filter Bar */}
@@ -335,7 +352,7 @@ export default function FindingsList({ user }: { user: User }) {
               key={chip.key}
               type="button"
               onClick={() => clearParams(chip.keys)}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-teal-400/40 bg-teal-400/10 px-3 text-xs font-semibold text-teal-200 transition-colors hover:bg-teal-400/20"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-teal-400/40 bg-teal-400/10 px-3.5 text-sm font-semibold text-teal-200 transition-colors hover:bg-teal-400/20"
               title={`Hapus filter ${chip.label}`}
             >
               {chip.label}
@@ -345,7 +362,7 @@ export default function FindingsList({ user }: { user: User }) {
           <button
             type="button"
             onClick={() => clearParams(["status", "prioritas", "plan_status", "due", "cutoff", "cutoff_group"])}
-            className="inline-flex min-h-[36px] items-center px-2 text-xs font-semibold text-slate-300 transition-colors hover:text-white"
+            className="inline-flex min-h-[44px] items-center px-3 text-sm font-semibold text-slate-300 transition-colors hover:text-white"
           >
             Hapus semua
           </button>
@@ -356,21 +373,20 @@ export default function FindingsList({ user }: { user: User }) {
       {loadError && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">{loadError} <button type="button" onClick={load} className="ml-2 underline font-bold">Coba lagi</button></div>}
       <div className="glass-panel overflow-hidden rounded-2xl">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[920px] text-left text-sm">
+          <table className="w-full min-w-[760px] text-left text-sm">
             <thead className="border-b border-white/[0.06] bg-white/[0.03]">
               <tr>
-                <th scope="col" className="p-4 text-xs font-bold uppercase tracking-wider text-slate-300">No. Laporan</th>
-                <th scope="col" className="p-4 text-xs font-bold uppercase tracking-wider text-slate-300">Judul / PT</th>
-                <th scope="col" className="p-4 text-xs font-bold uppercase tracking-wider text-slate-300">Prioritas</th>
-                <th scope="col" className="p-4 text-right text-xs font-bold uppercase tracking-wider text-slate-300">Nilai Temuan</th>
-                <th scope="col" className="p-4 text-xs font-bold uppercase tracking-wider text-slate-300">Status</th>
-                <th scope="col" className="p-4 text-xs font-bold uppercase tracking-wider text-slate-300">Diskusi</th>
-                <th scope="col" className="p-4 text-right text-xs font-bold uppercase tracking-wider text-slate-300">Aksi</th>
+                <th scope="col" className="th">No. Laporan</th>
+                <th scope="col" className="th">Judul / PT / Diskusi</th>
+                <th scope="col" className="th">Prioritas</th>
+                <th scope="col" className="th text-right">Nilai Temuan</th>
+                <th scope="col" className="th">Status</th>
+                <th scope="col" className="th text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
               {loading ? (
-                <tr><td colSpan={7} className="p-10">
+                <tr><td colSpan={6} className="p-10">
                     <div className="flex flex-col items-center gap-4">
                       <span className="flex items-center gap-2 text-sm font-medium text-slate-200"><Spinner className="h-5 w-5 text-teal-300" />Memuat data…</span>
                       <div className="w-full max-w-2xl space-y-2" aria-hidden="true">
@@ -381,7 +397,7 @@ export default function FindingsList({ user }: { user: User }) {
                     </div>
                   </td></tr>
               ) : items.length === 0 ? (
-                <tr><td colSpan={7} className="p-10"><div className="flex flex-col items-center gap-2 text-center text-slate-300"><AppIcon name="list" className="h-8 w-8 text-slate-400" />Tidak ada temuan yang ditemukan.</div></td></tr>
+                <tr><td colSpan={6} className="p-10"><div className="flex flex-col items-center gap-3 text-center text-slate-300"><AppIcon name="list" className="h-8 w-8 text-slate-400" />Tidak ada temuan yang ditemukan.{canCreate && !showArchived && (<div className="flex flex-wrap justify-center gap-2"><button type="button" onClick={() => { setShowForm(true); setEditData(null); scrollKeForm(); }} className="btn-primary px-4">Tambah Temuan</button><Link to="/findings/import" className="btn-secondary px-4">Import Temuan</Link></div>)}</div></td></tr>
               ) : (
                 items.map((f) => (
                   <tr key={f.id} className="hover:bg-white/5 transition-colors">
@@ -389,9 +405,24 @@ export default function FindingsList({ user }: { user: User }) {
                       {f.no_laporan}<br/>
                       <span className="text-xs text-slate-300">{f.periode}</span>
                     </td>
-                    <td className="max-w-[320px] p-4 font-medium text-slate-100">
+                    <td className="max-w-[340px] p-4 font-medium text-slate-100">
                       <span className="line-clamp-2">{f.judul}</span>
                       <span className="mt-0.5 block text-xs text-slate-400">{f.nama_pt}</span>
+                      {showArchived ? (
+                        <div className="mt-1 flex max-w-[280px] items-start gap-2 text-left opacity-75" title="Diskusi hanya dapat dibuka untuk temuan aktif">
+                          <CommentPreview finding={f} />
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedId(f.id)}
+                          className="group -ml-2 mt-1 flex min-h-[44px] max-w-[280px] items-center gap-2 rounded-lg px-2 text-left"
+                          title="Buka diskusi temuan"
+                          aria-label={`Buka diskusi temuan ${f.judul}, ${(f.comment_count ?? 0)} komentar`}
+                        >
+                          <CommentPreview finding={f} interactive />
+                        </button>
+                      )}
                     </td>
                     <td className="p-4">
                       <StatusPill text={f.prioritas} kind="prioritas" />
@@ -407,28 +438,12 @@ export default function FindingsList({ user }: { user: User }) {
                       <StatusPill text={f.status} />
                     </td>
                     <td className="p-4">
-                      {showArchived ? (
-                        <div className="flex max-w-[240px] items-start gap-2 text-left opacity-75" title="Diskusi hanya dapat dibuka untuk temuan aktif">
-                          <CommentPreview finding={f} />
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setSelectedId(f.id)}
-                          className="group flex max-w-[240px] items-start gap-2 text-left"
-                          title="Buka diskusi temuan"
-                        >
-                          <CommentPreview finding={f} interactive />
-                        </button>
-                      )}
-                    </td>
-                    <td className="p-4">
                       <div className="flex flex-wrap items-center justify-end gap-1">
                         {showArchived ? (
                           canDelete && (
                             <button
                               onClick={() => handleRestore(f.id)}
-                              className="inline-flex min-h-[36px] items-center rounded-lg px-3 text-xs font-bold text-emerald-300 transition-colors hover:bg-emerald-400/10"
+                              className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-emerald-300 transition-colors hover:bg-emerald-400/10"
                             >
                               Pulihkan
                             </button>
@@ -437,7 +452,7 @@ export default function FindingsList({ user }: { user: User }) {
                           <>
                             <button
                               onClick={() => setSelectedId(f.id)}
-                              className="inline-flex min-h-[36px] items-center rounded-lg px-3 text-xs font-bold text-teal-300 transition-colors hover:bg-teal-400/10"
+                              className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-teal-300 transition-colors hover:bg-teal-400/10"
                             >
                               Detail
                             </button>
@@ -445,14 +460,14 @@ export default function FindingsList({ user }: { user: User }) {
                               <>
                                 <button
                                   onClick={() => handleEdit(f.id)}
-                                  className="inline-flex min-h-[36px] items-center rounded-lg px-3 text-xs font-bold text-amber-300 transition-colors hover:bg-amber-400/10"
+                                  className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-amber-300 transition-colors hover:bg-amber-400/10"
                                 >
                                   Edit
                                 </button>
                                 {canDelete && (
                                   <button
                                     onClick={() => handleDelete(f.id)}
-                                    className="inline-flex min-h-[36px] items-center rounded-lg px-3 text-xs font-bold text-red-300 transition-colors hover:bg-red-400/10"
+                                    className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-red-300 transition-colors hover:bg-red-400/10"
                                   >
                                     Arsipkan
                                   </button>
@@ -475,7 +490,7 @@ export default function FindingsList({ user }: { user: User }) {
           <button
             disabled={page <= 1}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="btn-secondary min-h-[40px] px-4 text-xs font-bold uppercase tracking-wide"
+            className="btn-secondary px-4 text-sm font-bold"
           >
             Sebelumnya
           </button>
@@ -485,7 +500,7 @@ export default function FindingsList({ user }: { user: User }) {
           <button
             disabled={page >= totalPages}
             onClick={() => setPage((p) => p + 1)}
-            className="btn-secondary min-h-[40px] px-4 text-xs font-bold uppercase tracking-wide"
+            className="btn-secondary px-4 text-sm font-bold"
           >
             Berikutnya
           </button>
@@ -653,19 +668,19 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
       </div>
       
       <div>
-        <label className={labelClass}>No. Laporan Audit</label>
-        <input required value={form.no_laporan} maxLength={100} onChange={e => setForm({...form, no_laporan: e.target.value})} className={inputClass} placeholder="Contoh: 001/IA/2026" />
+        <label htmlFor="f-no-laporan" className={labelClass}>No. Laporan Audit</label>
+        <input id="f-no-laporan" required value={form.no_laporan} maxLength={100} onChange={e => setForm({...form, no_laporan: e.target.value})} className={inputClass} placeholder="Contoh: 001/IA/2026" />
       </div>
       <div>
-        <label className={labelClass}>Audit Periode</label>
-        <input required value={form.periode} maxLength={50} onChange={e => setForm({...form, periode: e.target.value})} className={inputClass} placeholder="Contoh: Q1 2026" />
+        <label htmlFor="f-periode" className={labelClass}>Audit Periode</label>
+        <input id="f-periode" required value={form.periode} maxLength={50} onChange={e => setForm({...form, periode: e.target.value})} className={inputClass} placeholder="Contoh: Q1 2026" />
       </div>
       
       <div className="md:col-span-2">
-        <label className={labelClass}>Nama PT</label>
+        <label htmlFor="f-nama-pt" className={labelClass}>Nama PT</label>
         {!isAddingPt ? (
           <div className="flex gap-2">
-            <select required value={form.nama_pt} onChange={e => setForm({...form, nama_pt: e.target.value})} className={`${inputClass} select-chevron`}>
+            <select id="f-nama-pt" required value={form.nama_pt} onChange={e => setForm({...form, nama_pt: e.target.value})} className={`${inputClass} select-chevron`}>
               <option value="">Pilih PT...</option>
               {pts.map(p => <option key={p.id} value={p.nama}>{p.nama}</option>)}
             </select>
@@ -673,7 +688,7 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
           </div>
         ) : (
           <div className="flex gap-2">
-            <input value={newPt} maxLength={150} onChange={e => setNewPt(e.target.value)} className={inputClass} placeholder="Ketik Nama PT Baru" />
+            <input id="f-nama-pt" value={newPt} maxLength={150} onChange={e => setNewPt(e.target.value)} className={inputClass} placeholder="Ketik Nama PT Baru" />
             <button type="button" onClick={handleAddPt} className="btn-primary">Simpan</button>
             <button type="button" onClick={() => setIsAddingPt(false)} className="btn-secondary border-red-400/30 text-red-300 hover:bg-red-400/10">Batal</button>
           </div>
@@ -681,35 +696,35 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
       </div>
 
       <div className="md:col-span-2">
-        <label className={labelClass}>Judul Temuan</label>
-        <input required value={form.judul} maxLength={250} onChange={e => setForm({...form, judul: e.target.value})} className={inputClass} placeholder="Judul singkat temuan" />
+        <label htmlFor="f-judul" className={labelClass}>Judul Temuan</label>
+        <input id="f-judul" required value={form.judul} maxLength={250} onChange={e => setForm({...form, judul: e.target.value})} className={inputClass} placeholder="Judul singkat temuan" />
       </div>
       
       <div className="md:col-span-2">
-        <label className={labelClass}>Deskripsi / Temuan</label>
-        <textarea required rows={3} value={form.deskripsi} maxLength={10000} onChange={e => setForm({...form, deskripsi: e.target.value})} className={inputClass} placeholder="Jelaskan detail temuan..." />
+        <label htmlFor="f-deskripsi" className={labelClass}>Deskripsi / Temuan</label>
+        <textarea id="f-deskripsi" required rows={3} value={form.deskripsi} maxLength={10000} onChange={e => setForm({...form, deskripsi: e.target.value})} className={inputClass} placeholder="Jelaskan detail temuan..." />
       </div>
       
       <div className="md:col-span-2">
-        <label className={labelClass}>Action Plan / Rekomendasi</label>
-        <textarea required rows={3} value={form.action_plan} maxLength={10000} onChange={e => setForm({...form, action_plan: e.target.value})} className={inputClass} placeholder="Rekomendasi tindakan perbaikan..." />
+        <label htmlFor="f-action-plan" className={labelClass}>Action Plan / Rekomendasi</label>
+        <textarea id="f-action-plan" required rows={3} value={form.action_plan} maxLength={10000} onChange={e => setForm({...form, action_plan: e.target.value})} className={inputClass} placeholder="Rekomendasi tindakan perbaikan..." />
       </div>
 
       <div>
-        <label className={labelClass}>Tipe Risiko</label>
-        <select value={form.tipe_risiko} onChange={e => setForm({...form, tipe_risiko: e.target.value})} className={`${inputClass} select-chevron`}>
+        <label htmlFor="f-tipe-risiko" className={labelClass}>Tipe Risiko</label>
+        <select id="f-tipe-risiko" value={form.tipe_risiko} onChange={e => setForm({...form, tipe_risiko: e.target.value})} className={`${inputClass} select-chevron`}>
           <option>Risiko Kepatuhan</option><option>Risiko Keuangan</option><option>Risiko Legal</option><option>Risiko Operasional</option>
         </select>
       </div>
       
       <div>
-        <label className={labelClass}>Nilai Temuan (Rp) - Opsional</label>
-        <input type="number" min="0" step="any" value={form.nilai_temuan} onChange={e => setForm({...form, nilai_temuan: Number(e.target.value)})} className={inputClass} placeholder="0" />
+        <label htmlFor="f-nilai-temuan" className={labelClass}>Nilai Temuan (Rp) - Opsional</label>
+        <input id="f-nilai-temuan" type="number" min="0" step="any" value={form.nilai_temuan} onChange={e => setForm({...form, nilai_temuan: Number(e.target.value)})} className={inputClass} placeholder="0" />
       </div>
 
       <div>
-        <label className={labelClass}>Prioritas</label>
-        <select value={form.prioritas} onChange={e => setForm({...form, prioritas: e.target.value as "Tinggi" | "Sedang" | "Rendah"})} className={`${inputClass} select-chevron`}>
+        <label htmlFor="f-prioritas" className={labelClass}>Prioritas</label>
+        <select id="f-prioritas" value={form.prioritas} onChange={e => setForm({...form, prioritas: e.target.value as "Tinggi" | "Sedang" | "Rendah"})} className={`${inputClass} select-chevron`}>
           <option value="Tinggi">Tinggi</option>
           <option value="Sedang">Sedang</option>
           <option value="Rendah">Rendah</option>
@@ -717,18 +732,18 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
       </div>
 
       <div>
-        <label className={labelClass}>PIC (Penanggung Jawab)</label>
-        <select required value={form.pic_id} onChange={e => setForm({...form, pic_id: e.target.value})} className={`${inputClass} select-chevron`}>
+        <label htmlFor="f-pic" className={labelClass}>PIC (Penanggung Jawab)</label>
+        <select id="f-pic" required value={form.pic_id} onChange={e => setForm({...form, pic_id: e.target.value})} className={`${inputClass} select-chevron`}>
           <option value="">Pilih PIC...</option>
           {pics.map(p => <option key={p.id} value={p.id}>{p.nama}</option>)}
         </select>
       </div>
       <div>
-        <label className={labelClass}>Target Tanggal</label>
-        <input type="date" required value={form.target_tanggal} onChange={e => setForm({...form, target_tanggal: e.target.value})} className={inputClass} style={{colorScheme: "dark"}} />
+        <label htmlFor="f-target" className={labelClass}>Target Tanggal</label>
+        <input id="f-target" type="date" required value={form.target_tanggal} onChange={e => setForm({...form, target_tanggal: e.target.value})} className={inputClass} style={{colorScheme: "dark"}} />
       </div>
 
-      <div className="sticky bottom-4 z-10 flex gap-3 rounded-2xl border border-white/10 bg-surface/95 p-3 shadow-pop backdrop-blur-md md:col-span-2">
+      <div className="sticky bottom-4 z-10 flex gap-3 rounded-2xl border border-white/10 bg-surface p-3 shadow-pop md:col-span-2">
         <button type="submit" disabled={saving || !!masterError} className="btn-primary flex-1">
           {saving ? "Menyimpan…" : "Simpan Data"}
         </button>

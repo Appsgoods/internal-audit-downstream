@@ -20,19 +20,27 @@ const STATUS_STYLES: Record<string, string> = {
   Terverifikasi: "bg-emerald-500/20 text-emerald-200 border-emerald-500/40",
 };
 
+const ROLE_STYLES: Record<string, string> = {
+  Admin: "bg-teal-500/20 text-teal-200 border-teal-500/40",
+  Auditor: "bg-violet-500/20 text-violet-200 border-violet-500/40",
+  PIC: "bg-slate-500/20 text-slate-200 border-slate-400/40",
+};
+
 export default function StatusPill({
   text,
   kind = "status",
   title,
 }: {
   text: string;
-  kind?: "prioritas" | "status";
+  kind?: "prioritas" | "status" | "role";
   title?: string;
 }) {
   const cls =
     kind === "prioritas"
       ? PRIORITY_STYLES[text] ?? "bg-slate-500/20 text-slate-200 border-slate-400/40"
-      : STATUS_STYLES[text] ?? "bg-slate-500/20 text-slate-200 border-slate-400/40";
+      : kind === "role"
+        ? ROLE_STYLES[text] ?? "bg-slate-500/20 text-slate-200 border-slate-400/40"
+        : STATUS_STYLES[text] ?? "bg-slate-500/20 text-slate-200 border-slate-400/40";
   return (
     <span title={title} className={`inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-bold ${cls}`}>
       {text}

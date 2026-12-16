@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ReactNode, type FormEvent } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { api, setToken } from "../lib/api";
+import { fmtDateTime, waktuRelatif } from "../lib/format";
 import { notify } from "../lib/toast";
 import AppIcon, { type IconName } from "./icons";
 import type { User } from "../types";
@@ -54,9 +55,12 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
 
   return (
     <div className="h-screen flex overflow-hidden bg-app">
+      <a href="#konten-utama" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[130] focus:inline-flex focus:min-h-[44px] focus:items-center focus:rounded-xl focus:bg-teal-400 focus:px-4 focus:text-sm focus:font-bold focus:text-ink">
+        Lewati ke konten utama
+      </a>
 
       {/* Sidebar */}
-      <aside className={`fixed lg:relative inset-y-0 left-0 z-50 w-[264px] bg-surface border-r border-white/[0.06] flex flex-col transition-transform duration-300 ${sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
+      <aside className={`fixed lg:relative inset-y-0 left-0 z-50 w-[264px] bg-surface border-r border-white/[0.06] flex flex-col transition-transform duration-300 print:hidden ${sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
         <div className="px-5 py-4 flex items-center gap-3 border-b border-white/[0.06]">
           {logoError ? (
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-400/10 border border-teal-400/30 text-sm font-bold text-teal-300">
@@ -117,7 +121,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
             </div>
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-bold text-white">{user.nama}</div>
-              <div className="truncate text-xs font-semibold uppercase tracking-widest text-teal-300">{user.role}</div>
+              <div className="truncate text-xs font-semibold uppercase tracking-widest text-teal-300">{user.role}{user.departemen ? ` · ${user.departemen}` : ""}</div>
             </div>
           </div>
           <button onClick={() => setShowPassword(true)} className="btn-secondary mb-2 w-full">
@@ -131,12 +135,13 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
             <AppIcon name="logOut" className="h-4 w-4" />
             Keluar
           </button>
+          <p className="pt-3 text-center text-xs text-slate-500">IA-DS v1.0.0 · Edisi 2026</p>
         </div>
       </aside>
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 relative z-10">
-        <header className="sticky top-0 z-30 flex min-h-[68px] items-center justify-between gap-3 border-b border-white/[0.06] bg-surface/95 px-4 py-2 sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-30 flex min-h-[68px] items-center justify-between gap-3 border-b border-white/[0.06] bg-surface/95 px-4 py-2 print:hidden sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button onClick={() => setSidebarOpen(true)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-white lg:hidden" aria-label="Buka menu"><AppIcon name="menu" className="h-5 w-5" /></button>
             <div className="min-w-0">
@@ -155,11 +160,14 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
                 Temuan Baru
               </Link>
             )}
+            <Link to="/findings" className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-200 transition-colors hover:bg-white/10 md:hidden" aria-label="Cari temuan">
+              <AppIcon name="search" className="h-5 w-5" />
+            </Link>
             <NotificationsBell />
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto">
+        <main id="konten-utama" tabIndex={-1} className="flex-1 overflow-y-auto outline-none">
           <div key={location.pathname} className="animate-fadeIn mx-auto w-full max-w-[1440px] p-4 sm:p-6 lg:p-8">
             {children}
           </div>
@@ -178,7 +186,21 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
 
 function GlobalSearch() {
   const [query, setQuery] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
+
+  // Pintasan keyboard profesional: Ctrl/Cmd+K memfokuskan pencarian global dari halaman mana pun.
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -191,13 +213,15 @@ function GlobalSearch() {
       <label htmlFor="global-search" className="sr-only">Cari temuan</label>
       <AppIcon name="search" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
       <input
+        ref={inputRef}
         id="global-search"
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder="Cari no. laporan atau judul…"
-        className="h-11 w-48 rounded-xl border border-white/10 bg-white/[0.04] pl-10 pr-3 text-sm text-white placeholder:text-slate-400 focus:border-teal-300 focus:outline-none lg:w-64"
+        className="h-11 w-48 rounded-xl border border-white/10 bg-white/[0.04] pl-10 pr-16 text-sm text-white placeholder:text-slate-400 focus:border-teal-300 focus:outline-none lg:w-64"
       />
+      <kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded-md border border-white/15 bg-white/[0.06] px-1.5 py-0.5 text-xs font-semibold text-slate-300 lg:block" aria-hidden="true">Ctrl K</kbd>
     </form>
   );
 }
@@ -260,7 +284,7 @@ function NotificationsBell() {
 
   return (
     <div className="relative">
-      <button onClick={() => { setOpen(!open); if (!open) loadList(); }} className="relative w-11 h-11 rounded-xl bg-white/5 border border-white/10 text-slate-200 hover:bg-white/10 transition-colors flex items-center justify-center" aria-label="Notifikasi">
+      <button onClick={() => { setOpen(!open); if (!open) loadList(); }} className="relative w-11 h-11 rounded-xl bg-white/5 border border-white/10 text-slate-200 hover:bg-white/10 transition-colors flex items-center justify-center" aria-label="Notifikasi" aria-expanded={open} aria-haspopup="true">
         <AppIcon name="bell" className="h-5 w-5" />
         {unread > 0 && (
           <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-xs font-bold flex items-center justify-center">
@@ -294,9 +318,9 @@ function NotificationsBell() {
                     }}
                     className={`block w-full text-left px-4 py-3 hover:bg-white/5 ${n.is_read ? "" : "bg-teal-500/5"}`}
                   >
-                    <div className="text-xs font-bold text-slate-100">{n.title}</div>
-                    <div className="text-xs text-slate-300 mt-0.5 break-words">{n.message}</div>
-                    <div className="text-xs text-slate-400 mt-1">{new Date(n.created_at).toLocaleString("id-ID")}</div>
+                    <div className="text-sm font-bold text-slate-100">{n.title}</div>
+                    <div className="text-sm text-slate-300 mt-0.5 break-words leading-snug">{n.message}</div>
+                    <div className="text-xs text-slate-400 mt-1" title={fmtDateTime(n.created_at)}>{waktuRelatif(n.created_at)}</div>
                   </button>
                 ))}
               </div>
@@ -343,7 +367,7 @@ function PasswordModal({ onClose, onChanged }: { onClose: () => void; onChanged:
   }
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Ganti Password">
+    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 print:hidden" role="dialog" aria-modal="true" aria-label="Ganti Password">
       <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!saving) onClose(); }} />
       <form onSubmit={submit} className="relative w-full max-w-md rounded-2xl border border-white/10 bg-surface p-6 shadow-pop space-y-4">
         <h3 className="text-white font-bold text-lg">Ganti Password</h3>

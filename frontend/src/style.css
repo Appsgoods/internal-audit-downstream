@@ -36,6 +36,20 @@
     outline-offset: 2px;
   }
 
+  /* Cetak laporan eksekutif: tinta gelap di kertas putih, chrome aplikasi disembunyikan via print:hidden */
+  @media print {
+    *, *::before, *::after {
+      background: transparent !important;
+      color: #111827 !important;
+      border-color: #d1d5db !important;
+      box-shadow: none !important;
+      text-shadow: none !important;
+    }
+    body { @apply bg-white; }
+    main { overflow: visible !important; }
+    @page { margin: 12mm; }
+  }
+
   /* Hormati prefers-reduced-motion: matikan animasi/transisi dekoratif */
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
@@ -65,6 +79,29 @@
 
   .btn-secondary {
     @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-5 py-2.5 text-sm font-semibold text-slate-100 transition-colors hover:bg-white/[0.09] disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  /* Varian aksi semantik — teks gelap di latar cerah agar kontras AA teks kecil lolos
+     (success 7,6:1, warning 8,8:1, danger 5,8:1; putih di amber/emerald-600 hanya ~3,2–3,8:1). */
+  .btn-success {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-emerald-400 px-5 py-2.5 text-sm font-bold text-ink transition-colors hover:bg-emerald-300 disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-warning {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-amber-400 px-5 py-2.5 text-sm font-bold text-ink transition-colors hover:bg-amber-300 disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-danger {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-red-400 px-5 py-2.5 text-sm font-bold text-red-950 transition-colors hover:bg-red-300 disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-ghost {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-200 transition-colors hover:bg-white/[0.07] hover:text-white disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  /* Sel header tabel standar agar tidak menulis ulang rangkaian kelas di tiap halaman */
+  .th {
+    @apply p-4 text-left text-xs font-bold uppercase tracking-wider text-slate-300;
   }
 
   /* Input/select/textarea standar: tinggi sentuh 44px, label wajib menyertai (lihat .field-label) */

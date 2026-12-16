@@ -209,24 +209,24 @@ export default function FindingsImport({ user }: { user: User }) {
   return (
     <div className="space-y-6 animate-fadeIn">
       <div className="flex flex-wrap justify-between items-center gap-2">
-        <h2 className="text-xl font-black text-white tracking-wide">Import Temuan Massal</h2>
+        <h2 className="sr-only">Import Temuan Massal</h2>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={downloadImportTemplate}
-            className="bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 font-bold rounded-xl px-4 py-2.5 text-sm transition-all"
+            className="btn-secondary px-4"
           >
             Download Template
           </button>
           <Link
             to="/findings"
-            className="bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 font-bold rounded-xl px-4 py-2.5 text-sm transition-all"
+            className="btn-secondary px-4"
           >
             Daftar Temuan / Tambah Manual
           </Link>
         </div>
       </div>
-      <p className="text-xs text-slate-300 -mt-4">
+      <p className="max-w-4xl text-sm leading-relaxed text-slate-300">
         Cara utama menambah temuan: unggah Excel/CSV, periksa preview &amp; mapping, lalu Import. Temuan dengan
         No. Laporan + Urutan + Judul yang sama akan di-update follow-up-nya (tidak duplikat). Satu file = satu
         transaksi — bila ada baris tidak valid, seluruh file ditolak dan alasannya ditampilkan. Form tambah temuan
@@ -407,7 +407,7 @@ export default function FindingsImport({ user }: { user: User }) {
             <div className="flex flex-wrap gap-2 mt-4">
               <Link
                 to="/findings"
-                className="bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 font-bold rounded-xl px-4 py-2.5 text-sm transition-all"
+                className="btn-secondary px-4"
               >
                 Lihat Daftar Temuan
               </Link>

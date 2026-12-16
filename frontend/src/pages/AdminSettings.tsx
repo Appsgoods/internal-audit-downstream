@@ -4,6 +4,7 @@ import { createZip, createZipFromBlobs, uniqueZipNames } from "../lib/zip";
 import { notify } from "../lib/toast";
 import type { Role, User } from "../types";
 import ConfirmDialog from "../components/ConfirmDialog";
+import StatusPill from "../components/StatusPill";
 
 type AdminUser = User & { is_active: number; created_at: string };
 type EvidenceRow = {
@@ -28,6 +29,7 @@ function formatBytes(bytes: number) {
 
 export default function AdminSettings({ user }: { user: User }) {
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [userQuery, setUserQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -299,11 +301,15 @@ export default function AdminSettings({ user }: { user: User }) {
 
   const inputClass = "field";
 
+  const filteredUsers = users.filter((u) => {
+    const q = userQuery.trim().toLowerCase();
+    if (!q) return true;
+    return [u.nama, u.email, u.role, u.departemen || ""].join(" ").toLowerCase().includes(q);
+  });
+
   return (
     <div className="space-y-6 animate-fadeIn">
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <h2 className="text-xl font-black text-white tracking-wide">Manajemen Pengguna</h2>
-      </div>
+      <h2 className="sr-only">Manajemen Pengguna</h2>
 
       {error && (
         <div className="p-4 bg-red-500/10 border border-red-500/30 text-red-200 rounded-xl">
@@ -318,33 +324,33 @@ export default function AdminSettings({ user }: { user: User }) {
         </div>
         
         <div>
-          <label className="block text-xs font-bold text-slate-200 mb-1">Nama Lengkap</label>
-          <input required placeholder="Nama" value={nama} onChange={(e) => setNama(e.target.value)} className={inputClass} />
+          <label htmlFor="a-nama" className="field-label">Nama Lengkap</label>
+          <input id="a-nama" required placeholder="Nama" value={nama} onChange={(e) => setNama(e.target.value)} className={inputClass} autoComplete="name" />
         </div>
         <div>
-          <label className="block text-xs font-bold text-slate-200 mb-1">Email</label>
-          <input required type="email" placeholder="email@perusahaan.com" value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} />
+          <label htmlFor="a-email" className="field-label">Email</label>
+          <input id="a-email" required type="email" placeholder="email@perusahaan.com" value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} autoComplete="email" />
         </div>
         <div>
-          <label className="block text-xs font-bold text-slate-200 mb-1">Password Sementara</label>
-          <input required type="password" minLength={10} placeholder="Minimal 10 karakter" value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} />
+          <label htmlFor="a-password" className="field-label">Password Sementara</label>
+          <input id="a-password" required type="password" minLength={10} placeholder="Minimal 10 karakter" value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} autoComplete="new-password" />
         </div>
         <div>
-          <label className="block text-xs font-bold text-slate-200 mb-1">Role / Hak Akses</label>
-          <select value={role} onChange={(e) => setRole(e.target.value as Role)} className={`${inputClass} select-chevron`}>
+          <label htmlFor="a-role" className="field-label">Role / Hak Akses</label>
+          <select id="a-role" value={role} onChange={(e) => setRole(e.target.value as Role)} className={`${inputClass} select-chevron`}>
             <option value="PIC">PIC (Auditee)</option>
             <option value="Auditor">Internal Auditor</option>
             <option value="Admin">Administrator</option>
           </select>
         </div>
         <div className="md:col-span-2">
-          <label className="block text-xs font-bold text-slate-200 mb-1">Departemen (Opsional)</label>
-          <input placeholder="Contoh: Produksi, Keuangan" value={departemen} onChange={(e) => setDepartemen(e.target.value)} className={inputClass} />
+          <label htmlFor="a-departemen" className="field-label">Departemen (Opsional)</label>
+          <input id="a-departemen" placeholder="Contoh: Produksi, Keuangan" value={departemen} onChange={(e) => setDepartemen(e.target.value)} className={inputClass} />
         </div>
         <button
           disabled={saving}
           type="submit"
-          className="md:col-span-2 bg-teal-400 hover:bg-teal-300 text-ink font-bold rounded-xl py-3 mt-2 transition-all disabled:opacity-50"
+          className="btn-primary md:col-span-2"
         >
           {saving ? "Menyimpan…" : "Tambahkan Pengguna"}
         </button>
@@ -352,8 +358,15 @@ export default function AdminSettings({ user }: { user: User }) {
 
       {/* Tabel User (Kaca) */}
       <div className="glass-panel rounded-2xl overflow-hidden mt-6">
-        <div className="p-5 border-b border-white/10 bg-white/5">
-          <h3 className="text-white font-bold">Daftar Pengguna Aktif</h3>
+        <div className="flex flex-wrap items-end justify-between gap-3 p-5 border-b border-white/10 bg-white/5">
+          <div>
+            <h3 className="text-white font-bold">Daftar Pengguna</h3>
+            <p className="mt-0.5 text-xs text-slate-400">{filteredUsers.length} dari {users.length} pengguna</p>
+          </div>
+          <div>
+            <label htmlFor="user-search" className="sr-only">Cari pengguna</label>
+            <input id="user-search" type="search" value={userQuery} onChange={(e) => setUserQuery(e.target.value)} placeholder="Cari nama, email, role, departemen…" className="field w-64 max-w-[72vw]" />
+          </div>
         </div>
         {loading ? (
           <div className="p-10 text-center text-slate-300 font-medium">Memuat data user…</div>
@@ -362,72 +375,88 @@ export default function AdminSettings({ user }: { user: User }) {
             <table className="w-full text-sm text-left">
               <thead className="bg-black/20 border-b border-white/10">
                 <tr>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold">Nama</th>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold">Email</th>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold">Role</th>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold">Status</th>
-                  <th className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold text-right">Aksi</th>
+                  <th scope="col" className="th">Nama</th>
+                  <th scope="col" className="th">Email</th>
+                  <th scope="col" className="th">Role</th>
+                  <th scope="col" className="th">Status</th>
+                  <th scope="col" className="th text-right">Aksi</th>
                 </tr>
               </thead>
                             <tbody className="divide-y divide-white/5">
-                {users.map((u) => (
+                {filteredUsers.map((u) => (
                   <tr key={u.id} className="hover:bg-white/5 transition-colors">
                     {editingId === u.id ? (
-                      <>
-                        <td className="p-4 min-w-[160px]"><input className={inputClass} value={editNama} onChange={(e) => setEditNama(e.target.value)} /></td>
-                        <td className="p-4 min-w-[200px]"><input className={inputClass} type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} /></td>
-                        <td className="p-4 min-w-[130px]">
-                          <select className={`${inputClass} select-chevron`} value={editRole} onChange={(e) => setEditRole(e.target.value as Role)}>
-                            <option value="PIC">PIC</option>
-                            <option value="Auditor">Auditor</option>
-                            <option value="Admin">Admin</option>
-                          </select>
-                        </td>
-                        <td className="p-4 min-w-[200px] text-slate-300 text-xs">
-                          <input className={inputClass} placeholder="Departemen" value={editDepartemen} onChange={(e) => setEditDepartemen(e.target.value)} />
-                          <input className={inputClass + " mt-2"} type="password" placeholder="Password baru (opsional, min 10)" value={editPassword} onChange={(e) => setEditPassword(e.target.value)} />
-                        </td>
-                        <td className="p-4 text-right whitespace-nowrap space-x-2">
-                          <button onClick={() => saveEdit(u)} disabled={savingEdit} className="text-teal-400 hover:text-teal-300 font-bold text-xs uppercase tracking-wider disabled:opacity-50">{savingEdit ? "…" : "Simpan"}</button>
-                          <button onClick={cancelEdit} className="text-slate-300 hover:text-slate-200 font-bold text-xs uppercase tracking-wider">Batal</button>
-                        </td>
-                      </>
+                      <td colSpan={5} className="p-4">
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                          <div>
+                            <label htmlFor={`edit-nama-${u.id}`} className="field-label">Nama Lengkap</label>
+                            <input id={`edit-nama-${u.id}`} className={inputClass} value={editNama} onChange={(e) => setEditNama(e.target.value)} />
+                          </div>
+                          <div>
+                            <label htmlFor={`edit-email-${u.id}`} className="field-label">Email</label>
+                            <input id={`edit-email-${u.id}`} className={inputClass} type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} />
+                          </div>
+                          <div>
+                            <label htmlFor={`edit-role-${u.id}`} className="field-label">Role</label>
+                            <select id={`edit-role-${u.id}`} className={`${inputClass} select-chevron`} value={editRole} onChange={(e) => setEditRole(e.target.value as Role)}>
+                              <option value="PIC">PIC</option>
+                              <option value="Auditor">Auditor</option>
+                              <option value="Admin">Admin</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label htmlFor={`edit-dept-${u.id}`} className="field-label">Departemen</label>
+                            <input id={`edit-dept-${u.id}`} className={inputClass} placeholder="Departemen" value={editDepartemen} onChange={(e) => setEditDepartemen(e.target.value)} />
+                          </div>
+                          <div>
+                            <label htmlFor={`edit-pw-${u.id}`} className="field-label">Password Baru (kosongkan bila tetap)</label>
+                            <input id={`edit-pw-${u.id}`} className={inputClass} type="password" placeholder="Min. 10 karakter" value={editPassword} onChange={(e) => setEditPassword(e.target.value)} autoComplete="new-password" />
+                          </div>
+                        </div>
+                        <div className="mt-3 flex flex-wrap justify-end gap-2">
+                          <button onClick={() => saveEdit(u)} disabled={savingEdit} className="btn-success px-5">{savingEdit ? "Menyimpan…" : "Simpan Perubahan"}</button>
+                          <button onClick={cancelEdit} className="btn-secondary px-5">Batal</button>
+                        </div>
+                      </td>
                     ) : (
                       <>
-                        <td className="p-4 text-slate-200 font-medium">{u.nama}</td>
+                        <td className="p-4 text-slate-200 font-medium">{u.nama}{u.departemen ? <span className="block text-xs font-normal text-slate-400">{u.departemen}</span> : null}</td>
                         <td className="p-4 text-slate-300">{u.email}</td>
                         <td className="p-4">
-                          <span className="bg-teal-500/20 text-teal-300 border border-teal-500/30 px-2.5 py-1 rounded-full text-xs font-bold">
-                            {u.role}
-                          </span>
+                          <StatusPill text={u.role} kind="role" />
                         </td>
                         <td className="p-4">
                           <span className={`px-2.5 py-1 rounded-full text-xs font-bold border ${
-                            u.is_active === 1 
-                              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' 
+                            u.is_active === 1
+                              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
                               : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
                           }`}>
                             {u.is_active === 1 ? "Aktif" : "Pending (Belum Disetujui)"}
                           </span>
                         </td>
-                        <td className="p-4 text-right space-x-3">
-                          <button onClick={() => startEdit(u)} className="text-slate-200 hover:text-white font-bold text-xs uppercase tracking-wider">Edit</button>
-                          <button
-                            onClick={() => toggleActive(u)}
-                            disabled={u.id === user.id}
-                            className={`font-bold text-xs uppercase tracking-wider transition-colors ${
-                              u.is_active === 1 
-                                ? 'text-red-400 hover:text-red-300 disabled:text-slate-400' 
-                                : 'text-teal-400 hover:text-teal-300'
-                            }`}
-                          >
-                            {u.is_active === 1 ? "Nonaktifkan" : "Aktifkan Akun"}
-                          </button>
+                        <td className="p-4 text-right">
+                          <div className="flex flex-wrap items-center justify-end gap-1">
+                            <button onClick={() => startEdit(u)} className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-slate-200 transition-colors hover:bg-white/[0.06] hover:text-white">Edit</button>
+                            <button
+                              onClick={() => toggleActive(u)}
+                              disabled={u.id === user.id}
+                              className={`inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold transition-colors disabled:text-slate-500 ${
+                                u.is_active === 1
+                                  ? 'text-red-400 hover:bg-red-400/10 hover:text-red-300'
+                                  : 'text-teal-400 hover:bg-teal-400/10 hover:text-teal-300'
+                              }`}
+                            >
+                              {u.is_active === 1 ? "Nonaktifkan" : "Aktifkan Akun"}
+                            </button>
+                          </div>
                         </td>
                       </>
                     )}
                   </tr>
                 ))}
+                {filteredUsers.length === 0 && (
+                  <tr><td colSpan={5} className="p-8 text-center text-sm text-slate-400">Tidak ada pengguna yang cocok dengan pencarian.</td></tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -453,15 +482,15 @@ export default function AdminSettings({ user }: { user: User }) {
         <div className="grid grid-cols-2 gap-3 border-b border-white/10 p-5 sm:grid-cols-3">
           <div className="rounded-xl border border-white/10 bg-black/20 p-3">
             <div className="text-xs font-bold uppercase tracking-widest text-slate-400">Jumlah File Bukti</div>
-            <div className="mt-1 text-xl font-black text-white">{evidenceTotals.count}</div>
+            <div className="mt-1 text-xl font-bold text-white">{evidenceTotals.count}</div>
           </div>
           <div className="rounded-xl border border-white/10 bg-black/20 p-3">
             <div className="text-xs font-bold uppercase tracking-widest text-slate-400">Total Ukuran R2</div>
-            <div className="mt-1 text-xl font-black text-teal-300">{formatBytes(evidenceTotals.bytes)}</div>
+            <div className="mt-1 text-xl font-bold text-teal-300">{formatBytes(evidenceTotals.bytes)}</div>
           </div>
           <div className="col-span-2 rounded-xl border border-white/10 bg-black/20 p-3 sm:col-span-1">
             <div className="text-xs font-bold uppercase tracking-widest text-slate-400">Aksi</div>
-            <button onClick={loadEvidence} disabled={evidenceLoading} className="mt-1 text-sm font-bold text-teal-300 hover:text-teal-200 disabled:opacity-50">
+            <button onClick={loadEvidence} disabled={evidenceLoading} className="inline-flex min-h-[44px] items-center text-sm font-bold text-teal-300 hover:text-teal-200 disabled:opacity-50">
               {evidenceLoading ? "Memuat…" : "Muat ulang daftar"}
             </button>
           </div>
@@ -483,7 +512,7 @@ export default function AdminSettings({ user }: { user: User }) {
                 type="button"
                 onClick={() => setBulkDeleteOpen(true)}
                 disabled={bulkBusy || selectedIds.size === 0}
-                className="ml-auto rounded-lg bg-red-600/80 px-3 py-1.5 font-bold text-white transition-colors hover:bg-red-500 disabled:opacity-40"
+                className="btn-danger ml-auto px-4"
               >
                 Hapus yang Dipilih ({selectedIds.size})
               </button>
@@ -492,22 +521,25 @@ export default function AdminSettings({ user }: { user: User }) {
               <table className="w-full text-sm text-left">
                 <thead className="bg-black/20 border-b border-white/10">
                   <tr>
-                    <th className="p-4 w-10">
-                      <input
-                        type="checkbox"
-                        aria-label="Pilih semua bukti yang sudah diunduh"
-                        checked={allEligibleSelected}
-                        ref={(el) => { if (el) el.indeterminate = !allEligibleSelected && someEligibleSelected; }}
-                        onChange={toggleSelectAllDownloaded}
-                        disabled={eligibleIds.length === 0 || bulkBusy}
-                        title={eligibleIds.length === 0 ? "Tidak ada bukti yang sudah diunduh pada sesi ini" : "Pilih semua bukti yang sudah masuk ZIP"}
-                      />
+                    <th scope="col" className="w-12 p-2">
+                      <label className="flex min-h-[44px] cursor-pointer items-center justify-center">
+                        <input
+                          type="checkbox"
+                          className="h-5 w-5 accent-teal-400"
+                          aria-label="Pilih semua bukti yang sudah diunduh"
+                          checked={allEligibleSelected}
+                          ref={(el) => { if (el) el.indeterminate = !allEligibleSelected && someEligibleSelected; }}
+                          onChange={toggleSelectAllDownloaded}
+                          disabled={eligibleIds.length === 0 || bulkBusy}
+                          title={eligibleIds.length === 0 ? "Tidak ada bukti yang sudah diunduh pada sesi ini" : "Pilih semua bukti yang sudah masuk ZIP"}
+                        />
+                      </label>
                     </th>
-                    <th className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold">File</th>
-                    <th className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold">Temuan</th>
-                    <th className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold">Ukuran</th>
-                    <th className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold">Diunggah</th>
-                    <th className="p-4 text-xs uppercase tracking-wider text-slate-300 font-bold text-right">Aksi</th>
+                    <th scope="col" className="th">File</th>
+                    <th scope="col" className="th">Temuan</th>
+                    <th scope="col" className="th">Ukuran</th>
+                    <th scope="col" className="th">Diunggah</th>
+                    <th scope="col" className="th text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
@@ -515,15 +547,18 @@ export default function AdminSettings({ user }: { user: User }) {
                     const downloaded = downloadedIds.has(row.id);
                     return (
                       <tr key={row.id} className="hover:bg-white/5 transition-colors">
-                        <td className="p-4">
-                          <input
-                            type="checkbox"
-                            aria-label={`Pilih ${row.file_name} untuk dihapus`}
-                            checked={selectedIds.has(row.id)}
-                            onChange={() => toggleSelect(row.id)}
-                            disabled={!downloaded || bulkBusy}
-                            title={downloaded ? "Bukti sudah masuk ZIP sesi ini" : "Belum masuk ZIP sesi ini — unduh Backup ZIP dulu"}
-                          />
+                        <td className="p-2">
+                          <label className="flex min-h-[44px] cursor-pointer items-center justify-center">
+                            <input
+                              type="checkbox"
+                              className="h-5 w-5 accent-teal-400"
+                              aria-label={`Pilih ${row.file_name} untuk dihapus`}
+                              checked={selectedIds.has(row.id)}
+                              onChange={() => toggleSelect(row.id)}
+                              disabled={!downloaded || bulkBusy}
+                              title={downloaded ? "Bukti sudah masuk ZIP sesi ini" : "Belum masuk ZIP sesi ini — unduh Backup ZIP dulu"}
+                            />
+                          </label>
                         </td>
                         <td className="p-4 text-slate-200">
                           <div className="max-w-[220px] truncate font-medium" title={row.file_name}>{row.file_name}</div>
@@ -544,7 +579,7 @@ export default function AdminSettings({ user }: { user: User }) {
                           <button
                             onClick={() => setDeleteTarget(row)}
                             disabled={evidenceBusy === row.id}
-                            className="font-bold text-xs uppercase tracking-wider text-red-400 transition-colors hover:text-red-300 disabled:opacity-50"
+                            className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-red-400 transition-colors hover:bg-red-400/10 hover:text-red-300 disabled:opacity-50"
                           >
                             {evidenceBusy === row.id ? "…" : "Hapus"}
                           </button>
