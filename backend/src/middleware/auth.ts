@@ -7,6 +7,10 @@ export type Env = {
     EVIDENCE_BUCKET: R2Bucket;
     JWT_SECRET: string;
     ALLOWED_ORIGINS?: string;
+    // Email transaksional (opsional): aktif hanya bila keduanya diisi.
+    RESEND_API_KEY?: string;
+    EMAIL_FROM?: string;
+    APP_BASE_URL?: string;
     BOOTSTRAP_ADMIN_EMAIL?: string;
     BOOTSTRAP_ADMIN_PASSWORD?: string;
   };

@@ -1,3 +1,5 @@
+import { sendNotificationEmail, type EmailEnv } from "./email";
+
 export type NotificationInput = {
   userId: string;
   findingId?: string | null;
@@ -5,6 +7,8 @@ export type NotificationInput = {
   type: string;
   title: string;
   message: string;
+  /** Lingkungan Worker pemanggil — bila diisi & email terkonfigurasi, notifikasi juga dikirim ke email pengguna. */
+  env?: EmailEnv;
 };
 
 export async function createNotification(db: D1Database, input: NotificationInput) {
@@ -26,6 +30,22 @@ export async function createNotification(db: D1Database, input: NotificationInpu
   } catch (error) {
     // Notifikasi bersifat non-kritis; jangan sampai menggagalkan alur utama.
     console.error("createNotification failed:", error);
+    return;
+  }
+
+  // Email pendamping best-effort: hanya bila pemanggil meneruskan env dan
+  // email terkonfigurasi; gagal kirim tidak mengubah hasil di atas.
+  if (input.env) {
+    try {
+      const row = await db.prepare(
+        "SELECT email FROM users WHERE id = ? AND is_active = 1"
+      ).bind(input.userId).first<{ email: string }>();
+      if (row?.email) {
+        await sendNotificationEmail(input.env, row.email, input.title, input.message, input.findingId);
+      }
+    } catch (error) {
+      console.error("createNotification email failed:", error);
+    }
   }
 }
 

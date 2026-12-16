@@ -6,6 +6,7 @@ import { writeLog } from "../lib/audit";
 import { createNotification } from "../lib/notifications";
 import { UNASSIGNED_PIC_EMAIL } from "../lib/findings-import";
 import { generateResetToken, hashResetToken, resetTokenExpiry } from "../lib/password-reset";
+import { resolveAppBaseUrl } from "../lib/email";
 
 const app = new Hono<Env>();
 
@@ -176,7 +177,8 @@ app.post("/users/:id/reset-link", async (c) => {
     ).bind(crypto.randomUUID(), id, await hashResetToken(token), expiresAt, nowIso),
   ]);
   await writeLog(c.env.DB, self, "RESET_LINK_CREATED", `Membuat tautan reset password untuk ${target.nama} (${target.email})`);
-  const origin = new URL(c.req.url).origin;
+  // Tautan harus mengarah ke origin frontend (Pages), bukan origin Worker.
+  const origin = resolveAppBaseUrl(c.env, c.req.header("Origin"), new URL(c.req.url).origin);
   return c.json({ reset_url: `${origin}/reset-password?token=${token}`, expires_at: expiresAt });
 });
 
@@ -290,6 +292,7 @@ app.post("/action-plans/reassign-unassigned", async (c) => {
   if (reassigned > 0) {
     await writeLog(c.env.DB, user, "REASSIGN_UNASSIGNED_PLANS", `Menetapkan ${reassigned} action plan yang belum ditentukan kepada ${pic.nama}`);
     await createNotification(c.env.DB, {
+      env: c.env,
       userId: toPicId,
       type: "PLAN_ASSIGNED",
       title: "Action Plan ditugaskan (massal)",

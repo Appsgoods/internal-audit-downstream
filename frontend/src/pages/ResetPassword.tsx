@@ -25,7 +25,7 @@ export default function ResetPassword() {
         method: "POST",
         body: JSON.stringify({ email: email.trim().toLowerCase() }),
       });
-      setSuccess(res.message || "Jika email terdaftar dan akun aktif, token reset telah dibuat. Minta tautan resminya kepada Admin TI (Super Admin).");
+      setSuccess(res.message || "Jika email terdaftar dan akun aktif, tautan reset telah dikirim ke email Anda.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Terjadi kesalahan");
     } finally {
@@ -70,7 +70,7 @@ export default function ResetPassword() {
         <p className="mt-2 text-sm leading-relaxed text-slate-400">
           {isResetMode
             ? "Masukkan password baru Anda. Tautan ini hanya berlaku satu kali dan berakhir dalam 1 jam."
-            : "Masukkan email akun Anda. Bila akun aktif ditemukan, token reset akan dibuat — tautan resminya diberikan Super Admin melalui Pengaturan Admin."}
+            : "Masukkan email akun Anda. Bila akun aktif ditemukan, tautan atur ulang password akan dikirim ke email tersebut."}
         </p>
 
         {error && <div role="alert" className="mt-4 rounded-xl border border-red-400/40 bg-red-400/10 p-3.5 text-sm leading-relaxed text-red-100">{error}</div>}

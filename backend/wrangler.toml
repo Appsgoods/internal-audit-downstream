@@ -22,3 +22,9 @@ bucket_name = "internal-audit-evidence"
 #   JWT_SECRET
 #   BOOTSTRAP_ADMIN_EMAIL
 #   BOOTSTRAP_ADMIN_PASSWORD
+#
+# Email transaksional (opsional; tanpa ini reset-password hanya lewat Admin
+# dan notifikasi hanya di dalam aplikasi):
+#   RESEND_API_KEY  — API key Resend (https://resend.com)
+#   EMAIL_FROM      — pengirim terverifikasi, mis. "IA-DS <noreply@domainanda>"
+#   APP_BASE_URL    — URL frontend untuk tautan email (default: origin Pages)

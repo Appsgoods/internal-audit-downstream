@@ -76,6 +76,7 @@ app.post("/:findingId", async (c) => {
   if (owner?.created_by && owner.created_by !== user.id) recipients.add(owner.created_by);
   for (const recipient of recipients) {
     await createNotification(c.env.DB, {
+      env: c.env,
       userId: recipient,
       findingId,
       actionPlanId: planId,
