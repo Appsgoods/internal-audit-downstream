@@ -72,7 +72,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
           )}
           <div className="min-w-0">
             <div className="text-white font-bold text-lg leading-tight tracking-wide">IA-DS</div>
-            <div className="text-[11px] uppercase tracking-[0.22em] font-bold leading-tight text-teal-300">Downstream</div>
+            <div className="text-xs uppercase tracking-[0.22em] font-bold leading-tight text-teal-300">Downstream</div>
           </div>
         </div>
 
@@ -82,7 +82,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
             if (items.length === 0) return null;
             return (
               <div key={group} className="mb-5 last:mb-0">
-                <div className="px-2.5 pb-2 text-[11px] font-bold uppercase tracking-[0.18em] text-slate-400">
+                <div className="px-2.5 pb-2 text-xs font-bold uppercase tracking-[0.18em] text-slate-400">
                   {group}
                 </div>
                 <div className="space-y-1">
@@ -263,7 +263,7 @@ function NotificationsBell() {
       <button onClick={() => { setOpen(!open); if (!open) loadList(); }} className="relative w-11 h-11 rounded-xl bg-white/5 border border-white/10 text-slate-200 hover:bg-white/10 transition-colors flex items-center justify-center" aria-label="Notifikasi">
         <AppIcon name="bell" className="h-5 w-5" />
         {unread > 0 && (
-          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[11px] font-bold flex items-center justify-center">
+          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-xs font-bold flex items-center justify-center">
             {unread > 99 ? "99+" : unread}
           </span>
         )}
@@ -274,7 +274,7 @@ function NotificationsBell() {
           <div className="absolute right-0 mt-2 w-[min(88vw,20rem)] max-h-[70vh] overflow-y-auto rounded-xl border border-white/10 bg-surface shadow-pop z-50">
             <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
               <span className="text-sm font-bold text-white">Notifikasi</span>
-              <button onClick={markAll} className="text-[11px] text-teal-300 hover:text-teal-200 font-semibold">Tandai semua</button>
+              <button onClick={markAll} className="text-xs text-teal-300 hover:text-teal-200 font-semibold">Tandai semua</button>
             </div>
             {items.length === 0 ? (
               <div className="p-6 text-center text-xs text-slate-400">Belum ada notifikasi.</div>
@@ -295,8 +295,8 @@ function NotificationsBell() {
                     className={`block w-full text-left px-4 py-3 hover:bg-white/5 ${n.is_read ? "" : "bg-teal-500/5"}`}
                   >
                     <div className="text-xs font-bold text-slate-100">{n.title}</div>
-                    <div className="text-[11px] text-slate-300 mt-0.5 break-words">{n.message}</div>
-                    <div className="text-[11px] text-slate-400 mt-1">{new Date(n.created_at).toLocaleString("id-ID")}</div>
+                    <div className="text-xs text-slate-300 mt-0.5 break-words">{n.message}</div>
+                    <div className="text-xs text-slate-400 mt-1">{new Date(n.created_at).toLocaleString("id-ID")}</div>
                   </button>
                 ))}
               </div>

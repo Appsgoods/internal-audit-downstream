@@ -297,7 +297,7 @@ export default function AdminSettings({ user }: { user: User }) {
     }
   }
 
-  const inputClass = "w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-slate-400 focus:border-teal-400 focus:outline-none transition-all";
+  const inputClass = "field";
 
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -397,12 +397,12 @@ export default function AdminSettings({ user }: { user: User }) {
                         <td className="p-4 text-slate-200 font-medium">{u.nama}</td>
                         <td className="p-4 text-slate-300">{u.email}</td>
                         <td className="p-4">
-                          <span className="bg-teal-500/20 text-teal-300 border border-teal-500/30 px-2.5 py-1 rounded-full text-[11px] font-bold">
+                          <span className="bg-teal-500/20 text-teal-300 border border-teal-500/30 px-2.5 py-1 rounded-full text-xs font-bold">
                             {u.role}
                           </span>
                         </td>
                         <td className="p-4">
-                          <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                          <span className={`px-2.5 py-1 rounded-full text-xs font-bold border ${
                             u.is_active === 1 
                               ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' 
                               : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
@@ -452,15 +452,15 @@ export default function AdminSettings({ user }: { user: User }) {
 
         <div className="grid grid-cols-2 gap-3 border-b border-white/10 p-5 sm:grid-cols-3">
           <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-            <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">Jumlah File Bukti</div>
+            <div className="text-xs font-bold uppercase tracking-widest text-slate-400">Jumlah File Bukti</div>
             <div className="mt-1 text-xl font-black text-white">{evidenceTotals.count}</div>
           </div>
           <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-            <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">Total Ukuran R2</div>
+            <div className="text-xs font-bold uppercase tracking-widest text-slate-400">Total Ukuran R2</div>
             <div className="mt-1 text-xl font-black text-teal-300">{formatBytes(evidenceTotals.bytes)}</div>
           </div>
           <div className="col-span-2 rounded-xl border border-white/10 bg-black/20 p-3 sm:col-span-1">
-            <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">Aksi</div>
+            <div className="text-xs font-bold uppercase tracking-widest text-slate-400">Aksi</div>
             <button onClick={loadEvidence} disabled={evidenceLoading} className="mt-1 text-sm font-bold text-teal-300 hover:text-teal-200 disabled:opacity-50">
               {evidenceLoading ? "Memuat…" : "Muat ulang daftar"}
             </button>
@@ -527,14 +527,14 @@ export default function AdminSettings({ user }: { user: User }) {
                         </td>
                         <td className="p-4 text-slate-200">
                           <div className="max-w-[220px] truncate font-medium" title={row.file_name}>{row.file_name}</div>
-                          <div className="text-[11px] text-slate-400">
+                          <div className="text-xs text-slate-400">
                             {row.uploaded_by_nama}
                             {downloaded && <span className="ml-2 text-emerald-300">• sudah di ZIP</span>}
                           </div>
                         </td>
                         <td className="p-4 text-slate-300">
-                          <div className="font-mono text-[11px] text-teal-300">{row.nomor}</div>
-                          <div className="max-w-[220px] truncate text-[11px]" title={row.finding_judul}>{row.finding_judul}</div>
+                          <div className="font-mono text-xs text-teal-300">{row.nomor}</div>
+                          <div className="max-w-[220px] truncate text-xs" title={row.finding_judul}>{row.finding_judul}</div>
                         </td>
                         <td className="p-4 text-slate-200 whitespace-nowrap">{formatBytes(row.size_bytes)}</td>
                         <td className="p-4 text-slate-300 whitespace-nowrap text-xs">

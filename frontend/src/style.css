@@ -69,7 +69,7 @@
 
   /* Input/select/textarea standar: tinggi sentuh 44px, label wajib menyertai (lihat .field-label) */
   .field {
-    @apply w-full min-h-[44px] rounded-xl border border-white/10 bg-black/30 px-4 py-2.5 text-sm text-white placeholder:text-slate-400 transition-colors focus:border-teal-300 focus:outline-none;
+    @apply w-full min-h-[44px] rounded-xl border border-white/15 bg-black/30 px-4 py-2.5 text-sm text-white placeholder:text-slate-400 transition-colors focus:border-teal-300 focus:outline-none;
   }
 
   .field-label {

@@ -64,7 +64,7 @@ export default function App() {
         )}
         <div className="text-center">
           <div className="text-sm font-bold tracking-widest text-white">IA-DS</div>
-          <div className="mt-0.5 text-[11px] font-bold uppercase tracking-[0.25em] text-teal-300">Downstream</div>
+          <div className="mt-0.5 text-xs font-bold uppercase tracking-[0.25em] text-teal-300">Downstream</div>
           <span className="mt-3 block text-sm font-medium text-slate-200">Memuat aplikasi…</span>
         </div>
       </div>

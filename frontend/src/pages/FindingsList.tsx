@@ -318,7 +318,7 @@ export default function FindingsList({ user }: { user: User }) {
                   <tr key={f.id} className="hover:bg-white/5 transition-colors">
                     <td className="p-4 font-mono text-teal-400">
                       {f.no_laporan}<br/>
-                      <span className="text-[11px] text-slate-300">{f.periode}</span>
+                      <span className="text-xs text-slate-300">{f.periode}</span>
                     </td>
                     <td className="max-w-[320px] p-4 font-medium text-slate-100">
                       <span className="line-clamp-2">{f.judul}</span>
@@ -654,21 +654,21 @@ function CommentPreview({ finding, interactive = false }: { finding: Finding; in
   const count = finding.comment_count ?? 0;
   return (
     <>
-      <span className="mt-0.5 flex h-6 min-w-6 items-center justify-center rounded-full bg-teal-500/15 px-1.5 text-[11px] font-bold text-teal-300">
+      <span className="mt-0.5 flex h-6 min-w-6 items-center justify-center rounded-full bg-teal-500/15 px-1.5 text-xs font-bold text-teal-300">
         {count > 99 ? "99+" : count}
       </span>
       <span className="min-w-0">
         {finding.last_comment ? (
           <>
-            <span className={`block truncate text-[11px] text-slate-200 ${interactive ? "group-hover:text-white" : ""}`}>
+            <span className={`block truncate text-xs text-slate-200 ${interactive ? "group-hover:text-white" : ""}`}>
               <strong className="text-slate-200">{finding.last_comment_by}:</strong> {finding.last_comment}
             </span>
-            <span className="text-[11px] text-slate-300">
+            <span className="text-xs text-slate-300">
               {finding.last_comment_at ? new Date(finding.last_comment_at).toLocaleString("id-ID") : ""}
             </span>
           </>
         ) : (
-          <span className="text-[11px] italic text-slate-400">Belum ada komentar</span>
+          <span className="text-xs italic text-slate-400">Belum ada komentar</span>
         )}
       </span>
     </>

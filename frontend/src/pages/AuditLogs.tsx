@@ -66,17 +66,17 @@ export default function AuditLogs() {
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Cari No. Laporan, judul temuan, detail, user, aksi..."
-          className="flex-1 min-w-[200px] bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-teal-400"
+          className="field flex-1 min-w-[200px]"
         />
         <select
           value={action}
           onChange={(e) => { setAction(e.target.value); setPage(1); }}
-          className="bg-black/30 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-teal-400 select-chevron"
+          className="field select-chevron w-auto"
         >
           <option value="">Semua Aksi</option>
           {actions.map((a) => <option key={a} value={a}>{a}</option>)}
         </select>
-        <button type="submit" className="bg-teal-400 hover:bg-teal-300 text-ink font-bold rounded-xl px-5 py-2.5 text-sm">Cari</button>
+        <button type="submit" className="btn-primary px-5">Cari</button>
       </form>
 
       {error && (
@@ -105,12 +105,12 @@ export default function AuditLogs() {
                 {logs.map((log) => (
                   <tr key={log.id} className="hover:bg-white/5">
                     <td className="p-4 text-slate-300 whitespace-nowrap">{new Date(log.created_at).toLocaleString("id-ID")}</td>
-                    <td className="p-4 text-slate-200"><strong>{log.user_nama}</strong> <span className="text-[11px] bg-white/10 px-1 rounded">{log.user_role}</span></td>
+                    <td className="p-4 text-slate-200"><strong>{log.user_nama}</strong> <span className="text-xs bg-white/10 px-1 rounded">{log.user_role}</span></td>
                     <td className="p-4"><span className="text-teal-400 font-bold">{log.action}</span></td>
                     <td className="p-4">
                       {log.finding_no_laporan || log.finding_judul ? (
                         <>
-                          {log.finding_no_laporan && <div className="font-mono text-[11px] text-teal-300">{log.finding_no_laporan}</div>}
+                          {log.finding_no_laporan && <div className="font-mono text-xs text-teal-300">{log.finding_no_laporan}</div>}
                           {log.finding_judul && <div className="max-w-[260px] truncate text-xs text-slate-200" title={log.finding_judul}>{log.finding_judul}</div>}
                         </>
                       ) : (

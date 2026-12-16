@@ -320,7 +320,7 @@ export default function FindingsImport({ user }: { user: User }) {
                         <td className="p-3 font-mono text-teal-300 text-xs">{def.dbColumn}</td>
                         <td className="p-3">
                           {def.required ? (
-                            <span className="px-2 py-0.5 rounded border text-[11px] font-bold bg-red-500/15 text-red-300 border-red-500/30">Wajib</span>
+                            <span className="px-2 py-0.5 rounded border text-xs font-bold bg-red-500/15 text-red-300 border-red-500/30">Wajib</span>
                           ) : (
                             <span className="text-slate-400 text-xs">Opsional</span>
                           )}

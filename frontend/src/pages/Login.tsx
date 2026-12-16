@@ -20,7 +20,7 @@ function BrandMark() {
       />
       <div>
         <div className="text-lg font-bold leading-tight tracking-wide text-white">IA-DS</div>
-        <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-teal-300">Internal Audit</div>
+        <div className="text-xs font-bold uppercase tracking-[0.22em] text-teal-300">Internal Audit</div>
       </div>
     </div>
   );
@@ -90,11 +90,11 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
           alt=""
           className="absolute inset-0 h-full w-full object-cover"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#060c16] via-[#060c16]/55 to-[#060c16]/35" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#060c16] via-[#060c16]/75 to-[#060c16]/45" />
         <div className="relative z-10 flex min-h-screen flex-col justify-between p-10 xl:p-14">
           <div className="flex items-center justify-between gap-4">
             <BrandMark />
-            <span className="rounded-full border border-white/20 bg-black/30 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.18em] text-slate-100">
+            <span className="rounded-full border border-white/20 bg-black/30 px-3 py-1 text-xs font-bold uppercase tracking-[0.18em] text-slate-100">
               Internal Use
             </span>
           </div>
@@ -260,6 +260,11 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
               </p>
             )}
           </form>
+
+          <div className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-5 text-xs text-slate-400">
+            <span>Butuh bantuan masuk? Hubungi Admin TI.</span>
+            <span className="tabular-nums">IA-DS v0.1.0</span>
+          </div>
         </div>
       </main>
     </div>

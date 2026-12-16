@@ -245,12 +245,12 @@ export default function Dashboard({ user }: { user: User }) {
               >
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-semibold text-slate-200 truncate">{w.judul}</div>
-                  <div className="text-[11px] text-slate-300 truncate">{w.tindakan}</div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">Target: {w.target_tanggal}</div>
+                  <div className="text-xs text-slate-300 truncate">{w.tindakan}</div>
+                  <div className="text-xs text-slate-400 mt-0.5">Target: {w.target_tanggal}</div>
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
                   {w.days_overdue > 0 && (
-                    <span className="text-[11px] font-bold px-2 py-1 rounded-full bg-red-500/20 text-red-300 border border-red-500/30">
+                    <span className="text-xs font-bold px-2 py-1 rounded-full bg-red-500/20 text-red-300 border border-red-500/30">
                       +{w.days_overdue} hari
                     </span>
                   )}
@@ -331,7 +331,7 @@ export default function Dashboard({ user }: { user: User }) {
           <div className="grid grid-cols-2 gap-3">
             {Object.entries(data.action_plans).map(([status, count]) => (
               <div key={status} className="rounded-xl border border-white/5 p-4 bg-white/5 hover:bg-white/10 transition-colors">
-                <div className="text-[11px] uppercase tracking-wider text-slate-300 font-bold">
+                <div className="text-xs uppercase tracking-wider text-slate-300 font-bold">
                   {status}
                 </div>
                 <div className="text-2xl font-bold text-white mt-1">{count}</div>
@@ -359,7 +359,7 @@ export default function Dashboard({ user }: { user: User }) {
                   className="flex items-center justify-between gap-3 py-3 px-2 -mx-2 rounded-xl hover:bg-white/5 transition-colors"
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="font-mono text-[11px] text-teal-500/80 font-semibold">{f.nomor}</div>
+                    <div className="font-mono text-xs text-teal-500/80 font-semibold">{f.nomor}</div>
                     <div className="text-sm font-semibold text-slate-200 truncate">{f.judul}</div>
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
@@ -415,7 +415,7 @@ function DistributionBars({
               <span className="text-slate-200 font-semibold">{item.label}</span>
               <span className="text-slate-300">
                 <strong className="text-white">{item.value}</strong>{" "}
-                <span className="text-[11px] opacity-70">({pct}%)</span>
+                <span className="text-xs opacity-70">({pct}%)</span>
               </span>
             </div>
             <div className="h-2.5 bg-black/40 rounded-full overflow-hidden border border-white/5">
