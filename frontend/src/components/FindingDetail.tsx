@@ -697,7 +697,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                   <button
                                     onClick={() => triggerUpload(ap.id)}
                                     disabled={uploading === ap.id}
-                                    className="inline-flex min-h-[44px] items-center rounded-lg border border-teal-500/40 bg-transparent px-4 py-2 text-sm font-bold text-teal-200 transition-colors hover:bg-teal-500/10 disabled:opacity-50"
+                                    className="btn-secondary px-4"
                                   >
                                     {uploading === ap.id ? "Mengunggah..." : "Upload Bukti"}
                                   </button>

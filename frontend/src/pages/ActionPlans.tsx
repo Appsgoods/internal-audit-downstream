@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
-import AppIcon, { Spinner } from "../components/icons";
+import AppIcon from "../components/icons";
 import StatusPill from "../components/StatusPill";
+import EmptyState, { LoadingRows } from "../components/EmptyState";
 import type { User } from "../types";
 
 type PIC = { id: string; nama: string };
@@ -166,9 +167,9 @@ export default function ActionPlans({ user }: { user: User }) {
             </thead>
             <tbody className="divide-y divide-white/5">
               {loading ? (
-                <tr><td colSpan={7} className="p-10 text-center text-slate-300"><span className="inline-flex items-center gap-2"><Spinner className="h-5 w-5 text-teal-300" />Memuat action plan…</span></td></tr>
+                <tr><td colSpan={7}><LoadingRows rows={4} /></td></tr>
               ) : items.length === 0 ? (
-                <tr><td colSpan={7} className="p-10 text-center text-slate-400">Tidak ada action plan yang cocok dengan filter.</td></tr>
+                <tr><td colSpan={7}><EmptyState icon="layers" title="Tidak ada action plan yang cocok dengan filter." /></td></tr>
               ) : (
                 items.map((ap) => (
                   <tr key={ap.id} className="hover:bg-white/5">
@@ -203,12 +204,12 @@ export default function ActionPlans({ user }: { user: User }) {
       {/* Kartu smartphone */}
       <div className="space-y-3 md:hidden">
         {loading ? (
-          <div className="glass-panel space-y-2 rounded-2xl p-4" aria-busy="true"><div className="h-4 animate-pulse rounded bg-white/5" /><div className="h-4 w-2/3 animate-pulse rounded bg-white/5" /></div>
+          <div className="glass-panel rounded-2xl"><LoadingRows rows={3} /></div>
         ) : items.length === 0 ? (
-          <div className="glass-panel rounded-2xl p-6 text-center text-sm text-slate-400">Tidak ada action plan yang cocok dengan filter.</div>
+          <div className="glass-panel rounded-2xl"><EmptyState icon="layers" title="Tidak ada action plan yang cocok dengan filter." /></div>
         ) : (
           items.map((ap) => (
-            <article key={ap.id} className="glass-panel rounded-2xl p-4">
+            <article key={ap.id} className="glass-panel rounded-2xl p-4 transition-colors hover:border-teal-300/30">
               <div className="flex items-start justify-between gap-3">
                 <button type="button" onClick={() => openFinding(ap.finding_id)} className="min-w-0 text-left" title="Buka detail temuan">
                   <span className="block font-mono text-xs font-semibold text-teal-400">{ap.nomor}</span>

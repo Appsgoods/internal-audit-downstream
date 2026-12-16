@@ -153,11 +153,15 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
       {/* Panel form — latar solid, kontras terjaga */}
       <main className="flex min-h-screen items-center justify-center px-5 py-10 sm:px-10">
         <div className="w-full max-w-[420px]">
-          <div className="lg:hidden">
-            <BrandMark />
-            <p className="mt-4 text-sm leading-relaxed text-slate-300">
-              Kendali tindak lanjut audit dalam satu tempat — pantau temuan, action plan, dan verifikasi.
-            </p>
+          <div className="relative overflow-hidden rounded-2xl border border-white/10 lg:hidden">
+            <img src="/assets/bg-factory.jpg" alt="" className="absolute inset-0 h-full w-full object-cover" />
+            <div className="absolute inset-0 bg-gradient-to-t from-deep via-deep/85 to-deep/60" />
+            <div className="relative p-5">
+              <BrandMark />
+              <p className="mt-4 text-sm leading-relaxed text-slate-200">
+                Kendali tindak lanjut audit dalam satu tempat — pantau temuan, action plan, dan verifikasi.
+              </p>
+            </div>
           </div>
 
           <h2 className="mt-8 text-[28px] font-bold leading-tight text-white">

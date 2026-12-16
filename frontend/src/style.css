@@ -52,6 +52,9 @@
     html, body, #root { height: auto !important; }
     .app-shell { display: block !important; height: auto !important; overflow: visible !important; }
     .app-main-col { height: auto !important; overflow: visible !important; }
+    /* Cetak per seksi Dashboard: sembunyikan panel saudara, tampilkan hanya target */
+    body.print-area-only .dashboard-root > * { display: none !important; }
+    body.print-area-only .dashboard-root > .print-target { display: block !important; }
     /* Warna bar chart & progress dipertahankan di kertas (spesifisitas kelas mengalahkan aturan * di atas).
        Tanpa ini, batang komposisi cut-off dan bilah distribusi mencetak sebagai kotak kosong. */
     .bg-emerald-400 { background-color: #34d399 !important; }

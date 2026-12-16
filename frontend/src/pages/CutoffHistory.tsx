@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
-import AppIcon, { Spinner } from "../components/icons";
+import AppIcon from "../components/icons";
+import EmptyState, { LoadingRows } from "../components/EmptyState";
 import type { DashboardData, User } from "../types";
 
 type MonthlyCutoff = DashboardData["monthly_cutoff"][number];
@@ -80,13 +81,13 @@ export default function CutoffHistory({ user }: { user: User }) {
 
       <div className="glass-panel overflow-hidden rounded-2xl">
         {loading ? (
-          <div className="flex items-center justify-center gap-2 p-10 text-slate-300">
-            <Spinner className="h-5 w-5 text-teal-300" />Memuat riwayat cut-off…
-          </div>
+          <LoadingRows rows={4} />
         ) : months.length === 0 ? (
-          <div className="p-10 text-center text-sm text-slate-400">
-            Belum ada snapshot cut-off. Data pertama akan terbentuk otomatis pada awal bulan berikutnya.
-          </div>
+          <EmptyState
+            icon="history"
+            title="Belum ada snapshot cut-off."
+            desc="Data pertama akan terbentuk otomatis pada awal bulan berikutnya."
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[760px] text-left text-sm">

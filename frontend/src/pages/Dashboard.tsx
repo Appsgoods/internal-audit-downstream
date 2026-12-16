@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import AppIcon, { type IconName } from "../components/icons";
 import StatusPill from "../components/StatusPill";
+import EmptyState from "../components/EmptyState";
 import { waktuRelatif } from "../lib/format";
 import type { DashboardData, Finding, User } from "../types";
 
@@ -49,6 +50,7 @@ export default function Dashboard({ user }: { user: User }) {
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showAnalysis, setShowAnalysis] = useState(false);
   const navigate = useNavigate();
 
   const load = () => {
@@ -90,6 +92,21 @@ export default function Dashboard({ user }: { user: User }) {
     URL.revokeObjectURL(url);
   }
 
+  // Cetak hanya satu seksi dashboard (mis. laporan cut-off) tanpa seluruh halaman.
+  function printSection(id: string) {
+    const target = document.getElementById(id);
+    if (!target) { window.print(); return; }
+    target.classList.add("print-target");
+    document.body.classList.add("print-area-only");
+    const cleanup = () => {
+      document.body.classList.remove("print-area-only");
+      target.classList.remove("print-target");
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
+    window.setTimeout(() => window.print(), 50);
+  }
+
   function kpiValue(key: string): number {
     if (!data) return 0;
     if (key === "total") return data.total_findings;
@@ -103,7 +120,7 @@ export default function Dashboard({ user }: { user: User }) {
   }
 
   return (
-    <div className="space-y-6 animate-fadeIn">
+    <div className="dashboard-root space-y-6 animate-fadeIn">
       {/* Header halaman — ringkas, langsung ke data */}
       <section className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
@@ -192,7 +209,7 @@ export default function Dashboard({ user }: { user: User }) {
               { label: "On track", value: aging.on_track, due: "track", dot: "bg-emerald-400", bar: "bg-emerald-400", text: "text-emerald-300" },
             ];
             if (total === 0) {
-              return <div className="py-6 text-center text-sm text-slate-400">Tidak ada action plan aktif.</div>;
+              return <EmptyState icon="list" title="Tidak ada action plan aktif." />;
             }
             return (
               <div>
@@ -240,7 +257,7 @@ export default function Dashboard({ user }: { user: User }) {
         }
       >
         {worklist.length === 0 ? (
-          <div className="text-center py-6 text-slate-400 text-sm">Tidak ada action plan aktif.</div>
+          <EmptyState icon="list" title="Tidak ada action plan aktif." />
         ) : (
           <div className="divide-y divide-white/5">
             {worklist.map((w) => (
@@ -271,6 +288,49 @@ export default function Dashboard({ user }: { user: User }) {
         )}
       </Panel>
 
+      {/* LAPORAN SNAPSHOT CUT-OFF — KPI, chart tren & komposisi, tabel; klik bulan/angka untuk drill-down */}
+      <div id="print-cutoff">
+      <Panel
+        title="Laporan Snapshot Cut-off"
+        action={
+          monthlyCutoff.length > 0 ? (
+            <div className="flex flex-wrap gap-2 print:hidden">
+              <Link to="/cutoff" className="btn-secondary px-4">Semua Riwayat</Link>
+              <button type="button" onClick={() => printSection("print-cutoff")} className="btn-secondary px-4">Cetak Laporan</button>
+              <button type="button" onClick={exportCutoffCsv} className="btn-primary px-4">Export CSV</button>
+            </div>
+          ) : undefined
+        }
+      >
+        {monthlyCutoff.length === 0 ? (
+          <EmptyState icon="history" title="Belum ada snapshot cut-off." desc="Data pertama akan terbentuk otomatis pada awal bulan berikutnya." />
+        ) : (
+          <CutoffReport
+            months={monthlyCutoff}
+            onOpen={(bulan, group) =>
+              navigate(`/findings?cutoff=${encodeURIComponent(bulan)}${group ? `&cutoff_group=${group}` : ""}`)
+            }
+          />
+        )}
+      </Panel>
+      </div>
+
+      {/* ANALISIS & DISTRIBUSI — accordion agar monitoring harian tetap di atas */}
+      <section className="glass-panel rounded-2xl" aria-label="Analisis dan distribusi">
+        <button
+          type="button"
+          onClick={() => setShowAnalysis((v) => !v)}
+          aria-expanded={showAnalysis}
+          className="flex min-h-[44px] w-full items-center justify-between gap-3 px-5 py-4 text-left"
+        >
+          <span>
+            <span className="block text-sm font-bold text-white">Analisis &amp; Distribusi</span>
+            <span className="mt-0.5 block text-xs leading-relaxed text-slate-400">Prioritas, status, area, kategori &amp; level risiko, tren penyelesaian, kinerja PIC, dan aktivitas terbaru</span>
+          </span>
+          <span className={`shrink-0 transition-transform duration-200 ${showAnalysis ? "rotate-180" : ""}`}><AppIcon name="chevronDown" className="h-5 w-5 text-teal-300" /></span>
+        </button>
+        {showAnalysis && (
+          <div className="space-y-5 border-t border-white/[0.06] p-5">
       {/* DISTRIBUTION SECTION */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <Panel title="Distribusi Prioritas">
@@ -305,7 +365,7 @@ export default function Dashboard({ user }: { user: User }) {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Panel title="Temuan per Area (PT)">
           {(data.per_area?.length ?? 0) === 0 ? (
-            <div className="py-6 text-center text-sm text-slate-400">Belum ada data area.</div>
+            <EmptyState icon="folder" title="Belum ada data area." />
           ) : (
             <DistributionBars
               total={data.total_findings}
@@ -317,7 +377,7 @@ export default function Dashboard({ user }: { user: User }) {
 
         <Panel title="Kategori Risiko">
           {(data.per_tipe_risiko?.length ?? 0) === 0 ? (
-            <div className="py-6 text-center text-sm text-slate-400">Belum ada data kategori risiko.</div>
+            <EmptyState icon="layers" title="Belum ada data kategori risiko." />
           ) : (
             <DistributionBars
               total={data.total_findings}
@@ -329,9 +389,10 @@ export default function Dashboard({ user }: { user: User }) {
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Panel title="Tingkat Risiko Temuan">
+        <Panel title="Level Risiko Hasil Audit">
+          <p className="mb-3 text-xs leading-relaxed text-slate-400">Level risiko dari hasil pemeriksaan audit (High/Medium/Low) — berbeda dari prioritas tindak lanjut pada panel distribusi prioritas.</p>
           {(data.per_risk_level?.length ?? 0) === 0 ? (
-            <div className="py-6 text-center text-sm text-slate-400">Belum ada data tingkat risiko.</div>
+            <EmptyState icon="shieldCheck" title="Belum ada data tingkat risiko." />
           ) : (
             <DistributionBars
               total={data.total_findings}
@@ -347,9 +408,12 @@ export default function Dashboard({ user }: { user: User }) {
 
         <Panel title="Tren Penyelesaian (Temuan Closed)">
           {(data.tren_closed?.length ?? 0) === 0 ? (
-            <div className="py-6 text-center text-sm text-slate-400">Belum ada temuan yang closed.</div>
+            <EmptyState icon="check" title="Belum ada temuan yang closed." />
           ) : (
             <div>
+              <div className="relative">
+                <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-1/3 border-t border-dashed border-white/10" />
+                <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-2/3 border-t border-dashed border-white/10" />
               <div className="flex h-44 items-end gap-3 overflow-x-auto pb-1" role="img" aria-label="Jumlah temuan closed per bulan">
                 {(data.tren_closed ?? []).map((t) => {
                   const maxN = Math.max(1, ...(data.tren_closed ?? []).map((x) => x.n));
@@ -368,7 +432,8 @@ export default function Dashboard({ user }: { user: User }) {
                   );
                 })}
               </div>
-              <p className="mt-2 text-xs text-slate-400">Klik batang untuk membuka daftar temuan Closed.</p>
+              </div>
+              <p className="mt-2 text-xs text-slate-400">Klik batang untuk membuka daftar temuan Closed. Skala maks {Math.max(1, ...(data.tren_closed ?? []).map((t) => t.n))} closed/bulan.</p>
             </div>
           )}
         </Panel>
@@ -378,7 +443,7 @@ export default function Dashboard({ user }: { user: User }) {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Panel title={user.role === "PIC" ? "Kinerja Saya" : "Top Performance PIC"}>
           {(data.top_pic?.length ?? 0) === 0 ? (
-            <div className="py-6 text-center text-sm text-slate-400">Belum ada action plan.</div>
+            <EmptyState icon="grid" title="Belum ada action plan." />
           ) : (
             <div className="space-y-1">
               {(data.top_pic ?? []).map((p, i) => {
@@ -413,7 +478,7 @@ export default function Dashboard({ user }: { user: User }) {
 
         <Panel title="Aktivitas Terbaru">
           {(data.aktivitas_terbaru?.length ?? 0) === 0 ? (
-            <div className="py-6 text-center text-sm text-slate-400">Belum ada aktivitas.</div>
+            <EmptyState icon="clock" title="Belum ada aktivitas." />
           ) : (
             <div className="divide-y divide-white/5">
               {(data.aktivitas_terbaru ?? []).map((a, i) => (
@@ -438,56 +503,9 @@ export default function Dashboard({ user }: { user: User }) {
         </Panel>
       </div>
 
-      {/* LAPORAN SNAPSHOT CUT-OFF — KPI, chart tren & komposisi, tabel; klik bulan/angka untuk drill-down */}
-      <Panel
-        title="Laporan Snapshot Cut-off"
-        action={
-          monthlyCutoff.length > 0 ? (
-            <div className="flex flex-wrap gap-2 print:hidden">
-              <Link to="/cutoff" className="btn-secondary px-4">Semua Riwayat</Link>
-              <button type="button" onClick={() => window.print()} className="btn-secondary px-4">Cetak Laporan</button>
-              <button type="button" onClick={exportCutoffCsv} className="btn-primary px-4">Export CSV</button>
-            </div>
-          ) : undefined
-        }
-      >
-        {monthlyCutoff.length === 0 ? (
-          <div className="text-center py-6 text-slate-400 text-sm">Belum ada snapshot cut-off. Data pertama akan terbentuk otomatis pada awal bulan berikutnya.</div>
-        ) : (
-          <CutoffReport
-            months={monthlyCutoff}
-            onOpen={(bulan, group) =>
-              navigate(`/findings?cutoff=${encodeURIComponent(bulan)}${group ? `&cutoff_group=${group}` : ""}`)
-            }
-          />
-        )}
-      </Panel>
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <Panel
-          title="Status Action Plan"
-          action={
-            <Link to="/findings" className="text-xs text-teal-400 hover:text-teal-300 hover:underline font-semibold transition-colors">
-              Lihat semua
-            </Link>
-          }
-        >
-          <div className="grid grid-cols-2 gap-3">
-            {Object.entries(data.action_plans).map(([status, count]) => (
-              <button
-                key={status}
-                type="button"
-                onClick={() => navigate(`/findings?plan_status=${encodeURIComponent(status)}`)}
-                title={`Lihat temuan dengan action plan berstatus ${status}`}
-                className="rounded-xl border border-white/[0.06] bg-white/[0.03] p-4 text-left transition-colors hover:border-teal-300/30 hover:bg-white/[0.06]"
-              >
-                <div className="text-xs uppercase tracking-wider text-slate-300 font-bold">
-                  {status}
-                </div>
-                <div className="mt-1 text-2xl font-bold tabular-nums text-white">{count}</div>
-              </button>
-            ))}
           </div>
-        </Panel>
+        )}
+      </section>
 
         <Panel
           title="Temuan Terbaru"
@@ -498,7 +516,7 @@ export default function Dashboard({ user }: { user: User }) {
           }
         >
           {data.recent.length === 0 ? (
-            <div className="text-center py-10 text-slate-400 text-sm font-medium">Belum ada temuan.</div>
+            <EmptyState icon="list" title="Belum ada temuan." />
           ) : (
             <div className="divide-y divide-white/5">
               {data.recent.map((f: Finding) => (
@@ -521,8 +539,7 @@ export default function Dashboard({ user }: { user: User }) {
               ))}
             </div>
           )}
-        </Panel>
-      </div>
+      </Panel>
     </div>
   );
 }
@@ -674,7 +691,19 @@ function CutoffReport({
       <section aria-label="Tren persentase terverifikasi per bulan">
         <h4 className="text-sm font-bold text-white">Tren % Terverifikasi per Bulan</h4>
         <p className="mt-0.5 text-xs text-slate-400">Semakin tinggi garis, semakin banyak action plan terverifikasi pada snapshot bulan tersebut.</p>
-        <div className="mt-3 overflow-x-auto pb-1">
+        {/* Mode mobile: batang horizontal sederhana, tanpa scroll menyamping */}
+        <div className="mt-3 space-y-1.5 sm:hidden" role="img" aria-label={summary}>
+          {pts.map((p) => (
+            <div key={p.m.bulan} className="flex items-center gap-3 text-xs">
+              <span className="w-10 shrink-0 font-semibold text-slate-300">{formatBulanSingkat(p.m.bulan)}</span>
+              <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-white/10">
+                <span className="block h-full rounded-full bg-teal-400" style={{ width: `${p.p}%` }} />
+              </span>
+              <span className="w-10 shrink-0 text-right tabular-nums text-teal-200">{p.p}%</span>
+            </div>
+          ))}
+        </div>
+        <div className="mt-3 hidden overflow-x-auto pb-1 sm:block">
           <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full min-w-[560px]" role="img" aria-label={summary}>
             <title>{summary}</title>
             {[0, 25, 50, 75, 100].map((g) => {
@@ -719,14 +748,16 @@ function CutoffReport({
       </section>
 
       {/* Stacked bar komposisi */}
-      <section aria-label="Komposisi status action plan per bulan">
+      <section aria-label="Komposisi status action plan per bulan" className="hidden sm:block">
         <h4 className="text-sm font-bold text-white">Komposisi Status per Bulan</h4>
         <p className="mt-0.5 text-xs text-slate-400">Tiap batang = total action plan bulan itu. Klik batang untuk membuka daftar sumber data bulan tersebut.</p>
         <div className="mt-3 overflow-x-auto pb-1">
           <div
-            className="grid min-w-[560px] items-end gap-3"
+            className="relative grid min-w-[560px] items-end gap-3"
             style={{ gridTemplateColumns: `repeat(${sorted.length}, minmax(0, 1fr))` }}
           >
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-1/3 border-t border-dashed border-white/15" />
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-2/3 border-t border-dashed border-white/15" />
             {sorted.map((m) => (
               <button
                 key={m.bulan}
@@ -758,6 +789,7 @@ function CutoffReport({
             ))}
           </div>
         </div>
+        <p className="mt-2 text-xs text-slate-400">Skala batang: maks {maxTotal} action plan per bulan.</p>
         <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1.5" aria-label="Legenda komposisi">
           {legend.map((l) => (
             <li key={l.label} className="flex items-center gap-1.5 text-xs text-slate-300">
@@ -777,12 +809,12 @@ function CutoffReport({
               <tr>
                 <th scope="col" className="th">Bulan</th>
                 <th scope="col" className="th text-right">Total</th>
-                <th scope="col" className="th text-right">Sudah Follow-up</th>
-                <th scope="col" className="th text-right">Belum Follow-up</th>
-                <th scope="col" className="th text-right">Dalam Proses</th>
+                <th scope="col" className="th hidden text-right md:table-cell">Sudah Follow-up</th>
+                <th scope="col" className="th hidden text-right md:table-cell">Belum Follow-up</th>
+                <th scope="col" className="th hidden text-right md:table-cell">Dalam Proses</th>
                 <th scope="col" className="th text-right">Terverifikasi</th>
                 <th scope="col" className="th text-right">Terverifikasi %</th>
-                <th scope="col" className="th text-right" title="Perubahan poin persentase terverifikasi vs bulan sebelumnya secara kronologis">Δ Poin</th>
+                <th scope="col" className="th hidden text-right md:table-cell" title="Perubahan poin persentase terverifikasi vs bulan sebelumnya secara kronologis">Δ Poin</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
@@ -813,12 +845,12 @@ function CutoffReport({
                       </button>
                     </td>
                     <td className="p-4 text-right">{numButton("", m.total, "text-white", "Total action plan")}</td>
-                    <td className="p-4 text-right">{numButton("followed", m.followed_up, "text-teal-300", "Sudah follow-up")}</td>
-                    <td className="p-4 text-right">{numButton("not_followed", m.not_followed_up, "text-amber-300", "Belum follow-up")}</td>
-                    <td className="p-4 text-right">{numButton("on_progress", m.on_progress, "text-blue-300", "Dalam proses")}</td>
+                    <td className="hidden p-4 text-right md:table-cell">{numButton("followed", m.followed_up, "text-teal-300", "Sudah follow-up")}</td>
+                    <td className="hidden p-4 text-right md:table-cell">{numButton("not_followed", m.not_followed_up, "text-amber-300", "Belum follow-up")}</td>
+                    <td className="hidden p-4 text-right md:table-cell">{numButton("on_progress", m.on_progress, "text-blue-300", "Dalam proses")}</td>
                     <td className="p-4 text-right">{numButton("verified", m.verified, "text-emerald-300", "Terverifikasi")}</td>
                     <td className="p-4 text-right font-bold tabular-nums text-emerald-300">{pct}%</td>
-                    <td className="p-4 text-right tabular-nums">
+                    <td className="hidden p-4 text-right tabular-nums md:table-cell">
                       {deltaPoin === null ? (
                         <span className="text-slate-400">—</span>
                       ) : (

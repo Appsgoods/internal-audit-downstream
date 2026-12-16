@@ -24,7 +24,7 @@ const NAV_ITEMS: { to: string; label: string; icon: IconName; end: boolean; grou
   { to: "/", label: "Dashboard", icon: "grid", end: true, group: "Ringkasan", roles: ["Admin", "Auditor", "PIC"] },
   { to: "/findings", label: "Temuan", icon: "list", end: false, group: "Ringkasan", roles: ["Admin", "Auditor", "PIC"] },
   { to: "/cutoff", label: "Cut-off Bulanan", icon: "history", end: false, group: "Ringkasan", roles: ["Admin", "Auditor", "PIC"] },
-  { to: "/action-plans", label: "Action Plan", icon: "layers", end: false, group: "Ringkasan", roles: ["Admin", "Auditor", "PIC"] },
+  { to: "/action-plans", label: "Action Plan", icon: "check", end: false, group: "Ringkasan", roles: ["Admin", "Auditor", "PIC"] },
   { to: "/findings/import", label: "Import Temuan", icon: "upload", end: false, group: "Sistem", roles: ["Admin", "Auditor"] },
   { to: "/reports", label: "Laporan", icon: "folder", end: false, group: "Ringkasan", roles: ["Admin", "Auditor", "PIC"] },
   { to: "/audit-logs", label: "Audit Log", icon: "fileText", end: false, group: "Sistem", roles: ["Admin", "Auditor"] },
@@ -44,6 +44,7 @@ const PAGE_META: Record<string, { title: string; subtitle: string }> = {
 
 export default function Layout({ user, onLogout, children }: { user: User; onLogout: () => void; children: ReactNode; }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [logoError, setLogoError] = useState(false);
   const location = useLocation();
@@ -67,8 +68,8 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
       </a>
 
       {/* Sidebar */}
-      <aside className={`fixed lg:relative inset-y-0 left-0 z-50 w-[264px] bg-surface border-r border-white/[0.06] flex flex-col transition-transform duration-300 print:hidden ${sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
-        <div className="px-5 py-4 flex items-center gap-3 border-b border-white/[0.06]">
+      <aside className={`fixed lg:relative inset-y-0 left-0 z-50 w-[264px] ${collapsed ? "lg:w-[76px]" : "lg:w-[264px]"} bg-surface border-r border-white/[0.06] flex flex-col transition-[width,transform] duration-300 print:hidden ${sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
+        <div className={`py-4 flex items-center gap-3 border-b border-white/[0.06] ${collapsed ? "lg:flex-col lg:px-2" : "px-5"}`}>
           {logoError ? (
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-400/10 border border-teal-400/30 text-sm font-bold text-teal-300">
               IA
@@ -81,10 +82,20 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
               onError={() => setLogoError(true)}
             />
           )}
-          <div className="min-w-0">
+          <div className={`min-w-0 ${collapsed ? "lg:hidden" : ""}`}>
             <div className="text-white font-bold text-lg leading-tight tracking-wide">IA-DS</div>
             <div className="text-xs uppercase tracking-[0.22em] font-bold leading-tight text-teal-300">Downstream</div>
           </div>
+          <button
+            type="button"
+            onClick={() => setCollapsed((v) => !v)}
+            aria-label={collapsed ? "Lebarkan sidebar" : "Lipat sidebar"}
+            aria-expanded={!collapsed}
+            title={collapsed ? "Lebarkan sidebar" : "Lipat sidebar"}
+            className={`${collapsed ? "" : "ml-auto "}hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 transition-colors hover:text-white lg:inline-flex`}
+          >
+            <AppIcon name="arrowRight" className={`h-4 w-4 transition-transform duration-200 ${collapsed ? "" : "rotate-180"}`} />
+          </button>
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-4" aria-label="Navigasi utama">
@@ -93,7 +104,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
             if (items.length === 0) return null;
             return (
               <div key={group} className="mb-5 last:mb-0">
-                <div className="px-2.5 pb-2 text-xs font-bold uppercase tracking-[0.18em] text-slate-400">
+                <div className={`px-2.5 pb-2 text-xs font-bold uppercase tracking-[0.18em] text-slate-400 ${collapsed ? "lg:hidden" : ""}`}>
                   {group}
                 </div>
                 <div className="space-y-1">
@@ -108,11 +119,11 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
                           isActive
                             ? "bg-teal-400/10 text-teal-100 shadow-[inset_2px_0_0_#2dd4bf]"
                             : "text-slate-300 hover:bg-white/[0.05] hover:text-white"
-                        }`
+                        }${collapsed ? " lg:justify-center lg:px-0" : ""}`
                       }
                     >
                       <AppIcon name={item.icon} className="h-5 w-5 shrink-0" />
-                      {item.label}
+                      <span className={collapsed ? "lg:hidden" : ""}>{item.label}</span>
                     </NavLink>
                   ))}
                 </div>
@@ -122,27 +133,28 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
         </nav>
 
         <div className="border-t border-white/[0.06] bg-black/20 p-4">
-          <div className="mb-4 flex items-center gap-3 px-1">
+          <div className={`mb-4 flex items-center gap-3 px-1 ${collapsed ? "lg:justify-center lg:px-0" : ""}`}>
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-teal-400/40 bg-teal-400/10 text-sm font-bold text-teal-200">
               {initials}
             </div>
-            <div className="min-w-0 flex-1">
+            <div className={`min-w-0 flex-1 ${collapsed ? "lg:hidden" : ""}`}>
               <div className="truncate text-sm font-bold text-white">{user.nama}</div>
               <div className="truncate text-xs font-semibold uppercase tracking-widest text-teal-300">{user.role}{user.departemen ? ` · ${user.departemen}` : ""}</div>
             </div>
           </div>
-          <button onClick={() => setShowPassword(true)} className="btn-secondary mb-2 w-full">
+          <button onClick={() => setShowPassword(true)} className="btn-secondary mb-2 w-full" title="Ganti Password">
             <AppIcon name="keyRound" className="h-4 w-4" />
-            Ganti Password
+            <span className={collapsed ? "lg:hidden" : ""}>Ganti Password</span>
           </button>
           <button
             onClick={onLogout}
-            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-red-400/30 px-5 py-2.5 text-sm font-semibold text-red-300 transition-colors hover:bg-red-400/10"
+            title="Keluar"
+            className="btn-secondary w-full !border-red-400/30 !text-red-300 hover:!bg-red-400/10"
           >
             <AppIcon name="logOut" className="h-4 w-4" />
-            Keluar
+            <span className={collapsed ? "lg:hidden" : ""}>Keluar</span>
           </button>
-          <p className="pt-3 text-center text-xs text-slate-400">IA-DS v1.0.0 · Edisi 2026</p>
+          <p className={`pt-3 text-center text-xs text-slate-400 ${collapsed ? "lg:hidden" : ""}`}>IA-DS v1.0.0 · Edisi 2026</p>
         </div>
       </aside>
 

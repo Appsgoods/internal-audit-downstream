@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, apiDownload } from "../lib/api";
 import { notify } from "../lib/toast";
 import { fmtDateTime, waktuRelatif } from "../lib/format";
@@ -111,6 +111,44 @@ export default function FindingsList({ user }: { user: User }) {
     const open = searchParams.get("open");
     if (open) setSelectedId(open);
   }, [searchParams]);
+
+  // Detail temuan terintegrasi dengan tombol Back/Forward browser:
+  // membuka detail menambah entri riwayat, Back menutupnya.
+  const navigate = useNavigate();
+  const pushedOpenRef = useRef(false);
+  function openFinding(id: string) {
+    setSelectedId(id);
+    const next = new URLSearchParams(searchParams);
+    next.set("open", id);
+    navigate({ search: `?${next.toString()}` });
+    pushedOpenRef.current = true;
+  }
+  function closeFinding() {
+    if (pushedOpenRef.current) {
+      pushedOpenRef.current = false;
+      window.history.back();
+      return;
+    }
+    setSelectedId(null);
+    if (searchParams.get("open")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("open");
+      setSearchParams(next, { replace: true });
+    }
+    load();
+  }
+  useEffect(() => {
+    function onPopState() {
+      const open = new URLSearchParams(window.location.search).get("open");
+      setSelectedId(open || null);
+      if (!open) {
+        pushedOpenRef.current = false;
+        load();
+      }
+    }
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   useEffect(() => {
     setStatus(urlStatus);
@@ -541,7 +579,7 @@ export default function FindingsList({ user }: { user: User }) {
                       {canCreate && (
                         <button onClick={() => handleEdit(f.id)} className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-amber-300 transition-colors hover:bg-amber-400/10">Edit</button>
                       )}
-                      <button onClick={() => setSelectedId(f.id)} className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-teal-300 transition-colors hover:bg-teal-400/10">Detail</button>
+                      <button onClick={() => openFinding(f.id)} className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-teal-300 transition-colors hover:bg-teal-400/10">Detail</button>
                     </>
                   )}
                 </span>
@@ -595,7 +633,7 @@ export default function FindingsList({ user }: { user: User }) {
                       ) : (
                         <button
                           type="button"
-                          onClick={() => setSelectedId(f.id)}
+                          onClick={() => openFinding(f.id)}
                           className="group -ml-2 mt-1 flex min-h-[44px] max-w-[280px] items-center gap-2 rounded-lg px-2 text-left"
                           title="Buka diskusi temuan"
                           aria-label={`Buka diskusi temuan ${f.judul}, ${(f.comment_count ?? 0)} komentar`}
@@ -631,7 +669,7 @@ export default function FindingsList({ user }: { user: User }) {
                         ) : (
                           <>
                             <button
-                              onClick={() => setSelectedId(f.id)}
+                              onClick={() => openFinding(f.id)}
                               className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-teal-300 transition-colors hover:bg-teal-400/10"
                             >
                               Detail
@@ -688,15 +726,7 @@ export default function FindingsList({ user }: { user: User }) {
       </div>
 
       {/* Drawer Detail */}
-      {selectedId && <FindingDetail key={selectedId} findingId={selectedId} user={user} onClose={() => {
-        setSelectedId(null);
-        if (searchParams.get("open")) {
-          const next = new URLSearchParams(searchParams);
-          next.delete("open");
-          setSearchParams(next, { replace: true });
-        }
-        load();
-      }} />}
+      {selectedId && <FindingDetail key={selectedId} findingId={selectedId} user={user} onClose={closeFinding} />}
 
       <ConfirmDialog
         open={confirmState !== null}

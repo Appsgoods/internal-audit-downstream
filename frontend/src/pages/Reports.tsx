@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, apiDownload } from "../lib/api";
 import { notify } from "../lib/toast";
-import AppIcon, { Spinner } from "../components/icons";
+import AppIcon from "../components/icons";
 import type { DashboardData, User } from "../types";
 
 function csvCell(value: unknown): string {
@@ -189,13 +189,15 @@ export default function Reports({ user }: { user: User }) {
       )}
 
       {loading ? (
-        <div className="glass-panel flex items-center justify-center gap-2 rounded-2xl p-10 text-slate-300">
-          <Spinner className="h-5 w-5 text-teal-300" />Memuat data laporan…
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label="Memuat data laporan">
+          {[...Array(6)].map((_, i) => (
+            <div key={i} className="h-44 animate-pulse rounded-2xl border border-white/10 bg-white/5" />
+          ))}
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
           {cards.map((card) => (
-            <section key={card.key} className="glass-panel flex flex-col rounded-2xl p-5">
+            <section key={card.key} className="glass-panel flex flex-col rounded-2xl p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-teal-300/30">
               <h3 className="text-base font-bold text-white">{card.title}</h3>
               <p className="mt-1 text-sm leading-relaxed text-slate-400">{card.desc}</p>
               <div className="mt-4 flex-1">{card.preview}</div>
