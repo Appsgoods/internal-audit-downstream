@@ -1,6 +1,5 @@
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MAX_MEDIA_UPLOAD_BYTES = 100 * 1024 * 1024;
-export const MAX_FILES_PER_UPLOAD = 10;
 
 type UploadRule = {
   ext: string;

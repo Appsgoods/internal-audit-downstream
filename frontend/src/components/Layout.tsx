@@ -23,9 +23,9 @@ type NavGroup = (typeof NAV_GROUPS)[number];
 
 const NAV_ITEMS: { to: string; label: string; icon: IconName; end: boolean; group: NavGroup; roles: string[] }[] = [
   { to: "/", label: "Dashboard", icon: "grid", end: true, group: "Ringkasan", roles: ["Admin", "Auditor", "PIC"] },
-  { to: "/findings", label: "Temuan", icon: "list", end: false, group: "Ringkasan", roles: ["Admin", "Auditor", "PIC"] },
+  { to: "/findings", label: "Temuan", icon: "list", end: true, group: "Ringkasan", roles: ["Admin", "Auditor", "PIC"] },
   { to: "/findings/import", label: "Import Temuan", icon: "upload", end: false, group: "Sistem", roles: ["Admin", "Auditor"] },
-  { to: "/audit-logs", label: "Audit Log", icon: "fileText", end: false, group: "Sistem", roles: ["Admin", "Auditor"] },
+  { to: "/audit-logs", label: "Jejak Audit", icon: "fileText", end: false, group: "Sistem", roles: ["Admin", "Auditor"] },
   { to: "/admin", label: "Admin", icon: "sliders", end: false, group: "Sistem", roles: ["Admin"] },
 ];
 
@@ -95,7 +95,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
             aria-label={collapsed ? "Lebarkan sidebar" : "Lipat sidebar"}
             aria-expanded={!collapsed}
             title={collapsed ? "Lebarkan sidebar" : "Lipat sidebar"}
-            className={`${collapsed ? "" : "ml-auto "}hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 transition-colors hover:text-white lg:inline-flex`}
+            className={`${collapsed ? "" : "ml-auto "}hidden h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 transition-colors hover:text-white lg:inline-flex`}
           >
             <AppIcon name="arrowRight" className={`h-4 w-4 transition-transform duration-200 ${collapsed ? "" : "rotate-180"}`} />
           </button>

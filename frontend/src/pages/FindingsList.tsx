@@ -2,7 +2,6 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, apiDownload } from "../lib/api";
 import { notify } from "../lib/toast";
-import { fmtDateTime, waktuRelatif } from "../lib/format";
 import type { Finding, User } from "../types";
 import FindingDetail from "../components/FindingDetail";
 import StatusPill from "../components/StatusPill";
@@ -108,6 +107,10 @@ export default function FindingsList({ user }: { user: User }) {
     }
   }
 
+  // Ref ke load terbaru agar handler popstate (terdaftar sekali) tidak memanggil closure basi saat Back/Forward.
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
   useEffect(() => { load(); }, [page, status, prioritas, planStatus, due, cutoff, cutoffGroup, picId, tipeRisiko, namaPt, riskLevel, sort, dir, appliedQ, showArchived]);
   useEffect(() => {
     const open = searchParams.get("open");
@@ -145,7 +148,7 @@ export default function FindingsList({ user }: { user: User }) {
       setSelectedId(open || null);
       if (!open) {
         pushedOpenRef.current = false;
-        load();
+        loadRef.current();
       }
     }
     window.addEventListener("popstate", onPopState);
@@ -268,6 +271,7 @@ export default function FindingsList({ user }: { user: User }) {
     try {
       const params = new URLSearchParams();
       if (picId) params.set("pic_id", picId);
+      if (planStatus) params.set("status", planStatus);
       if (overdue) params.set("overdue", "1");
       const q = params.toString();
       await apiDownload(
@@ -308,7 +312,7 @@ export default function FindingsList({ user }: { user: User }) {
         ["text/csv"]
       );
     } catch (e) {
-      notify.error(e instanceof Error ? e.message : "Gagal export data");
+      notify.error(e instanceof Error ? e.message : "Gagal mengunduh data");
     } finally {
       setExporting(false);
     }
@@ -327,6 +331,7 @@ export default function FindingsList({ user }: { user: User }) {
     setSearchParams(next, { replace: true });
   }
   const activeChips: { key: string; label: string; keys: string[] }[] = [
+    ...(appliedQ ? [{ key: "q", label: `Cari: ${appliedQ}`, keys: ["q"] }] : []),
     ...(status ? [{ key: "status", label: `Status: ${status === "open" ? "Belum Closed" : status === "overdue" ? "Overdue (Action Plan)" : status}`, keys: ["status"] }] : []),
     ...(prioritas ? [{ key: "prioritas", label: `Prioritas: ${prioritas}`, keys: ["prioritas"] }] : []),
     ...(planStatus ? [{ key: "plan_status", label: `Action Plan: ${planStatus}`, keys: ["plan_status"] }] : []),
@@ -338,7 +343,7 @@ export default function FindingsList({ user }: { user: User }) {
     ...(riskLevel ? [{ key: "risk_level", label: `Level risiko: ${riskLevel}`, keys: ["risk_level"] }] : []),
   ];
 
-  const activeFilterCount = [prioritas, picId, tipeRisiko, namaPt, riskLevel].filter(Boolean).length;
+  const activeFilterCount = [status, prioritas, planStatus, due, cutoff, picId, tipeRisiko, namaPt, riskLevel].filter(Boolean).length;
 
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -452,7 +457,7 @@ export default function FindingsList({ user }: { user: User }) {
             className="field select-chevron"
           >
           <option value="">Semua Status</option>
-          <option value="open">Belum Closed</option>
+          <option value="open">Belum Closed (semua)</option>
           <option value="overdue">Overdue (Action Plan)</option>
           <option value="Open">Open</option>
           <option value="In Progress">In Progress</option>
@@ -563,7 +568,7 @@ export default function FindingsList({ user }: { user: User }) {
           ))}
           <button
             type="button"
-            onClick={() => clearParams(["status", "prioritas", "plan_status", "due", "cutoff", "cutoff_group", "pic_id", "tipe_risiko", "nama_pt", "risk_level"])}
+            onClick={() => clearParams(["q", "status", "prioritas", "plan_status", "due", "cutoff", "cutoff_group", "pic_id", "tipe_risiko", "nama_pt", "risk_level"])}
             className="inline-flex min-h-[44px] items-center px-3 text-sm font-semibold text-slate-300 transition-colors hover:text-white"
           >
             Hapus semua

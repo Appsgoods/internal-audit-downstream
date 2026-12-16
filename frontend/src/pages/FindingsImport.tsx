@@ -204,7 +204,7 @@ export default function FindingsImport({ user }: { user: User }) {
   if (!canImport) {
     return (
       <div className="glass-panel rounded-2xl p-6 text-sm text-red-300" role="alert">
-        Halaman Import Temuan hanya untuk Auditor dan Super Admin.
+        Halaman Import Temuan hanya untuk Auditor dan Admin.
       </div>
     );
   }
@@ -221,7 +221,7 @@ export default function FindingsImport({ user }: { user: User }) {
             onClick={downloadImportTemplate}
             className="btn-secondary px-4"
           >
-            Download Template
+            Unduh Template
           </button>
           <Link
             to="/findings"
@@ -330,7 +330,7 @@ export default function FindingsImport({ user }: { user: User }) {
             {requiredMissing.length > 0 && (
               <p role="alert" className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
                 Kolom wajib berikut tidak terdeteksi di file: {requiredMissing.join(", ")}. Server akan menolak file
-                ini — gunakan Download Template agar formatnya persis.
+                ini — gunakan Unduh Template agar formatnya persis.
               </p>
             )}
             <div className="overflow-x-auto mt-4">
@@ -454,7 +454,7 @@ export default function FindingsImport({ user }: { user: User }) {
                   onClick={() => downloadFailedRows(result.errors, parsed)}
                   className="btn-danger px-4"
                 >
-                  Download Hasil Gagal (Excel)
+                  Unduh Hasil Gagal (Excel)
                 </button>
               )}
             </div>

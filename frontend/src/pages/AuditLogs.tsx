@@ -56,7 +56,7 @@ export default function AuditLogs() {
   return (
     <div className="space-y-6 animate-fadeIn">
       <div className="flex flex-wrap justify-between items-center gap-3">
-        <h2 className="sr-only">Audit Trail</h2>
+        <h2 className="sr-only">Jejak Audit</h2>
         <span className="text-xs text-slate-300">{total} aktivitas</span>
       </div>
 

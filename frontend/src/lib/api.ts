@@ -74,7 +74,20 @@ export async function api<T = unknown>(
   }
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
-  const res = await fetch(url, { ...init, headers });
+  // Timeout 30 detik agar koneksi yang menggantung tidak membuat layar memuat selamanya.
+  // Hanya untuk helper JSON ini — unggah/unduh berkas besar tidak dibatasi di sini.
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = window.setTimeout(() => { timedOut = true; controller.abort(); }, 30000);
+  let res: Response;
+  try {
+    res = await fetch(url, { ...init, headers, signal: init.signal ?? controller.signal });
+  } catch (err) {
+    if (timedOut) throw new Error("Permintaan ke server terlalu lama (timeout 30 detik). Periksa koneksi lalu coba lagi.");
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
   return parseJsonResponse<T>(res);
 }
 

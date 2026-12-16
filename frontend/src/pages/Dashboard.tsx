@@ -5,7 +5,7 @@ import AppIcon, { type IconName } from "../components/icons";
 import StatusPill from "../components/StatusPill";
 import EmptyState from "../components/EmptyState";
 import { notify } from "../lib/toast";
-import type { DashboardData, Finding, User } from "../types";
+import type { DashboardData, User } from "../types";
 
 type ColorKey = "blue" | "red" | "amber" | "purple" | "green";
 
@@ -71,20 +71,14 @@ export default function Dashboard({ user }: { user: User }) {
 
   function exportCutoffCsv() {
     const sorted = [...monthlyCutoff].sort((a, b) => a.bulan.localeCompare(b.bulan));
-    const lines = [
-      "Bulan,Total Action Plan,Sudah Follow-up,Belum Follow-up,Dalam Proses,Terverifikasi,Persentase Terverifikasi (%)",
-      ...sorted.map((m) => {
+    saveCsv(
+      `laporan-cutoff-${sorted[sorted.length - 1]?.bulan || "snapshot"}.csv`,
+      ["Bulan", "Total Action Plan", "Sudah Follow-up", "Belum Follow-up", "Dalam Proses", "Terverifikasi", "Persentase Terverifikasi (%)"],
+      sorted.map((m) => {
         const pct = m.total > 0 ? Math.round((m.verified / m.total) * 100) : 0;
-        return `${m.bulan},${m.total},${m.followed_up},${m.not_followed_up},${m.on_progress},${m.verified},${pct}`;
+        return [m.bulan, m.total, m.followed_up, m.not_followed_up, m.on_progress, m.verified, pct];
       }),
-    ];
-    const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `laporan-cutoff-${sorted[sorted.length - 1]?.bulan || "snapshot"}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    );
   }
 
   async function downloadPptx() {
@@ -322,7 +316,7 @@ export default function Dashboard({ user }: { user: User }) {
           </div>
           <button
             onClick={() => navigate("/findings?due=overdue")}
-            className="flex items-center gap-1 text-amber-200 font-bold hover:text-amber-100 hover:underline text-xs uppercase tracking-wider whitespace-nowrap transition-colors"
+            className="flex min-h-[44px] items-center gap-1 px-2 text-amber-200 font-bold hover:text-amber-100 hover:underline text-xs uppercase tracking-wider whitespace-nowrap transition-colors"
           >
             Lihat <AppIcon name="arrowRight" className="h-4 w-4" />
           </button>
@@ -348,7 +342,7 @@ export default function Dashboard({ user }: { user: User }) {
               <div className="mt-1.5 text-[32px] font-bold leading-none tabular-nums text-white">
                 {kpiValue(kpi.key) || 0}
               </div>
-              <div className="mt-2 text-xs leading-relaxed text-slate-400">{kpi.hint}</div>
+              <div className="mt-2 text-xs leading-relaxed text-slate-400">{kpi.key === "waiting" && user.role !== "PIC" ? "Siap diperiksa Anda" : kpi.hint}</div>
               <span className="absolute right-4 top-4 text-slate-400 opacity-100 transition-opacity duration-200 group-hover:text-teal-300 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100">
                 <AppIcon name="arrowRight" className="h-4 w-4" />
               </span>
@@ -361,7 +355,7 @@ export default function Dashboard({ user }: { user: User }) {
       <Panel
         title={user.role === "PIC" ? "Worklist Saya (Prioritas)" : "Worklist Prioritas"}
         action={
-          <Link to="/findings" className="text-xs text-teal-400 hover:text-teal-300 hover:underline font-semibold transition-colors">
+          <Link to="/findings" className="inline-flex min-h-[44px] items-center px-2 text-xs text-teal-400 hover:text-teal-300 hover:underline font-semibold transition-colors">
             Lihat semua
           </Link>
         }
@@ -438,7 +432,7 @@ export default function Dashboard({ user }: { user: User }) {
         >
           <span>
             <span className="block text-sm font-bold text-white">Analisis &amp; Distribusi</span>
-            <span className="mt-0.5 block text-xs leading-relaxed text-slate-400">Prioritas, status, area, kategori &amp; level risiko, tren penyelesaian, kinerja PIC, dan aktivitas terbaru</span>
+            <span className="mt-0.5 block text-xs leading-relaxed text-slate-400">Prioritas, status, area, kategori &amp; level risiko, tren penyelesaian, dan kinerja PIC</span>
           </span>
           <span className={`shrink-0 transition-transform duration-200 ${showAnalysis ? "rotate-180" : ""}`}><AppIcon name="chevronDown" className="h-5 w-5 text-teal-300" /></span>
         </button>
@@ -613,12 +607,13 @@ function saveCsv(fileName: string, headers: string[], rows: unknown[][]) {
   a.href = url;
   a.download = fileName;
   a.click();
-  URL.revokeObjectURL(url);
+  // Jangan revoke langsung: sebagian browser membatalkan unduhan bila URL objek dicabut sebelum klik diproses.
+  window.setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
 function CsvButton({ onClick }: { onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} title="Unduh CSV panel ini" className="text-xs font-bold text-teal-300 transition-colors hover:text-teal-200 hover:underline">
+    <button type="button" onClick={onClick} title="Unduh CSV panel ini" className="inline-flex min-h-[44px] items-center px-2 text-xs font-bold text-teal-300 transition-colors hover:text-teal-200 hover:underline">
       CSV
     </button>
   );

@@ -65,16 +65,7 @@ app.get("/", async (c) => {
     [today, today, today, today, ...bindPlan]
   ).all<{ status: string; n: number; overdue_n: number; due_soon_n: number; on_track_n: number }>();
 
-  // 3. Temuan terbaru.
-  const recentPromise = runQuery(
-    c.env.DB,
-    `SELECT f.id, f.nomor, f.judul, f.prioritas, f.status, f.created_at
-       FROM findings f WHERE f.archived_at IS NULL ${scopeFinding}
-       ORDER BY f.created_at DESC LIMIT 5`,
-    bindFinding
-  ).all();
-
-  // 4. Snapshot cut-off bulanan.
+  // 3. Snapshot cut-off bulanan.
   // Auditor/Admin: pakai kolom ringkasan yang sudah dihitung saat snapshot dibuat
   // (total_action_plans, followed_up_count, dst.) — hanya membaca 6 baris,
   // bukan ribuan item. PIC tetap dihitung dari item miliknya sendiri.
@@ -177,28 +168,9 @@ app.get("/", async (c) => {
     bindFinding
   ).all<{ bulan: string; n: number }>();
 
-  const aktivitasPromise = runQuery(
-    c.env.DB,
-    `SELECT actor_nama, actor_role, activity_type, detail, created_at, finding_id FROM (
-       SELECT u.nama AS actor_nama, a.actor_role, a.activity_type, a.detail, a.created_at, f.id AS finding_id
-         FROM finding_activities a
-         JOIN users u ON u.id = a.actor_user_id
-         JOIN findings f ON f.id = a.finding_id
-         WHERE f.archived_at IS NULL ${scopeFinding}
-       UNION ALL
-       SELECT u.nama AS actor_nama, a.actor_role, a.activity_type, a.detail, a.created_at, ap.finding_id
-         FROM action_plan_activities a
-         JOIN users u ON u.id = a.actor_user_id
-         JOIN action_plans ap ON ap.id = a.action_plan_id
-         JOIN findings f ON f.id = ap.finding_id
-         WHERE ap.archived_at IS NULL AND f.archived_at IS NULL ${scopePlan}
-     ) ORDER BY created_at DESC LIMIT 8`,
-    [...bindFinding, ...bindPlan]
-  ).all<{ actor_nama: string; actor_role: string; activity_type: string; detail: string | null; created_at: string; finding_id: string }>();
-
-  const [findingsAgg, plansAgg, recentRows, monthlyRows, worklistRows, perAreaRows, perTipeRows, perRiskLevelRows, topPicRows, trenClosedRows, aktivitasRows] = await Promise.all([
-    findingsAggPromise, plansAggPromise, recentPromise, monthlyPromise, worklistPromise,
-    perAreaPromise, perTipePromise, perRiskLevelPromise, topPicPromise, trenClosedPromise, aktivitasPromise,
+  const [findingsAgg, plansAgg, monthlyRows, worklistRows, perAreaRows, perTipeRows, perRiskLevelRows, topPicRows, trenClosedRows] = await Promise.all([
+    findingsAggPromise, plansAggPromise, monthlyPromise, worklistPromise,
+    perAreaPromise, perTipePromise, perRiskLevelPromise, topPicPromise, trenClosedPromise,
   ]);
 
   const findings: Record<string, number> = {
@@ -213,18 +185,10 @@ app.get("/", async (c) => {
   const closed = findings.Closed || 0;
   const progressPercent = totalFindings > 0 ? Math.round((closed / totalFindings) * 100) : 0;
 
-  const action_plans: Record<string, number> = {
-    "Belum Jalan": 0, Jalan: 0, Selesai: 0, Terverifikasi: 0, "Perlu Perbaikan": 0,
-  };
   let overdueCount = 0;
-  const aging = { overdue: 0, due_soon: 0, on_track: 0 };
   for (const r of plansAgg.results ?? []) {
-    if (r.status in action_plans) action_plans[r.status] = r.n;
     if (r.status !== "Terverifikasi") {
       overdueCount += r.overdue_n;
-      aging.overdue += r.overdue_n;
-      aging.due_soon += r.due_soon_n;
-      aging.on_track += r.on_track_n;
     }
   }
 
@@ -236,17 +200,13 @@ app.get("/", async (c) => {
     overdue_count: overdueCount,
     findings,
     prioritas,
-    action_plans,
-    recent: recentRows.results ?? [],
     monthly_cutoff: monthlyRows.results ?? [],
-    aging,
     worklist: worklistRows.results ?? [],
     per_area: perAreaRows.results ?? [],
     per_tipe_risiko: perTipeRows.results ?? [],
     per_risk_level: perRiskLevelRows.results ?? [],
     top_pic: topPicRows.results ?? [],
     tren_closed: [...(trenClosedRows.results ?? [])].reverse(),
-    aktivitas_terbaru: aktivitasRows.results ?? [],
   });
 });
 

@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api, apiFetchBlob, apiResponse, saveBlob } from "../lib/api";
-import { createZip, createZipFromBlobs, uniqueZipNames } from "../lib/zip";
+import { createZipFromBlobs, uniqueZipNames } from "../lib/zip";
 import { notify } from "../lib/toast";
 import type { Role, User } from "../types";
 import ConfirmDialog from "../components/ConfirmDialog";
@@ -407,7 +407,7 @@ export default function AdminSettings({ user }: { user: User }) {
         <div>
           <label htmlFor="a-role" className="field-label">Role / Hak Akses</label>
           <select id="a-role" value={role} onChange={(e) => setRole(e.target.value as Role)} className={`${inputClass} select-chevron`}>
-            <option value="PIC">PIC (Auditee)</option>
+            <option value="PIC">PIC</option>
             <option value="Auditor">Internal Auditor</option>
             <option value="Admin">Administrator</option>
           </select>
@@ -594,7 +594,7 @@ export default function AdminSettings({ user }: { user: User }) {
                       <label className="flex min-h-[44px] cursor-pointer items-center justify-center">
                         <input
                           type="checkbox"
-                          className="h-5 w-5 accent-teal-400"
+                          className="h-6 w-6 accent-teal-400"
                           aria-label="Pilih semua bukti yang sudah diunduh"
                           checked={allEligibleSelected}
                           ref={(el) => { if (el) el.indeterminate = !allEligibleSelected && someEligibleSelected; }}
@@ -620,7 +620,7 @@ export default function AdminSettings({ user }: { user: User }) {
                           <label className="flex min-h-[44px] cursor-pointer items-center justify-center">
                             <input
                               type="checkbox"
-                              className="h-5 w-5 accent-teal-400"
+                              className="h-6 w-6 accent-teal-400"
                               aria-label={`Pilih ${row.file_name} untuk dihapus`}
                               checked={selectedIds.has(row.id)}
                               onChange={() => toggleSelect(row.id)}

@@ -18,11 +18,9 @@ export function crc32(bytes: Uint8Array): number {
 }
 
 const textEncoder = new TextEncoder();
-const DOS_EPOCH = { year: 1980, month: 1, day: 1, hours: 0, minutes: 0, seconds: 0 };
 
 function dosDateTime(date: Date) {
   const clampedYear = Math.min(2107, Math.max(1980, date.getFullYear()));
-  const year = clampedYear || DOS_EPOCH.year;
   const time = ((date.getHours() || 0) << 11) | ((date.getMinutes() || 0) << 5) | Math.floor((date.getSeconds() || 0) / 2);
   const day = (((clampedYear - 1980) & 0x7f) << 9) | (((date.getMonth() + 1) || 1) << 5) | (date.getDate() || 1);
   return { time, day };

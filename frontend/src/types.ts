@@ -127,8 +127,6 @@ export type DashboardData = {
   overdue_count: number;
   findings: Record<string, number>;
   prioritas: Record<string, number>;
-  action_plans: Record<string, number>;
-  recent: Finding[];
   monthly_cutoff: { bulan: string; total: number; followed_up: number; not_followed_up: number; on_progress: number; verified: number }[];
   worklist?: {
     id: string;
@@ -146,14 +144,6 @@ export type DashboardData = {
   per_risk_level?: { label: string; n: number }[];
   top_pic?: { pic_id: string; nama: string; total: number; verified: number; overdue: number }[];
   tren_closed?: { bulan: string; n: number }[];
-  aktivitas_terbaru?: {
-    actor_nama: string;
-    actor_role: string;
-    activity_type: string;
-    detail: string | null;
-    created_at: string;
-    finding_id: string;
-  }[];
 };
 
 export type AuditLog = {

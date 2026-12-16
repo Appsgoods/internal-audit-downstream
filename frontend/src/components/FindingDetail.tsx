@@ -303,9 +303,13 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
       return;
     }
     setPlanFormBusy(true);
+    // Pecah plan dibuat berurutan per baris (belum ada endpoint atomik di backend).
+    // Hitung yang berhasil agar kegagalan di tengah tidak ditelan diam-diam / berujung dobel saat dicoba ulang.
+    let created = 0;
     try {
       for (const row of splitRows) {
         await api(`/api/findings/${findingId}/action-plans`, { method: "POST", body: JSON.stringify(row) });
+        created += 1;
       }
       const originalEvidence = (finding?.evidence_files ?? []).filter((ev) => ev.action_plan_id === splitPlan.id).length;
       const shouldArchive = user.role === "Admin" && splitPlan.status === "Belum Jalan" && originalEvidence === 0;
@@ -318,9 +322,14 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
       setSplitPlan(null);
       await loadData();
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : "Gagal memecah Action Plan");
-      setSplitPlan(null);
-      await loadData();
+      if (created > 0) {
+        notify.error(`Pemecahan berhenti di tengah: ${created} dari ${splitRows.length} action plan sudah dibuat. Periksa daftar action plan sebelum mencoba lagi agar tidak dobel.`);
+        setSplitPlan(null);
+        await loadData();
+      } else {
+        // Belum ada baris yang dibuat — modal tetap terbuka agar bisa diperbaiki dan dicoba lagi.
+        notify.error(err instanceof Error ? err.message : "Gagal memecah Action Plan");
+      }
     } finally {
       setPlanFormBusy(false);
     }
@@ -387,7 +396,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
       await apiUpload("/api/evidence/upload", formData);
       notify.success("Bukti berhasil diunggah");
       await loadData();
-    } catch (err) { notify.error(err instanceof Error ? err.message : "Gagal upload file"); }
+    } catch (err) { notify.error(err instanceof Error ? err.message : "Gagal mengunggah berkas"); }
     finally {
       setUploading(null); setActivePlanId(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -498,7 +507,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
         <nav aria-label="Bagian detail temuan" className="sticky top-0 z-10 flex shrink-0 gap-2 overflow-x-auto border-b border-white/10 bg-surface px-4 py-2 print:hidden lg:px-8">
           {[
             ["Ringkasan", "detail-ringkas"],
-            ...(canReview ? [["Verifikasi", "detail-verifikasi"]] : []),
+            ...(canReview ? [["Verifikasi Temuan", "detail-verifikasi"]] : []),
             ["Action Plan", "detail-actionplan"],
             ["Riwayat", "detail-riwayat"],
             ...(user.role !== "PIC" ? [["Versi", "detail-versi"]] : []),
@@ -986,6 +995,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                     <textarea
                       rows={2}
                       maxLength={5000}
+                      aria-label={editingCommentId ? "Edit komentar" : "Tulis komentar atau balasan"}
                       placeholder={editingCommentId ? "Edit komentar..." : "Tulis komentar atau balasan..."}
                       value={newComment}
                       onChange={(e) => setNewComment(e.target.value)}
