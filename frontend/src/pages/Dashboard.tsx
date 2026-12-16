@@ -25,7 +25,7 @@ const KPI_CARDS: {
 }[] = [
   { key: "total", label: "Total Temuan", icon: "layers", color: "blue", hint: "Semua temuan aktif", filter: "" },
   { key: "open", label: "Belum Closed", icon: "clock", color: "red", hint: "Masih dalam proses", filter: "open" },
-  { key: "overdue", label: "Overdue", icon: "alert", color: "amber", hint: "Lewat target tanggal", filter: "overdue" },
+  { key: "overdue", label: "Overdue (Action Plan)", icon: "alert", color: "amber", hint: "Action plan lewat target tanggal, belum terverifikasi", filter: "overdue" },
   { key: "waiting", label: "Menunggu Verifikasi", icon: "eye", color: "purple", hint: "Menunggu auditor", filter: "Menunggu Verifikasi" },
   { key: "closed", label: "Closed", icon: "check", color: "green", hint: "Selesai diverifikasi", filter: "Closed" },
 ];
@@ -236,6 +236,9 @@ export default function Dashboard({ user }: { user: User }) {
                   <div className="text-sm font-semibold text-slate-200 truncate">{w.judul}</div>
                   <div className="text-xs text-slate-300 truncate">{w.tindakan}</div>
                   <div className="text-xs text-slate-400 mt-0.5">Target: {w.target_tanggal}</div>
+                  {user.role !== "PIC" && w.pic_nama && (
+                    <div className="text-xs text-slate-400">PIC: {w.pic_nama}</div>
+                  )}
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
                   {w.days_overdue > 0 && (
@@ -287,6 +290,7 @@ export default function Dashboard({ user }: { user: User }) {
         action={
           monthlyCutoff.length > 0 ? (
             <div className="flex flex-wrap gap-2 print:hidden">
+              <Link to="/cutoff" className="btn-secondary px-4">Semua Riwayat</Link>
               <button type="button" onClick={() => window.print()} className="btn-secondary px-4">Cetak Laporan</button>
               <button type="button" onClick={exportCutoffCsv} className="btn-primary px-4">Export CSV</button>
             </div>

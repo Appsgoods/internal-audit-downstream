@@ -34,6 +34,13 @@ app.get("/", async (c) => {
   const part = (type: string) => dateParts.find((item) => item.type === type)?.value || "";
   const today = `${part("year")}-${part("month")}-${part("day")}`;
 
+  // Halaman riwayat cut-off meminta lebih dari 6 periode terakhir;
+  // default tetap 6 agar dashboard utama tetap ringan, maksimum 60.
+  const rawCutoffLimit = Number(c.req.query("cutoff_limit") || 6);
+  const cutoffLimit = Number.isFinite(rawCutoffLimit)
+    ? Math.min(60, Math.max(1, Math.floor(rawCutoffLimit)))
+    : 6;
+
   // 1. Semua agregasi findings dalam satu pemindaian (status + prioritas).
   const findingsAggPromise = runQuery(
     c.env.DB,
@@ -77,7 +84,7 @@ app.get("/", async (c) => {
         `WITH latest AS (
             SELECT id, period FROM monthly_cutoffs
             WHERE generation_status = 'Selesai'
-            ORDER BY period DESC LIMIT 6
+            ORDER BY period DESC LIMIT ${cutoffLimit}
           )
           SELECT latest.period AS bulan,
                  COUNT(mci.action_plan_id) AS total,
@@ -98,7 +105,7 @@ app.get("/", async (c) => {
                 verified_in_period_count AS verified
            FROM monthly_cutoffs
            WHERE generation_status = 'Selesai'
-           ORDER BY period DESC LIMIT 6`,
+           ORDER BY period DESC LIMIT ${cutoffLimit}`,
         []
       ).all<{ bulan: string; total: number; followed_up: number; not_followed_up: number; on_progress: number; verified: number }>();
 
@@ -106,9 +113,11 @@ app.get("/", async (c) => {
   const worklistPromise = runQuery(
     c.env.DB,
     `SELECT ap.id, ap.finding_id, f.judul, f.prioritas, ap.tindakan, ap.status, ap.target_tanggal,
+            u.nama AS pic_nama,
             CAST(julianday(?) - julianday(ap.target_tanggal) AS INTEGER) AS days_overdue
        FROM action_plans ap
        JOIN findings f ON f.id = ap.finding_id
+       JOIN users u ON u.id = ap.pic_id
        WHERE ap.archived_at IS NULL AND f.archived_at IS NULL AND ap.status != 'Terverifikasi' ${scopePlan}
        ORDER BY (ap.target_tanggal < ?) DESC, ap.target_tanggal ASC LIMIT 10`,
     [today, ...bindPlan, today]

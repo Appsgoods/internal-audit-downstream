@@ -136,6 +136,7 @@ export type DashboardData = {
     tindakan: string;
     status: string;
     target_tanggal: string;
+    pic_nama?: string;
     days_overdue: number;
   }[];
 };

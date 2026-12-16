@@ -228,7 +228,7 @@ export default function FindingsList({ user }: { user: User }) {
     setSearchParams(next, { replace: true });
   }
   const activeChips: { key: string; label: string; keys: string[] }[] = [
-    ...(status ? [{ key: "status", label: `Status: ${status === "open" ? "Belum Closed" : status === "overdue" ? "Overdue" : status}`, keys: ["status"] }] : []),
+    ...(status ? [{ key: "status", label: `Status: ${status === "open" ? "Belum Closed" : status === "overdue" ? "Overdue (Action Plan)" : status}`, keys: ["status"] }] : []),
     ...(prioritas ? [{ key: "prioritas", label: `Prioritas: ${prioritas}`, keys: ["prioritas"] }] : []),
     ...(planStatus ? [{ key: "plan_status", label: `Action Plan: ${planStatus}`, keys: ["plan_status"] }] : []),
     ...(due ? [{ key: "due", label: `Jatuh tempo: ${due === "overdue" ? "Overdue" : due === "soon" ? "≤ 7 hari" : "On track"}`, keys: ["due"] }] : []),
@@ -332,7 +332,7 @@ export default function FindingsList({ user }: { user: User }) {
           >
           <option value="">Semua Status</option>
           <option value="open">Belum Closed</option>
-          <option value="overdue">Overdue</option>
+          <option value="overdue">Overdue (Action Plan)</option>
           <option value="Open">Open</option>
           <option value="In Progress">In Progress</option>
           <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>

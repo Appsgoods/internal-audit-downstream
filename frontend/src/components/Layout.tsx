@@ -23,6 +23,7 @@ type NavGroup = (typeof NAV_GROUPS)[number];
 const NAV_ITEMS: { to: string; label: string; icon: IconName; end: boolean; group: NavGroup; roles: string[] }[] = [
   { to: "/", label: "Dashboard", icon: "grid", end: true, group: "Ringkasan", roles: ["Admin", "Auditor", "PIC"] },
   { to: "/findings", label: "Temuan", icon: "list", end: false, group: "Ringkasan", roles: ["Admin", "Auditor", "PIC"] },
+  { to: "/cutoff", label: "Cut-off Bulanan", icon: "history", end: false, group: "Ringkasan", roles: ["Admin", "Auditor", "PIC"] },
   { to: "/findings/import", label: "Import Temuan", icon: "upload", end: false, group: "Sistem", roles: ["Admin", "Auditor"] },
   { to: "/audit-logs", label: "Audit Log", icon: "fileText", end: false, group: "Sistem", roles: ["Admin", "Auditor"] },
   { to: "/admin", label: "Admin", icon: "sliders", end: false, group: "Sistem", roles: ["Admin"] },
@@ -31,6 +32,7 @@ const NAV_ITEMS: { to: string; label: string; icon: IconName; end: boolean; grou
 const PAGE_META: Record<string, { title: string; subtitle: string }> = {
   "/": { title: "Executive Dashboard", subtitle: "Ringkasan kondisi tindak lanjut audit" },
   "/findings": { title: "Daftar Temuan", subtitle: "Kelola temuan audit dan action plan" },
+  "/cutoff": { title: "Riwayat Cut-off Bulanan", subtitle: "Seluruh snapshot cut-off dan sumber datanya" },
   "/findings/import": { title: "Import Temuan", subtitle: "Import massal temuan dari Excel / CSV" },
   "/audit-logs": { title: "Audit Trail", subtitle: "Rekam jejak seluruh aktivitas sistem" },
   "/admin": { title: "Admin Settings", subtitle: "Kelola user dan pengaturan sistem" },
