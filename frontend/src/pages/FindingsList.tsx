@@ -17,12 +17,12 @@ export default function FindingsList({ user }: { user: User }) {
   const canDelete = user.role === "Admin";
   const [searchParams, setSearchParams] = useSearchParams();
   const urlStatus = searchParams.get("status") || "";
-  // Filter turunan dashboard (prioritas, status action plan, jatuh tempo, matriks risiko)
+  // Filter turunan dashboard (prioritas, status action plan, jatuh tempo, snapshot cut-off)
   const urlPrioritas = searchParams.get("prioritas") || "";
   const urlPlanStatus = searchParams.get("plan_status") || "";
   const urlDue = searchParams.get("due") || "";
-  const urlLikelihood = searchParams.get("likelihood") || "";
-  const urlImpact = searchParams.get("impact") || "";
+  const urlCutoff = searchParams.get("cutoff") || "";
+  const urlCutoffGroup = searchParams.get("cutoff_group") || "";
 
   const [items, setItems] = useState<Finding[]>([]);
   const [page, setPage] = useState(1);
@@ -35,8 +35,8 @@ export default function FindingsList({ user }: { user: User }) {
   const [prioritas, setPrioritas] = useState(urlPrioritas);
   const [planStatus, setPlanStatus] = useState(urlPlanStatus);
   const [due, setDue] = useState(urlDue);
-  const [likelihood, setLikelihood] = useState(urlLikelihood);
-  const [impact, setImpact] = useState(urlImpact);
+  const [cutoff, setCutoff] = useState(urlCutoff);
+  const [cutoffGroup, setCutoffGroup] = useState(urlCutoffGroup);
   
   const [showArchived, setShowArchived] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -67,8 +67,8 @@ export default function FindingsList({ user }: { user: User }) {
       if (prioritas) params.set("prioritas", prioritas);
       if (planStatus) params.set("plan_status", planStatus);
       if (due) params.set("due", due);
-      if (likelihood) params.set("likelihood", likelihood);
-      if (impact) params.set("impact", impact);
+      if (cutoff) params.set("cutoff", cutoff);
+      if (cutoff && cutoffGroup) params.set("cutoff_group", cutoffGroup);
       if (showArchived) params.set("archived", "1");
       
       const res = await api<ListResponse>(`/api/findings?${params.toString()}`);
@@ -84,7 +84,7 @@ export default function FindingsList({ user }: { user: User }) {
     }
   }
 
-  useEffect(() => { load(); }, [page, status, prioritas, planStatus, due, likelihood, impact, appliedQ, showArchived]);
+  useEffect(() => { load(); }, [page, status, prioritas, planStatus, due, cutoff, cutoffGroup, appliedQ, showArchived]);
   useEffect(() => {
     const open = searchParams.get("open");
     if (open) setSelectedId(open);
@@ -106,10 +106,10 @@ export default function FindingsList({ user }: { user: User }) {
     setPrioritas(urlPrioritas);
     setPlanStatus(urlPlanStatus);
     setDue(urlDue);
-    setLikelihood(urlLikelihood);
-    setImpact(urlImpact);
+    setCutoff(urlCutoff);
+    setCutoffGroup(urlCutoffGroup);
     setPage(1);
-  }, [urlPrioritas, urlPlanStatus, urlDue, urlLikelihood, urlImpact]);
+  }, [urlPrioritas, urlPlanStatus, urlDue, urlCutoff, urlCutoffGroup]);
 
   // Tomb "Temuan Baru" di topbar membuka form tambah (sekali pakai, lalu parameter dibersihkan)
   useEffect(() => {
@@ -182,8 +182,8 @@ export default function FindingsList({ user }: { user: User }) {
       if (prioritas) params.set("prioritas", prioritas);
       if (planStatus) params.set("plan_status", planStatus);
       if (due) params.set("due", due);
-      if (likelihood) params.set("likelihood", likelihood);
-      if (impact) params.set("impact", impact);
+      if (cutoff) params.set("cutoff", cutoff);
+      if (cutoff && cutoffGroup) params.set("cutoff_group", cutoffGroup);
       if (showArchived) params.set("archived", "1");
       const query = params.toString();
       await apiDownload(
@@ -216,7 +216,7 @@ export default function FindingsList({ user }: { user: User }) {
     ...(prioritas ? [{ key: "prioritas", label: `Prioritas: ${prioritas}`, keys: ["prioritas"] }] : []),
     ...(planStatus ? [{ key: "plan_status", label: `Action Plan: ${planStatus}`, keys: ["plan_status"] }] : []),
     ...(due ? [{ key: "due", label: `Jatuh tempo: ${due === "overdue" ? "Overdue" : due === "soon" ? "≤ 7 hari" : "On track"}`, keys: ["due"] }] : []),
-    ...(likelihood || impact ? [{ key: "risk", label: `Risiko L×I: ${likelihood || "–"}×${impact || "–"}`, keys: ["likelihood", "impact"] }] : []),
+    ...(cutoff ? [{ key: "cutoff", label: `Sumber cut-off ${formatBulan(cutoff)}${cutoffGroupLabel(cutoffGroup)}`, keys: ["cutoff", "cutoff_group"] }] : []),
   ];
 
   return (
@@ -344,7 +344,7 @@ export default function FindingsList({ user }: { user: User }) {
           ))}
           <button
             type="button"
-            onClick={() => clearParams(["status", "prioritas", "plan_status", "due", "likelihood", "impact"])}
+            onClick={() => clearParams(["status", "prioritas", "plan_status", "due", "cutoff", "cutoff_group"])}
             className="inline-flex min-h-[36px] items-center px-2 text-xs font-semibold text-slate-300 transition-colors hover:text-white"
           >
             Hapus semua
@@ -524,6 +524,27 @@ export default function FindingsList({ user }: { user: User }) {
       />
     </div>
   );
+}
+
+const MONTHS_ID = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+
+/** "2026-11" -> "November 2026" (fallback: teks asli bila format tak dikenal). */
+function formatBulan(period: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(period || "");
+  if (!match) return period;
+  const month = MONTHS_ID[Number(match[2]) - 1];
+  return month ? `${month} ${match[1]}` : period;
+}
+
+/** Label kelompok snapshot untuk chip filter, mis. " • Terverifikasi saat cut-off". */
+function cutoffGroupLabel(group: string): string {
+  switch (group) {
+    case "followed": return " • Sudah follow-up saat cut-off";
+    case "not_followed": return " • Belum follow-up saat cut-off";
+    case "on_progress": return " • Dalam proses saat cut-off";
+    case "verified": return " • Terverifikasi saat cut-off";
+    default: return "";
+  }
 }
 
 /* ---- KOMPONEN FORM LENGKAP ---- */

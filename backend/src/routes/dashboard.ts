@@ -10,8 +10,8 @@ function runQuery(db: D1Database, sql: string, binds: unknown[]) {
 
 /*
  * Endpoint dashboard dioptimalkan untuk kuota paket gratis Cloudflare:
- * - Agregasi findings digabung dalam SATU pemindaian tabel (status, prioritas,
- *   dan matriks risiko dihitung sekaligus di memori), bukan tiga query GROUP BY.
+ * - Agregasi findings digabung dalam SATU pemindaian tabel (status dan
+ *   prioritas dihitung sekaligus di memori), bukan dua query GROUP BY.
  * - Agregasi action plans juga satu pemindaian (status, overdue, aging).
  * - Kelima query independen dijalankan paralel dengan Promise.all.
  * Bentuk respons tidak berubah.
@@ -34,15 +34,15 @@ app.get("/", async (c) => {
   const part = (type: string) => dateParts.find((item) => item.type === type)?.value || "";
   const today = `${part("year")}-${part("month")}-${part("day")}`;
 
-  // 1. Semua agregasi findings dalam satu pemindaian (status + prioritas + matriks risiko).
+  // 1. Semua agregasi findings dalam satu pemindaian (status + prioritas).
   const findingsAggPromise = runQuery(
     c.env.DB,
-    `SELECT f.status, f.prioritas, f.likelihood, f.impact, COUNT(*) AS n
+    `SELECT f.status, f.prioritas, COUNT(*) AS n
        FROM findings f
        WHERE f.archived_at IS NULL ${scopeFinding}
-       GROUP BY f.status, f.prioritas, f.likelihood, f.impact`,
+       GROUP BY f.status, f.prioritas`,
     bindFinding
-  ).all<{ status: string; prioritas: string; likelihood: number | null; impact: number | null; n: number }>();
+  ).all<{ status: string; prioritas: string; n: number }>();
 
   // 2. Semua agregasi action plans dalam satu pemindaian (status + overdue + aging).
   const plansAggPromise = runQuery(
@@ -122,16 +122,9 @@ app.get("/", async (c) => {
     Open: 0, "In Progress": 0, "Menunggu Verifikasi": 0, "Perlu Perbaikan": 0, Closed: 0,
   };
   const prioritas: Record<string, number> = { Tinggi: 0, Sedang: 0, Rendah: 0 };
-  const riskMap = new Map<string, { likelihood: number; impact: number; n: number }>();
   for (const r of findingsAgg.results ?? []) {
     if (r.status in findings) findings[r.status] += r.n;
     if (r.prioritas in prioritas) prioritas[r.prioritas] += r.n;
-    if (r.likelihood != null && r.impact != null) {
-      const key = `${r.likelihood}|${r.impact}`;
-      const existing = riskMap.get(key);
-      if (existing) existing.n += r.n;
-      else riskMap.set(key, { likelihood: Number(r.likelihood), impact: Number(r.impact), n: r.n });
-    }
   }
   const totalFindings = Object.values(findings).reduce((s, n) => s + n, 0);
   const closed = findings.Closed || 0;
@@ -164,7 +157,6 @@ app.get("/", async (c) => {
     recent: recentRows.results ?? [],
     monthly_cutoff: monthlyRows.results ?? [],
     aging,
-    risk_matrix: [...riskMap.values()],
     worklist: worklistRows.results ?? [],
   });
 });

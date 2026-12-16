@@ -128,7 +128,6 @@ export type DashboardData = {
   recent: Finding[];
   monthly_cutoff: { bulan: string; total: number; followed_up: number; not_followed_up: number; on_progress: number; verified: number }[];
   aging?: { overdue: number; due_soon: number; on_track: number };
-  risk_matrix?: { likelihood: number; impact: number; n: number }[];
   worklist?: {
     id: string;
     finding_id: string;

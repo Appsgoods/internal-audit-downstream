@@ -103,7 +103,7 @@ function buildFindingFilters(
   }
 
   // Filter turunan dari dashboard: status action plan, kelompok jatuh tempo,
-  // dan sel matriks risiko. Untuk PIC selalu dibatasi action plan miliknya.
+  // dan snapshot cut-off bulanan. Untuk PIC selalu dibatasi miliknya sendiri.
   const planStatus = getQuery("plan_status") || "";
   if (planStatus) {
     if (!PLAN_STATUSES.includes(planStatus)) return { error: "Filter status action plan tidak valid", whereSql: "", binds: [] };
@@ -138,13 +138,31 @@ function buildFindingFilters(
     if (user.role === "PIC") binds.push(user.id);
   }
 
-  for (const [param, column] of [["likelihood", "f.likelihood"], ["impact", "f.impact"]] as const) {
-    const raw = getQuery(param) || "";
-    if (!raw) continue;
-    const value = Number(raw);
-    if (!Number.isInteger(value) || value < 1 || value > 5) return { error: `Filter ${param} tidak valid`, whereSql: "", binds: [] };
-    where.push(`${column} = ?`);
-    binds.push(value);
+  // Filter sumber data snapshot cut-off bulanan: temuan yang action plan-nya
+  // tercatat di monthly_cutoff_items periode tsb. cutoff_group membatasi
+  // kelompok status SAAT cut-off (tersimpan di snapshot), bukan status kini:
+  // followed/not_followed -> followup_flag, on_progress -> is_on_progress,
+  // verified -> status_at_cutoff = 'Terverifikasi'.
+  const cutoff = getQuery("cutoff") || "";
+  if (cutoff) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(cutoff)) return { error: "Filter cut-off tidak valid", whereSql: "", binds: [] };
+    const cutoffGroup = getQuery("cutoff_group") || "";
+    const groupCondition =
+      cutoffGroup === "followed" ? "AND mci.followup_flag = 'Sudah'"
+      : cutoffGroup === "not_followed" ? "AND mci.followup_flag = 'Belum'"
+      : cutoffGroup === "on_progress" ? "AND mci.is_on_progress = 1"
+      : cutoffGroup === "verified" ? "AND mci.status_at_cutoff = 'Terverifikasi'"
+      : "";
+    if (!["", "followed", "not_followed", "on_progress", "verified"].includes(cutoffGroup))
+      return { error: "Filter kelompok cut-off tidak valid", whereSql: "", binds: [] };
+    where.push(`EXISTS (
+      SELECT 1 FROM monthly_cutoffs mc
+      JOIN monthly_cutoff_items mci ON mci.monthly_cutoff_id = mc.id
+      WHERE mc.period = ? AND mc.generation_status = 'Selesai' AND mci.finding_id = f.id
+      ${groupCondition}${user.role === "PIC" ? " AND mci.pic_id = ?" : ""}
+    )`);
+    binds.push(cutoff);
+    if (user.role === "PIC") binds.push(user.id);
   }
 
   if (user.role === "PIC") {

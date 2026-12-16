@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import AppIcon, { type IconName } from "../components/icons";
@@ -143,7 +143,7 @@ export default function Dashboard({ user }: { user: User }) {
         })}
       </div>
 
-      {/* AGING + RISK MATRIX */}
+      {/* AGING + PANDUAN PRIORITAS */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <Panel title="Aging Action Plan Aktif">
           {(() => {
@@ -297,56 +297,70 @@ export default function Dashboard({ user }: { user: User }) {
         </Panel>
       </div>
 
-      {/* RISK MATRIX */}
-      <Panel
-        title="Matriks Risiko (Likelihood × Impact)"
-        action={
-          <Link to="/findings" className="text-xs text-teal-400 hover:text-teal-300 hover:underline font-semibold transition-colors">
-            Lihat semua
-          </Link>
-        }
-      >
-        <RiskMatrix
-          matrix={data.risk_matrix || []}
-          onSelect={(l, i) => navigate(`/findings?likelihood=${l}&impact=${i}`)}
-        />
-      </Panel>
-
-      {/* MONTHLY CUT-OFF PANEL */}
-      <Panel
-        title="Snapshot Cut-off Bulanan (Status Action Plan)"
-        action={
-          <Link to="/findings" className="text-xs text-teal-400 hover:text-teal-300 hover:underline font-semibold transition-colors">
-            Lihat temuan
-          </Link>
-        }
-      >
+      {/* MONTHLY CUT-OFF PANEL — klik kartu/angka untuk membuka sumber data snapshot */}
+      <Panel title="Snapshot Cut-off Bulanan (Status Action Plan)">
         {monthlyCutoff.length === 0 ? (
           <div className="text-center py-6 text-slate-400 text-sm">Belum ada snapshot cut-off. Data pertama akan terbentuk otomatis pada awal bulan berikutnya.</div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {monthlyCutoff.map((m) => {
-              const pct = m.total > 0 ? Math.round((m.verified / m.total) * 100) : 0;
-              return (
-                <div key={m.bulan} className="rounded-xl border border-white/[0.06] bg-white/[0.03] p-4">
-                  <div className="mb-3 flex items-baseline justify-between gap-2">
-                    <span className="text-sm font-bold text-white">{m.bulan}</span>
-                    <span className="text-lg font-bold tabular-nums text-teal-300">{pct}%</span>
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {monthlyCutoff.map((m) => {
+                const pct = m.total > 0 ? Math.round((m.verified / m.total) * 100) : 0;
+                const label = formatBulan(m.bulan);
+                const rows = [
+                  { label: "Total Action Plan", value: m.total, group: "", valueCls: "text-white" },
+                  { label: "Sudah follow-up", value: m.followed_up, group: "followed", valueCls: "text-teal-300" },
+                  { label: "Belum follow-up", value: m.not_followed_up, group: "not_followed", valueCls: "text-amber-300" },
+                  { label: "Dalam proses", value: m.on_progress, group: "on_progress", valueCls: "text-blue-300" },
+                  { label: "Terverifikasi", value: m.verified, group: "verified", valueCls: "text-emerald-300" },
+                ];
+                const openCutoff = (group = "") =>
+                  navigate(`/findings?cutoff=${encodeURIComponent(m.bulan)}${group ? `&cutoff_group=${group}` : ""}`);
+                return (
+                  <div
+                    key={m.bulan}
+                    className="rounded-xl border border-white/[0.06] bg-white/[0.03] p-4 transition-colors hover:border-teal-300/30"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => openCutoff()}
+                      title={`Lihat sumber data cut-off ${label}`}
+                      className="-mx-2 -mt-1 block w-[calc(100%+1rem)] rounded-lg px-2 py-1 text-left transition-colors hover:bg-white/[0.04]"
+                    >
+                      <span className="mb-3 flex items-baseline justify-between gap-2">
+                        <span className="text-sm font-bold text-white">{label}</span>
+                        <span className="flex items-baseline gap-1.5">
+                          <span className="text-lg font-bold tabular-nums text-teal-300">{pct}%</span>
+                          <AppIcon name="arrowRight" className="h-4 w-4 translate-y-0.5 text-slate-500" />
+                        </span>
+                      </span>
+                      <span className="block h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`Terverifikasi ${label}`}>
+                        <span className="block h-full rounded-full bg-teal-400 transition-all duration-500" style={{ width: `${pct}%` }} />
+                      </span>
+                    </button>
+                    <div className="mt-2 space-y-0.5 text-xs">
+                      {rows.map((r) => (
+                        <button
+                          key={r.label}
+                          type="button"
+                          onClick={() => openCutoff(r.group)}
+                          title={`Lihat temuan ${r.label.toLowerCase()} pada cut-off ${label}`}
+                          className="-mx-2 flex min-h-[32px] w-[calc(100%+1rem)] items-center justify-between gap-2 rounded-lg px-2 py-1 text-left transition-colors hover:bg-white/[0.04]"
+                        >
+                          <span className="text-slate-300">{r.label}</span>
+                          <strong className={`tabular-nums ${r.valueCls}`}>{r.value}</strong>
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="mb-4 h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`Terverifikasi ${m.bulan}`}>
-                    <div className="h-full rounded-full bg-teal-400 transition-all duration-500" style={{ width: `${pct}%` }} />
-                  </div>
-                  <div className="space-y-1.5 text-xs">
-                    <div className="flex justify-between text-slate-300"><span>Total Action Plan</span><strong className="text-white">{m.total}</strong></div>
-                    <div className="flex justify-between text-slate-300"><span>Sudah follow-up</span><strong className="text-teal-300">{m.followed_up}</strong></div>
-                    <div className="flex justify-between text-slate-300"><span>Belum follow-up</span><strong className="text-amber-300">{m.not_followed_up}</strong></div>
-                    <div className="flex justify-between text-slate-300"><span>Dalam proses</span><strong className="text-blue-300">{m.on_progress}</strong></div>
-                    <div className="flex justify-between text-slate-300"><span>Terverifikasi</span><strong className="text-emerald-300">{m.verified}</strong></div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+            <p className="mt-3 text-xs text-slate-400">
+              Klik kartu bulan atau angka untuk membuka daftar temuan sumber data snapshot cut-off tersebut.
+              Filter mengikuti status action plan <em>saat cut-off</em>, bukan status temuan saat ini.
+            </p>
+          </>
         )}
       </Panel>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -482,50 +496,14 @@ function DistributionBars({
   );
 }
 
-function RiskMatrix({ matrix, onSelect }: { matrix: { likelihood: number; impact: number; n: number }[]; onSelect: (likelihood: number, impact: number) => void }) {
-  const byKey = new Map(matrix.map((m) => [`${m.likelihood}|${m.impact}`, m.n]));
-  const axis = [5, 4, 3, 2, 1];
-  function cellClass(l: number, i: number, n: number) {
-    if (n === 0) return "border-white/[0.06] bg-white/[0.02] text-slate-500";
-    const score = l * i;
-    if (score >= 15) return "border-red-400/40 bg-red-400/15 text-red-200 hover:bg-red-400/25";
-    if (score >= 8) return "border-amber-400/40 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25";
-    if (score >= 4) return "border-teal-400/30 bg-teal-400/10 text-teal-200 hover:bg-teal-400/20";
-    return "border-white/10 bg-white/[0.05] text-slate-200 hover:bg-white/10";
-  }
-  return (
-    <div className="overflow-x-auto">
-      <div className="min-w-[340px]">
-        <div className="grid grid-cols-[2rem_repeat(5,minmax(3.5rem,1fr))] gap-1.5">
-          <span />
-          {[1, 2, 3, 4, 5].map((i) => (
-            <span key={i} className="pb-1 text-center text-xs font-bold text-slate-400">Dampak {i}</span>
-          ))}
-          {axis.map((l) => (
-            <Fragment key={l}>
-              <span className="flex items-center justify-center text-xs font-bold text-slate-400">L{l}</span>
-              {[1, 2, 3, 4, 5].map((i) => {
-                const n = byKey.get(`${l}|${i}`) || 0;
-                return (
-                  <button
-                    key={`${l}-${i}`}
-                    type="button"
-                    disabled={n === 0}
-                    onClick={() => onSelect(l, i)}
-                    title={n > 0 ? `Lihat ${n} temuan — Likelihood ${l}, Impact ${i}` : `Likelihood ${l}, Impact ${i}: tidak ada temuan`}
-                    className={`min-h-[44px] rounded-lg border text-sm font-bold tabular-nums transition-colors ${cellClass(l, i, n)} ${n === 0 ? "cursor-default" : ""}`}
-                  >
-                    {n}
-                  </button>
-                );
-              })}
-            </Fragment>
-          ))}
-        </div>
-        <p className="mt-3 text-xs text-slate-400">Klik sel berisi angka untuk membuka daftar temuan pada kombinasi risiko tersebut. Warna mengikuti skor Likelihood × Impact.</p>
-      </div>
-    </div>
-  );
+const MONTHS_ID = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+
+/** "2026-11" -> "November 2026" (fallback: teks asli bila format tak dikenal). */
+function formatBulan(period: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(period || "");
+  if (!match) return period;
+  const month = MONTHS_ID[Number(match[2]) - 1];
+  return month ? `${month} ${match[1]}` : period;
 }
 
 function SkeletonDashboard() {
