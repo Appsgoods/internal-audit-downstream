@@ -351,7 +351,7 @@ export default function FindingsList({ user }: { user: User }) {
             disabled={exporting}
             className="btn-secondary"
           >
-            {exporting ? "Mengekspor…" : "Export CSV"}
+            {exporting ? "Mengunduh…" : "Unduh CSV"}
           </button>
           <button
             onClick={() => void downloadApExport(false)}
@@ -359,7 +359,7 @@ export default function FindingsList({ user }: { user: User }) {
             className="btn-secondary"
             title="Unduh seluruh action plan (mengikuti filter PIC aktif)"
           >
-            Export Action Plan
+            Unduh Action Plan
           </button>
           <button
             onClick={() => void downloadApExport(true)}
@@ -367,7 +367,7 @@ export default function FindingsList({ user }: { user: User }) {
             className="btn-secondary"
             title="Unduh action plan yang overdue saja"
           >
-            Export Overdue
+            Unduh Overdue
           </button>
           {canDelete && (
             <button

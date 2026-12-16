@@ -67,7 +67,6 @@ export default function Dashboard({ user }: { user: User }) {
   if (error) return <ErrorState message={error} onRetry={load} />;
   if (!data) return null;
   const monthlyCutoff = data.monthly_cutoff || [];
-  const aging = data.aging || { overdue: 0, due_soon: 0, on_track: 0 };
   const worklist = data.worklist || [];
 
   function exportCutoffCsv() {
@@ -301,14 +300,17 @@ export default function Dashboard({ user }: { user: User }) {
             Ringkasan kondisi tindak lanjut audit. Klik kartu atau baris untuk langsung membuka data terkait.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2 print:hidden">
-          <button type="button" onClick={() => window.print()} className="btn-secondary px-4">
-            Cetak Ringkasan
-          </button>
-          <button type="button" disabled={pptxBusy} onClick={() => void downloadPptx()} className="btn-primary px-4">
-            <AppIcon name="folder" className="h-4 w-4" /> {pptxBusy ? "Membuat PPT..." : "Unduh PPT Eksekutif"}
-          </button>
-        </div>
+        {/* Cetak ringkasan & PPT eksekutif adalah artefak rapat komite — hanya untuk Auditor/Admin */}
+        {user.role !== "PIC" && (
+          <div className="flex flex-wrap gap-2 print:hidden">
+            <button type="button" onClick={() => window.print()} className="btn-secondary px-4">
+              Cetak Ringkasan
+            </button>
+            <button type="button" disabled={pptxBusy} onClick={() => void downloadPptx()} className="btn-primary px-4">
+              <AppIcon name="folder" className="h-4 w-4" /> {pptxBusy ? "Membuat PPT..." : "Unduh PPT Eksekutif"}
+            </button>
+          </div>
+        )}
       </section>
 
       {/* OVERDUE ALERT */}
@@ -408,7 +410,7 @@ export default function Dashboard({ user }: { user: User }) {
                 <button type="button" aria-pressed={cutoffLimit === 60} onClick={() => changeCutoffLimit(60)} className={`min-h-[44px] px-3.5 text-sm font-bold transition-colors ${cutoffLimit === 60 ? "bg-teal-400 text-ink" : "text-slate-300 hover:bg-white/10"}`}>Semua</button>
               </div>
               <button type="button" onClick={() => printSection("print-cutoff")} className="btn-secondary px-4">Cetak Laporan</button>
-              <button type="button" onClick={exportCutoffCsv} className="btn-primary px-4">Export CSV</button>
+              <button type="button" onClick={exportCutoffCsv} className="btn-primary px-4">Unduh CSV</button>
             </div>
           ) : undefined
         }
@@ -519,7 +521,7 @@ export default function Dashboard({ user }: { user: User }) {
 
         <Panel title="Tren Penyelesaian (Temuan Closed)">
           {(data.tren_closed?.length ?? 0) === 0 ? (
-            <EmptyState icon="check" title="Belum ada temuan yang closed." />
+            <EmptyState icon="check" title="Belum ada temuan yang ditutup (Closed)." />
           ) : (
             <div>
               <div className="relative">
@@ -551,7 +553,7 @@ export default function Dashboard({ user }: { user: User }) {
       </div>
 
       {/* KINERJA PIC & AKTIVITAS */}
-      <Panel title={user.role === "PIC" ? "Kinerja Saya" : "Top Performance PIC"} action={<CsvButton onClick={() => saveCsv(`per-pic-${todayStamp()}.csv`, ["PIC", "Total Action Plan", "Terverifikasi", "Overdue", "Persentase Terverifikasi (%)"], (data.top_pic ?? []).map((pic) => [pic.nama, pic.total, pic.verified, pic.overdue, pic.total > 0 ? Math.round((pic.verified / pic.total) * 100) : 0]))} />}>
+      <Panel title={user.role === "PIC" ? "Kinerja Saya" : "Kinerja PIC Teratas"} action={<CsvButton onClick={() => saveCsv(`per-pic-${todayStamp()}.csv`, ["PIC", "Total Action Plan", "Terverifikasi", "Overdue", "Persentase Terverifikasi (%)"], (data.top_pic ?? []).map((pic) => [pic.nama, pic.total, pic.verified, pic.overdue, pic.total > 0 ? Math.round((pic.verified / pic.total) * 100) : 0]))} />}>
           {(data.top_pic?.length ?? 0) === 0 ? (
             <EmptyState icon="grid" title="Belum ada action plan." />
           ) : (

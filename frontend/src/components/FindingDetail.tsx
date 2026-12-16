@@ -536,7 +536,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                       <StatusPill text={finding.status} title={STATUS_HELP[finding.status] ?? undefined} />
                       {finding.risk_level && (
                         <span className="inline-flex items-center whitespace-nowrap rounded-full border border-teal-500/40 bg-teal-500/10 px-3 py-1 text-xs font-bold text-teal-200">
-                          Resiko: {finding.risk_level}
+                          Risiko: {finding.risk_level}
                         </span>
                       )}
                     </div>
@@ -570,7 +570,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                       )}
                       {finding.indikasi_risiko && (
                         <div>
-                          <strong className="text-white">Dampak Resiko</strong>
+                          <strong className="text-white">Dampak Risiko</strong>
                           <p className="mt-1 whitespace-pre-wrap break-words text-slate-200">{finding.indikasi_risiko}</p>
                         </div>
                       )}
@@ -661,6 +661,12 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                         </button>
                       )}
                     </div>
+                    {user.role === "PIC" && finding.status !== "Closed" && plans.length > 0 && (
+                      <div className="mb-4 rounded-xl border border-teal-400/25 bg-teal-400/[0.06] p-3.5 text-sm leading-relaxed text-teal-50">
+                        <strong className="font-bold">Langkah Anda: </strong>
+                        Mulai / Proses → Unggah Bukti (maks. 10 MB) → Kirim Verifikasi. Setelah itu auditor memeriksa bukti Anda.
+                      </div>
+                    )}
                     {plans.length > 0 && (
                       <div className="mb-4">
                         <div className="flex items-center justify-between gap-2 text-xs">
@@ -689,27 +695,16 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                 {ap.verification_note && <div className="mt-1 text-sm text-amber-300">Catatan auditor: {ap.verification_note}</div>}
                               </div>
                               <div className="flex flex-wrap items-center gap-2">
-                                {finding.status !== "Closed" && user.role === "PIC" && ap.pic_id === user.id && ["Belum Jalan", "Jalan", "Perlu Perbaikan"].includes(ap.status) && (
-                                  <>
-                                    {ap.status !== "Jalan" && (
-                                      <button
-                                        type="button"
-                                        disabled={planBusy !== null}
-                                        onClick={() => updateActionPlan(ap.id, "Jalan")}
-                                        className="btn-secondary px-3.5"
-                                      >
-                                        {planBusy === ap.id ? "Memproses..." : "Mulai / Proses"}
-                                      </button>
-                                    )}
-                                    <button
-                                      type="button"
-                                      disabled={planBusy !== null}
-                                      onClick={() => updateActionPlan(ap.id, "Selesai")}
-                                      className="btn-primary px-3.5"
-                                    >
-                                      {planBusy === ap.id ? "Memproses..." : "Kirim Verifikasi"}
-                                    </button>
-                                  </>
+                                {/* Urutan tombol PIC mengikuti alur kerja: Mulai → Unggah Bukti → Kirim Verifikasi */}
+                                {finding.status !== "Closed" && user.role === "PIC" && ap.pic_id === user.id && ap.status !== "Jalan" && ["Belum Jalan", "Perlu Perbaikan"].includes(ap.status) && (
+                                  <button
+                                    type="button"
+                                    disabled={planBusy !== null}
+                                    onClick={() => updateActionPlan(ap.id, "Jalan")}
+                                    className="btn-secondary px-3.5"
+                                  >
+                                    {planBusy === ap.id ? "Memproses..." : "Mulai / Proses"}
+                                  </button>
                                 )}
                                 {canReview && ap.status === "Selesai" && ap.pic_id !== user.id && (
                                   <>
@@ -737,7 +732,17 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                     disabled={uploading === ap.id}
                                     className="btn-secondary px-4"
                                   >
-                                    {uploading === ap.id ? "Mengunggah..." : "Upload Bukti"}
+                                    {uploading === ap.id ? "Mengunggah..." : "Unggah Bukti"}
+                                  </button>
+                                )}
+                                {finding.status !== "Closed" && user.role === "PIC" && ap.pic_id === user.id && ["Belum Jalan", "Jalan", "Perlu Perbaikan"].includes(ap.status) && (
+                                  <button
+                                    type="button"
+                                    disabled={planBusy !== null}
+                                    onClick={() => updateActionPlan(ap.id, "Selesai")}
+                                    className="btn-primary px-3.5"
+                                  >
+                                    {planBusy === ap.id ? "Memproses..." : "Kirim Verifikasi"}
                                   </button>
                                 )}
                                 {user.role !== "PIC" && finding.status !== "Closed" && ap.status !== "Terverifikasi" && (

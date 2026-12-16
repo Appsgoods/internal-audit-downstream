@@ -5,6 +5,7 @@ import { fmtDateTime, waktuRelatif } from "../lib/format";
 import { useFocusTrap } from "../lib/focusTrap";
 import { notify } from "../lib/toast";
 import AppIcon, { type IconName } from "./icons";
+import OnboardingGuide, { hasSeenOnboarding, markOnboardingSeen } from "./OnboardingGuide";
 import type { User } from "../types";
 
 type Notification = {
@@ -28,12 +29,13 @@ const NAV_ITEMS: { to: string; label: string; icon: IconName; end: boolean; grou
   { to: "/admin", label: "Admin", icon: "sliders", end: false, group: "Sistem", roles: ["Admin"] },
 ];
 
-const PAGE_META: Record<string, { title: string; subtitle: string }> = {
-  "/": { title: "Executive Dashboard", subtitle: "Ringkasan kondisi tindak lanjut audit" },
-  "/findings": { title: "Daftar Temuan", subtitle: "Kelola temuan audit dan action plan" },
-  "/findings/import": { title: "Import Temuan", subtitle: "Import massal temuan dari Excel / CSV" },
-  "/audit-logs": { title: "Audit Trail", subtitle: "Rekam jejak seluruh aktivitas sistem" },
-  "/admin": { title: "Admin Settings", subtitle: "Kelola user dan pengaturan sistem" },
+// Judul header memakai bahasa yang sama dengan label menu di sidebar.
+const PAGE_META: Record<string, string> = {
+  "/": "Dashboard",
+  "/findings": "Daftar Temuan",
+  "/findings/import": "Import Temuan",
+  "/audit-logs": "Jejak Audit",
+  "/admin": "Pengaturan Admin",
 };
 
 export default function Layout({ user, onLogout, children }: { user: User; onLogout: () => void; children: ReactNode; }) {
@@ -41,8 +43,15 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
   const [collapsed, setCollapsed] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [logoError, setLogoError] = useState(false);
+  // Panduan first-open: tampil otomatis sekali per pengguna, bisa dibuka ulang dari header.
+  const [showGuide, setShowGuide] = useState(() => !hasSeenOnboarding(user));
   const location = useLocation();
-  const meta = PAGE_META[location.pathname] ?? { title: "IA-DS", subtitle: "" };
+  const meta = PAGE_META[location.pathname] ?? "IA-DS";
+
+  function closeGuide() {
+    markOnboardingSeen(user);
+    setShowGuide(false);
+  }
 
   useEffect(() => {
     if (!sidebarOpen) return;
@@ -53,7 +62,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [sidebarOpen]);
   
-  const initials = user.nama.split(" ").map((s) => s[0]).slice(0, 2).join("").toUpperCase();
+  const initials = user.nama.split(/\s+/).filter(Boolean).map((s) => s[0]).slice(0, 2).join("").toUpperCase();
 
   return (
     <div className="app-shell">
@@ -157,7 +166,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
           <div className="flex min-w-0 items-center gap-3">
             <button onClick={() => setSidebarOpen(true)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-white lg:hidden" aria-label="Buka menu"><AppIcon name="menu" className="h-5 w-5" /></button>
             <div className="min-w-0">
-              <h1 className="truncate text-lg font-bold text-white lg:text-xl">{meta.title}</h1>
+              <h1 className="truncate text-lg font-bold text-white lg:text-xl">{meta}</h1>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
@@ -173,6 +182,16 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
             <Link to="/findings" className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-200 transition-colors hover:bg-white/10 md:hidden" aria-label="Cari temuan">
               <AppIcon name="search" className="h-5 w-5" />
             </Link>
+            <button
+              type="button"
+              onClick={() => setShowGuide(true)}
+              className="btn-secondary px-3.5"
+              aria-label="Buka panduan penggunaan"
+              title="Panduan penggunaan sesuai peran Anda"
+            >
+              <AppIcon name="info" className="h-5 w-5" />
+              <span className="hidden sm:inline">Panduan</span>
+            </button>
             <NotificationsBell />
           </div>
         </header>
@@ -190,6 +209,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
       )}
 
       {showPassword && <PasswordModal onClose={() => setShowPassword(false)} onChanged={onLogout} />}
+      {showGuide && <OnboardingGuide user={user} onClose={closeGuide} />}
     </div>
   );
 }
