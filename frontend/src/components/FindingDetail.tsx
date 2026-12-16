@@ -371,7 +371,11 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file || !activePlanId) return;
-    if (file.size > 10 * 1024 * 1024) return notify.error("Maksimal 10MB");
+    // Dokumen/gambar maks. 10MB; video & rekaman audio sampai 100MB (sejalan validasi backend).
+    const isMedia = file.type.startsWith("video/") || file.type.startsWith("audio/");
+    if (file.size > (isMedia ? 100 : 10) * 1024 * 1024) {
+      return notify.error(isMedia ? "Maksimal 100MB untuk video/audio" : "Maksimal 10MB untuk dokumen/gambar");
+    }
 
     setUploading(activePlanId);
     const formData = new FormData();
@@ -464,7 +468,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
   return createPortal(
     <>
-      <input type="file" ref={fileInputRef} className="hidden" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp" onChange={handleFileUpload} />
+      <input type="file" ref={fileInputRef} className="hidden" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.mp4,.webm,.mov,.mp3,.wav,.m4a,.ogg" onChange={handleFileUpload} />
 
       <div className="detail-print-root fixed inset-0 z-[100] flex flex-col bg-app" role="dialog" aria-modal="true" aria-label="Detail temuan">
         {/* Header layar penuh */}
@@ -664,7 +668,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                     {user.role === "PIC" && finding.status !== "Closed" && plans.length > 0 && (
                       <div className="mb-4 rounded-xl border border-teal-400/25 bg-teal-400/[0.06] p-3.5 text-sm leading-relaxed text-teal-50">
                         <strong className="font-bold">Langkah Anda: </strong>
-                        Mulai / Proses → Unggah Bukti (maks. 10 MB) → Kirim Verifikasi. Setelah itu auditor memeriksa bukti Anda.
+                        Mulai / Proses → Unggah Bukti (dokumen/gambar maks. 10 MB, video/audio maks. 100 MB) → Kirim Verifikasi. Setelah itu auditor memeriksa bukti Anda.
                       </div>
                     )}
                     {plans.length > 0 && (

@@ -89,7 +89,7 @@ function picSteps(firstName: string): GuideStep[] {
       title: "Bukti yang baik menentukan hasil verifikasi",
       body: "Bukti adalah penentu utama lolos atau tidaknya verifikasi. Unggah berkas yang membuktikan tindakan benar-benar selesai, bukan sekadar rencana.",
       bullets: [
-        "Format yang diterima: PDF, Word, Excel, PowerPoint, atau gambar — maksimal 10 MB per berkas.",
+        "Format yang diterima: PDF, Word, Excel, PowerPoint, atau gambar — maksimal 10 MB, serta video MP4/WebM/MOV dan rekaman audio MP3/WAV/M4A/OGG sampai 100 MB.",
         "Contoh bukti yang kuat: dokumen yang sudah terbit, foto sesudah perbaikan, tangkapan layar sistem.",
         "Klik Buka pada berkas untuk memeriksanya sebelum mengirim.",
         "Jangan klik Kirim Verifikasi sebelum bukti terunggah.",
