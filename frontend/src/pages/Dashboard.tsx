@@ -53,6 +53,9 @@ export default function Dashboard({ user }: { user: User }) {
   // Kustomisasi tampilan Dashboard oleh Super Admin (Admin) disimpan di server
   // dan berlaku global untuk Auditor & PIC (lihat DisplaySettingsProvider).
   const isSuperAdmin = user.role === "Admin";
+  // Dashboard PIC-first: PIC melihat tugasnya (KPI miliknya, worklist, snapshot
+  // cut-off terakhir) — laporan komite lengkap & analisis hanya untuk Auditor/Admin.
+  const isPIC = user.role === "PIC";
   const [showCustomize, setShowCustomize] = useState(false);
   const { settings: displaySettings, updateDashboardSections } = useDisplaySettings();
   const dashSections = displaySettings.dashboard_sections;
@@ -94,6 +97,9 @@ export default function Dashboard({ user }: { user: User }) {
   if (!data) return null;
   const monthlyCutoff = data.monthly_cutoff || [];
   const worklist = data.worklist || [];
+  const sortedCutoff = [...monthlyCutoff].sort((a, b) => a.bulan.localeCompare(b.bulan));
+  const lastCutoff = sortedCutoff[sortedCutoff.length - 1] ?? null;
+  const lastCutoffPct = lastCutoff && lastCutoff.total > 0 ? Math.round((lastCutoff.verified / lastCutoff.total) * 100) : 0;
 
   function exportCutoffCsv() {
     const sorted = [...monthlyCutoff].sort((a, b) => a.bulan.localeCompare(b.bulan));
@@ -105,6 +111,14 @@ export default function Dashboard({ user }: { user: User }) {
         return [m.bulan, m.total, m.followed_up, m.not_followed_up, m.on_progress, m.verified, pct];
       }),
     );
+  }
+
+  function kpiLabel(key: string, label: string): string {
+    if (!isPIC) return label;
+    if (key === "total") return "Total Temuan Saya";
+    if (key === "open") return "Belum Closed (Saya)";
+    if (key === "overdue") return "Overdue Saya";
+    return label;
   }
 
   function kpiValue(key: string): number {
@@ -151,7 +165,7 @@ export default function Dashboard({ user }: { user: User }) {
             </button>
           </div>
           <p className="mt-1 text-xs leading-relaxed text-slate-400">
-            Pilih seksi yang tampil di dashboard. Pilihan Super Admin tersimpan di server dan langsung diikuti semua pengguna (Auditor &amp; PIC).
+            Pilih seksi yang tampil di dashboard. Pilihan Super Admin tersimpan di server dan langsung diikuti semua pengguna (Auditor &amp; PIC). PIC selalu melihat versi ringkas: KPI &amp; worklist miliknya plus snapshot cut-off terakhir — Laporan Cut-off lengkap dan Analisis khusus Auditor/Admin.
           </p>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
             {(Object.keys(SECTION_LABELS) as DashSection[]).map((key) => (
@@ -200,7 +214,7 @@ export default function Dashboard({ user }: { user: User }) {
                 <AppIcon name={kpi.icon} className="h-5 w-5" />
               </div>
               <div className="text-xs font-bold uppercase tracking-[0.14em] text-slate-300">
-                {kpi.label}
+                {kpiLabel(kpi.key, kpi.label)}
               </div>
               <div className="mt-1.5 text-[32px] font-bold leading-none tabular-nums text-white">
                 {kpiValue(kpi.key) || 0}
@@ -258,8 +272,51 @@ export default function Dashboard({ user }: { user: User }) {
       </Panel>
       )}
 
-      {/* LAPORAN SNAPSHOT CUT-OFF — KPI, chart tren & komposisi, tabel; klik bulan/angka untuk drill-down */}
-      {dashSections.cutoff && (
+      {/* LAPORAN SNAPSHOT CUT-OFF — PIC: snapshot terakhir saja; Auditor/Admin: laporan lengkap */}
+      {dashSections.cutoff && (isPIC ? (
+      <Panel
+        title="Snapshot Cut-off Terakhir"
+        action={lastCutoff ? (
+          <Link to={`/findings?cutoff=${encodeURIComponent(lastCutoff.bulan)}`} className="inline-flex min-h-[44px] items-center px-2 text-xs text-teal-400 hover:text-teal-300 hover:underline font-semibold transition-colors">
+            Lihat temuan saya
+          </Link>
+        ) : undefined}
+      >
+        {!lastCutoff ? (
+          <EmptyState icon="history" title="Belum ada snapshot cut-off." desc="Data pertama akan terbentuk otomatis pada awal bulan berikutnya." />
+        ) : (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="text-lg font-bold text-white">{lastCutoff.bulan}</span>
+              <span className="text-xs text-slate-400">Snapshot bulan terakhir untuk action plan Anda</span>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[
+                { label: "Total Action Plan", value: lastCutoff.total },
+                { label: "Sudah Follow-up", value: lastCutoff.followed_up },
+                { label: "Dalam Proses", value: lastCutoff.on_progress },
+                { label: "Terverifikasi", value: lastCutoff.verified },
+              ].map((s) => (
+                <div key={s.label} className="rounded-xl border border-white/10 bg-black/20 p-3">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{s.label}</div>
+                  <div className="mt-1 text-xl font-bold text-white tabular-nums">{s.value}</div>
+                </div>
+              ))}
+            </div>
+            <div>
+              <div className="mb-1.5 flex justify-between text-xs">
+                <span className="text-slate-300">Terverifikasi</span>
+                <span className="font-bold text-teal-300 tabular-nums">{lastCutoffPct}%</span>
+              </div>
+              <div className="h-2.5 overflow-hidden rounded-full bg-white/10">
+                <div className="h-full rounded-full bg-teal-400" style={{ width: `${lastCutoffPct}%` }} />
+              </div>
+              <p className="mt-2 text-xs text-slate-400">{lastCutoff.not_followed_up} action plan belum follow-up pada snapshot ini.</p>
+            </div>
+          </div>
+        )}
+      </Panel>
+      ) : (
       <div>
       <Panel
         title="Laporan Snapshot Cut-off"
@@ -287,10 +344,10 @@ export default function Dashboard({ user }: { user: User }) {
         )}
       </Panel>
       </div>
-      )}
+      ))}
 
-      {/* ANALISIS & DISTRIBUSI — accordion agar monitoring harian tetap di atas */}
-      {dashSections.analysis && (
+      {/* ANALISIS & DISTRIBUSI — accordion agar monitoring harian tetap di atas; khusus Auditor/Admin */}
+      {dashSections.analysis && !isPIC && (
       <section className="glass-panel rounded-2xl" aria-label="Analisis dan distribusi">
         <button
           type="button"
