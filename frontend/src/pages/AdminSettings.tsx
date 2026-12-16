@@ -64,6 +64,10 @@ export default function AdminSettings({ user }: { user: User }) {
   const [showDeleteAll, setShowDeleteAll] = useState(false);
   const [deleteAllText, setDeleteAllText] = useState("");
   const [deleteAllBusy, setDeleteAllBusy] = useState(false);
+  const [unassignedCount, setUnassignedCount] = useState<number | null>(null);
+  const [assignPicId, setAssignPicId] = useState("");
+  const [assignBusy, setAssignBusy] = useState(false);
+  const [assignConfirmOpen, setAssignConfirmOpen] = useState(false);
 
   const eligibleIds = evidence.filter((row) => downloadedIds.has(row.id)).map((row) => row.id);
   const allEligibleSelected = eligibleIds.length > 0 && eligibleIds.every((id) => selectedIds.has(id));
@@ -104,6 +108,35 @@ export default function AdminSettings({ user }: { user: User }) {
       notify.error(err instanceof Error ? err.message : "Gagal mengarsipkan temuan");
     } finally {
       setDeleteAllBusy(false);
+    }
+  }
+
+  async function loadUnassignedCount() {
+    try {
+      const res = await api<{ count: number }>("/api/admin/action-plans/unassigned");
+      setUnassignedCount(res.count);
+    } catch {
+      setUnassignedCount(null);
+    }
+  }
+  useEffect(() => { void loadUnassignedCount(); }, []);
+
+  async function confirmReassign() {
+    if (assignBusy || !assignPicId) return;
+    setAssignBusy(true);
+    try {
+      const res = await api<{ message: string; reassigned: number }>("/api/admin/action-plans/reassign-unassigned", {
+        method: "POST",
+        body: JSON.stringify({ to_pic_id: assignPicId }),
+      });
+      notify.success(res.message);
+      setAssignConfirmOpen(false);
+      setAssignPicId("");
+      await loadUnassignedCount();
+    } catch (err) {
+      notify.error(err instanceof Error ? err.message : "Gagal menetapkan PIC");
+    } finally {
+      setAssignBusy(false);
     }
   }
 
@@ -686,6 +719,17 @@ export default function AdminSettings({ user }: { user: User }) {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={assignConfirmOpen}
+        title="Tetapkan PIC Massal"
+        message={`Tetapkan ${unassignedCount ?? 0} action plan yang belum ditentukan kepada ${users.find((u) => u.id === assignPicId)?.nama ?? "PIC terpilih"}? PIC tersebut akan menerima notifikasi penugasan.`}
+        confirmLabel="Ya, Tetapkan"
+        tone="primary"
+        busy={assignBusy}
+        onCancel={() => { if (!assignBusy) setAssignConfirmOpen(false); }}
+        onConfirm={confirmReassign}
+      />
 
       <ConfirmDialog
         open={toggleTarget !== null}

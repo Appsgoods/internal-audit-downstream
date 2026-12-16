@@ -1,3 +1,5 @@
+export const UNASSIGNED_PIC_EMAIL = "belum-ditentukan@ia-ds.internal";
+
 import { isValidDate } from "./validation.ts";
 
 // Helper murni untuk import massal temuan (Langkah 2): deteksi baris header,

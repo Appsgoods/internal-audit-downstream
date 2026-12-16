@@ -3,6 +3,7 @@ import * as XLSX from "xlsx";
 import type { Env } from "../middleware/auth";
 import { writeLog } from "../lib/audit";
 import { createNotification } from "../lib/notifications";
+import { hashPassword } from "../lib/password";
 import { MAX_UPLOAD_BYTES } from "../lib/validation";
 import {
   buildColumnMap,
@@ -18,6 +19,7 @@ import {
   parseAmount,
   parseImportDate,
   priorityFromRisk,
+  UNASSIGNED_PIC_EMAIL,
   type ColumnMap,
   type ImportField,
   type RawCell,
@@ -41,6 +43,21 @@ function applyMergedCells(aoa: RawCell[][], merges: XLSX.Range[] | undefined): R
     }
   }
   return aoa;
+}
+
+/** Akun penampung plan tanpa PIC dikenal: nonaktif (tidak bisa login), tidak tampil
+ *  di pilihan PIC (semua pemilih mensyaratkan is_active = 1). Dibuat sekali saat
+ *  pertama kali dibutuhkan; passwordnya acak dan tidak pernah dipakai login. */
+export async function getUnassignedPicId(db: D1Database): Promise<string> {
+  const existing = await db.prepare("SELECT id FROM users WHERE email = ?").bind(UNASSIGNED_PIC_EMAIL).first<{ id: string }>();
+  if (existing) return existing.id;
+  const id = crypto.randomUUID();
+  const hash = await hashPassword(crypto.randomUUID());
+  await db.prepare(
+    `INSERT INTO users (id, nama, email, password_hash, role, departemen, is_active, created_at)
+     VALUES (?, 'PIC Belum Ditentukan', ?, ?, 'PIC', 'Belum ditentukan', 0, ?)`
+  ).bind(id, UNASSIGNED_PIC_EMAIL, hash, new Date().toISOString()).run();
+  return id;
 }
 
 // POST /api/findings/import — import massal temuan dari .xlsx/.csv (Langkah 2, backend).
@@ -253,6 +270,11 @@ app.post("/", async (c) => {
   for (const key of ambiguousPicNames) picByName.delete(key);
 
   const parsedRows: ParsedRow[] = [];
+  let placeholderPicId: string | null = null;
+  const resolveUnassignedPicId = async (): Promise<string> => {
+    if (!placeholderPicId) placeholderPicId = await getUnassignedPicId(c.env.DB);
+    return placeholderPicId;
+  };
   let totalRows = 0;
 
   for (let i = 0; i < dataRows.length; i++) {
@@ -365,18 +387,22 @@ app.post("/", async (c) => {
     }
 
     // PIC yang tidak ditemukan/ambigu/kosong tidak menggagalkan file: action plan
-    // ditugaskan sementara ke pengimpor, nama PIC sheet tetap tersimpan di pic_name.
-    let picId = user.id;
+    // ditugaskan ke akun "PIC Belum Ditentukan" (dikosongkan dari PIC aktif),
+    // nama PIC sheet tetap tersimpan di pic_name untuk ditetapkan massal nanti.
+    let picId: string;
     if (!picName) {
-      warnings.push({ row: rowNumber, reason: "PIC kosong; Action Plan ditugaskan sementara ke pengimpor" });
+      picId = await resolveUnassignedPicId();
+      warnings.push({ row: rowNumber, reason: "PIC kosong; Action Plan ditugaskan ke 'PIC Belum Ditentukan' — tetapkan PIC sebenarnya kemudian secara massal di Admin" });
     } else {
       const matched = picByName.get(normalizeLooseText(picName));
       if (matched) {
         picId = matched;
       } else if (ambiguousPicNames.has(normalizeLooseText(picName))) {
-        warnings.push({ row: rowNumber, reason: `Nama PIC "${picName}" ambigu (lebih dari satu pengguna PIC); Action Plan ditugaskan sementara ke pengimpor` });
+        picId = await resolveUnassignedPicId();
+        warnings.push({ row: rowNumber, reason: `Nama PIC "${picName}" ambigu (lebih dari satu pengguna PIC); Action Plan ditugaskan ke 'PIC Belum Ditentukan' — tetapkan PIC sebenarnya kemudian secara massal di Admin` });
       } else {
-        warnings.push({ row: rowNumber, reason: `PIC "${picName}" tidak ditemukan di daftar PIC aktif; Action Plan ditugaskan sementara ke pengimpor` });
+        picId = await resolveUnassignedPicId();
+        warnings.push({ row: rowNumber, reason: `PIC "${picName}" tidak ditemukan di daftar PIC aktif; Action Plan ditugaskan ke 'PIC Belum Ditentukan' — tetapkan PIC sebenarnya kemudian secara massal di Admin` });
       }
     }
 
@@ -497,12 +523,42 @@ app.post("/", async (c) => {
       ).bind(...updateBinds));
 
       const existingPlans = await db.prepare(
-        "SELECT tindakan, pic_id, target_tanggal FROM action_plans WHERE finding_id = ? AND archived_at IS NULL"
-      ).bind(existing.id).all<{ tindakan: string; pic_id: string; target_tanggal: string }>();
+        "SELECT id, tindakan, pic_id, target_tanggal FROM action_plans WHERE finding_id = ? AND archived_at IS NULL"
+      ).bind(existing.id).all<{ id: string; tindakan: string; pic_id: string; target_tanggal: string }>();
       const sigs = new Set((existingPlans.results ?? []).map((pl) => planSignature(pl.tindakan, pl.pic_id, pl.target_tanggal)));
+      // Plan lama hasil import sebelum ada akun placeholder (terlanjur ke pengimpor)
+      // dapat dikonversi ke placeholder pada import ulang, bukan diduplikasi.
+      const reusableBySig = new Map<string, { id: string; pic_id: string }>();
+      const actionDueKeys = new Set<string>();
+      for (const pl of existingPlans.results ?? []) {
+        const actionDueKey = `${pl.tindakan.trim().toLowerCase()}|${pl.target_tanggal}`;
+        actionDueKeys.add(actionDueKey);
+        if (pl.pic_id === placeholderPicId || pl.pic_id === user.id) {
+          reusableBySig.set(actionDueKey, pl);
+        }
+      }
       for (const r of group) {
         const sig = planSignature(r.recommendation || r.title, r.picId, r.dueDate);
         if (sigs.has(sig)) continue;
+        if (placeholderPicId && r.picId === placeholderPicId) {
+          const actionDueKey = `${(r.recommendation || r.title).trim().toLowerCase()}|${r.dueDate}`;
+          const reusable = reusableBySig.get(actionDueKey);
+          if (reusable) {
+            sigs.add(sig);
+            if (reusable.pic_id !== placeholderPicId) {
+              statements.push(db.prepare("UPDATE action_plans SET pic_id = ?, updated_at = ? WHERE id = ?")
+                .bind(placeholderPicId, now, reusable.id));
+              reusable.pic_id = placeholderPicId;
+            }
+            continue;
+          }
+          // Plan dengan tindakan+target sama sudah ada dan sudah ber-PIC nyata
+          // (mis. hasil penetapan massal): jangan buat duplikat ber-placeholder.
+          if (actionDueKeys.has(actionDueKey)) {
+            sigs.add(sig);
+            continue;
+          }
+        }
         sigs.add(sig);
         const newPlanId = crypto.randomUUID();
         statements.push(db.prepare(
@@ -640,6 +696,7 @@ app.post("/", async (c) => {
   }
 
   for (const n of pendingNotifications) {
+    if (placeholderPicId && n.picId === placeholderPicId) continue;
     await createNotification(db, {
       userId: n.picId, findingId: n.findingId, actionPlanId: n.planId,
       type: "ASSIGNMENT", title: n.title, message: n.message,

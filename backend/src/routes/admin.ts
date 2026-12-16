@@ -3,6 +3,8 @@ import type { Env } from "../middleware/auth";
 import { hashPassword } from "../lib/password";
 import { isValidEmail } from "../lib/validation";
 import { writeLog } from "../lib/audit";
+import { createNotification } from "../lib/notifications";
+import { UNASSIGNED_PIC_EMAIL } from "../lib/findings-import";
 
 const app = new Hono<Env>();
 
@@ -229,6 +231,47 @@ app.post("/findings/archive-all", async (c) => {
   ]);
   await writeLog(c.env.DB, user, "ARCHIVE_ALL_FINDINGS", `Mengarsipkan semua temuan aktif (${archived} temuan beserta action plan-nya)`);
   return c.json({ message: `Berhasil mengarsipkan ${archived} temuan aktif`, archived });
+});
+
+// GET /api/admin/action-plans/unassigned — jumlah action plan yang masih
+// ber-PIC "PIC Belum Ditentukan" (hasil import dengan nama PIC tak dikenal).
+app.get("/action-plans/unassigned", async (c) => {
+  const ph = await c.env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(UNASSIGNED_PIC_EMAIL).first<{ id: string }>();
+  if (!ph) return c.json({ count: 0, pic_id: null });
+  const row = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM action_plans WHERE pic_id = ? AND archived_at IS NULL"
+  ).bind(ph.id).first<{ n: number }>();
+  return c.json({ count: row?.n ?? 0, pic_id: ph.id });
+});
+
+// POST /api/admin/action-plans/reassign-unassigned — tetapkan semua action plan
+// "PIC Belum Ditentukan" kepada satu PIC aktif secara massal.
+app.post("/action-plans/reassign-unassigned", async (c) => {
+  const user = c.get("user");
+  const body = await c.req.json<any>().catch(() => ({}));
+  const toPicId = String(body.to_pic_id || "");
+  if (!toPicId) return c.json({ message: "PIC tujuan wajib dipilih" }, 400);
+  const pic = await c.env.DB.prepare("SELECT id, nama FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1")
+    .bind(toPicId).first<{ id: string; nama: string }>();
+  if (!pic) return c.json({ message: "PIC tujuan tidak ditemukan atau tidak aktif" }, 400);
+  const ph = await c.env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(UNASSIGNED_PIC_EMAIL).first<{ id: string }>();
+  if (!ph || ph.id === toPicId) return c.json({ message: "Tidak ada action plan yang belum ditentukan", reassigned: 0 });
+
+  const now = new Date().toISOString();
+  const res = await c.env.DB.prepare(
+    "UPDATE action_plans SET pic_id = ?, updated_at = ? WHERE pic_id = ? AND archived_at IS NULL"
+  ).bind(toPicId, now, ph.id).run();
+  const reassigned = res.meta?.changes ?? 0;
+  if (reassigned > 0) {
+    await writeLog(c.env.DB, user, "REASSIGN_UNASSIGNED_PLANS", `Menetapkan ${reassigned} action plan yang belum ditentukan kepada ${pic.nama}`);
+    await createNotification(c.env.DB, {
+      userId: toPicId,
+      type: "PLAN_ASSIGNED",
+      title: "Action Plan ditugaskan (massal)",
+      message: `${reassigned} action plan ditetapkan kepada Anda melalui penetapan massal Admin.`,
+    });
+  }
+  return c.json({ message: `${reassigned} action plan ditetapkan kepada ${pic.nama}`, reassigned });
 });
 
 export default app;

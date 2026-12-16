@@ -405,7 +405,7 @@ export function downloadImportTemplate() {
     ["Setiap baris menjadi satu action plan dengan PIC dan targetnya sendiri; baris yang sudah ada plan setaranya dilewati agar import ulang tidak menduplikasi."],
     ["Satu file = satu transaksi: bila ada baris tidak valid, seluruh file ditolak dan daftar kesalahannya tampil di halaman import."],
     ["Maksimum ukuran file 10 MB. Format: .xlsx / .csv."],
-    ["PIC diisi nama pengguna PIC aktif; nama yang tidak ditemukan tetap disimpan, action plan ditugaskan sementara ke pengimpor (ada peringatan di hasil)."],
+    ["PIC diisi nama pengguna PIC aktif; nama yang tidak ditemukan tetap disimpan pada temuan dan action plan-nya ditugaskan ke akun 'PIC Belum Ditentukan' untuk ditetapkan kemudian secara massal di Admin (ada peringatan di hasil)."],
   ]);
   guide["!cols"] = [{ wch: 24 }, { wch: 34 }, { wch: 10 }, { wch: 60 }];
 
