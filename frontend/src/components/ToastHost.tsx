@@ -5,10 +5,12 @@ import AppIcon, { type IconName } from "./icons";
 
 type Toast = ToastPayload & { id: number };
 
+// Latar SOLID pekat (bukan tint transparan): toast melayang di atas konten/foto apa pun,
+// jadi teks harus selalu terbaca penuh tanpa bayang-bayang latar di belakangnya.
 const STYLES: Record<string, string> = {
-  success: "border-emerald-500/40 bg-emerald-500/10 text-emerald-100",
-  error: "border-red-500/40 bg-red-500/10 text-red-100",
-  info: "border-teal-500/40 bg-teal-500/10 text-teal-100",
+  success: "border-emerald-400/70 bg-emerald-950 text-emerald-50",
+  error: "border-red-400/70 bg-red-950 text-red-50",
+  info: "border-teal-400/60 bg-surface text-teal-50",
 };
 
 const ICONS: Record<string, IconName> = { success: "check", error: "alert", info: "info" };
