@@ -88,30 +88,32 @@ export default function App() {
   }
 
   return (
-    <Layout user={user} onLogout={handleLogout}>
-      <Routes>
-        <Route path="/" element={<Dashboard user={user} />} />
-        <Route path="/findings" element={<FindingsList user={user} />} />
-        {user.role !== "PIC" && (
-          <Route
-            path="/findings/import"
-            element={
-              <Suspense fallback={<ImportFallback />}>
-                <FindingsImport user={user} />
-              </Suspense>
-            }
-          />
-        )}
-        {user.role === "Admin" && (
-          <Route path="/admin" element={<AdminSettings user={user} />} />
-        )}
-        {user.role !== "PIC" && (
-          <Route path="/audit-logs" element={<AuditLogs user={user} />} />
-        )}
-        <Route path="/notifications" element={<Notifications />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+    <>
+      <Layout user={user} onLogout={handleLogout}>
+        <Routes>
+          <Route path="/" element={<Dashboard user={user} />} />
+          <Route path="/findings" element={<FindingsList user={user} />} />
+          {user.role !== "PIC" && (
+            <Route
+              path="/findings/import"
+              element={
+                <Suspense fallback={<ImportFallback />}>
+                  <FindingsImport user={user} />
+                </Suspense>
+              }
+            />
+          )}
+          {user.role === "Admin" && (
+            <Route path="/admin" element={<AdminSettings user={user} />} />
+          )}
+          {user.role !== "PIC" && (
+            <Route path="/audit-logs" element={<AuditLogs user={user} />} />
+          )}
+          <Route path="/notifications" element={<Notifications />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Layout>
       <ToastHost />
-    </Layout>
+    </>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { TOAST_EVENT, type ToastPayload } from "../lib/toast";
 import AppIcon, { type IconName } from "./icons";
 
@@ -38,11 +39,18 @@ export default function ToastHost() {
       armTimer(id);
     }
     window.addEventListener(TOAST_EVENT, onToast);
-    return () => window.removeEventListener(TOAST_EVENT, onToast);
+    return () => {
+      window.removeEventListener(TOAST_EVENT, onToast);
+      for (const timer of timersRef.current.values()) window.clearTimeout(timer);
+      timersRef.current.clear();
+    };
   }, []);
 
-  return (
-    <div className="fixed top-4 right-4 z-[200] flex w-[min(92vw,380px)] flex-col gap-2 pointer-events-none">
+  // Portal ke <body> agar toast selalu di lapisan paling atas — tidak terperangkap
+  // stacking context wrapper konten (animasi fadeIn) dan tidak tertutup drawer
+  // Detail Temuan (portal z-100) maupun modal lain (maks. z-150).
+  return createPortal(
+    <div className="fixed top-4 right-4 z-[300] flex w-[min(92vw,380px)] flex-col gap-2 pointer-events-none">
       {toasts.map((t) => (
         <div
           key={t.id}
@@ -65,6 +73,7 @@ export default function ToastHost() {
           </button>
         </div>
       ))}
-    </div>
+    </div>,
+    document.body
   );
 }
