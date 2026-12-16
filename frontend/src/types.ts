@@ -123,7 +123,6 @@ export type DashboardData = {
   role: Role;
   total_findings: number;
   closed_count: number;
-  progress_percent: number;
   overdue_count: number;
   findings: Record<string, number>;
   prioritas: Record<string, number>;

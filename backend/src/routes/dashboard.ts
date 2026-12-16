@@ -181,7 +181,6 @@ app.get("/", async (c) => {
   }
   const totalFindings = Object.values(findings).reduce((s, n) => s + n, 0);
   const closed = findings.Closed || 0;
-  const progressPercent = totalFindings > 0 ? Math.round((closed / totalFindings) * 100) : 0;
 
   let overdueCount = 0;
   for (const r of plansAgg.results ?? []) {
@@ -194,7 +193,6 @@ app.get("/", async (c) => {
     role: user.role,
     total_findings: totalFindings,
     closed_count: closed,
-    progress_percent: progressPercent,
     overdue_count: overdueCount,
     findings,
     prioritas,

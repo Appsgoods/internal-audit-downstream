@@ -59,6 +59,7 @@ export default function AdminSettings({ user }: { user: User }) {
   const [evidenceLoading, setEvidenceLoading] = useState(false);
   const [evidenceBusy, setEvidenceBusy] = useState<string | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
+  const [backupProgress, setBackupProgress] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<EvidenceRow | null>(null);
   const [downloadedIds, setDownloadedIds] = useState<Set<string>>(new Set());
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -159,15 +160,31 @@ export default function AdminSettings({ user }: { user: User }) {
       const entries: { name: string; blob: Blob; }[] = [];
       const succeeded: string[] = [];
       const failed: { id: string; file_name: string; reason: string }[] = [];
-      for (const file of files) {
-        try {
-          const blob = await apiFetchBlob(file.download_url);
-          entries.push({ name: `evidence/${safeZipName(file.file_name)}`, blob });
-          succeeded.push(file.id);
-        } catch (e) {
-          failed.push({ id: file.id, file_name: file.file_name, reason: e instanceof Error ? e.message : "Gagal diunduh" });
+      // Unduh bukti paralel terbatas (4 bersamaan) agar backup berisi banyak
+      // berkas besar tidak menunggu satu per satu; hasil tetap urut nama file.
+      const CONCURRENCY = 4;
+      if (files.length > 0) setBackupProgress(`Mengunduh bukti 0/${files.length}…`);
+      for (let i = 0; i < files.length; i += CONCURRENCY) {
+        const chunk = files.slice(i, i + CONCURRENCY);
+        const results = await Promise.all(chunk.map(async (file) => {
+          try {
+            const blob = await apiFetchBlob(file.download_url);
+            return { ok: true as const, file, blob };
+          } catch (e) {
+            return { ok: false as const, file, reason: e instanceof Error ? e.message : "Gagal diunduh" };
+          }
+        }));
+        for (const r of results) {
+          if (r.ok) {
+            entries.push({ name: `evidence/${safeZipName(r.file.file_name)}`, blob: r.blob });
+            succeeded.push(r.file.id);
+          } else {
+            failed.push({ id: r.file.id, file_name: r.file.file_name, reason: r.reason });
+          }
         }
+        setBackupProgress(`Mengunduh bukti ${Math.min(i + CONCURRENCY, files.length)}/${files.length}…`);
       }
+      setBackupProgress(null);
 
       const uniqueEntries = uniqueZipNames(entries);
       const readme = [
@@ -198,6 +215,7 @@ export default function AdminSettings({ user }: { user: User }) {
       notify.error(e instanceof Error ? e.message : "Gagal mengunduh backup");
     } finally {
       setBackupBusy(false);
+      setBackupProgress(null);
     }
   }
 
@@ -297,7 +315,6 @@ export default function AdminSettings({ user }: { user: User }) {
       load();
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Gagal menambah user";
-      setError(msg);
       notify.error(msg);
     } finally {
       setSaving(false);
@@ -358,7 +375,6 @@ export default function AdminSettings({ user }: { user: User }) {
   async function saveEdit(u: AdminUser) {
     if (editPassword.length > 0 && editPassword.length < 10) {
       const msg = "Password baru minimal 10 karakter";
-      setError(msg);
       notify.error(msg);
       return;
     }
@@ -378,7 +394,6 @@ export default function AdminSettings({ user }: { user: User }) {
       load();
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Gagal memperbarui user";
-      setError(msg);
       notify.error(msg);
     } finally {
       setSavingEdit(false);
@@ -569,7 +584,7 @@ export default function AdminSettings({ user }: { user: User }) {
             disabled={backupBusy}
             className="btn-primary rounded-xl"
           >
-            {backupBusy ? "Menyiapkan backup…" : "Unduh Backup ZIP (termasuk bukti)"}
+            {backupBusy ? (backupProgress ?? "Menyiapkan backup…") : "Unduh Backup ZIP (termasuk bukti)"}
           </button>
         </div>
 
@@ -730,7 +745,7 @@ export default function AdminSettings({ user }: { user: User }) {
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
           <button type="button" onClick={downloadBackup} disabled={backupBusy} className="btn-secondary px-4">
-            {backupBusy ? "Menyiapkan backup…" : "Unduh Backup ZIP Dulu"}
+            {backupBusy ? (backupProgress ?? "Menyiapkan backup…") : "Unduh Backup ZIP Dulu"}
           </button>
           <button
             type="button"
