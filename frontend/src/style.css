@@ -7,8 +7,7 @@
     font-family: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
   }
   body {
-    /* Warna dasar gelap elegan — teks terang agar mudah dibaca */
-    @apply bg-[#0a111a] text-slate-100 antialiased;
+    @apply bg-app text-slate-100 antialiased;
   }
 
   select {
@@ -16,11 +15,10 @@
   }
 
   select option {
-    background-color: #0d1f2d;
+    background-color: #0e1a2b;
     color: #e2e8f0;
   }
-  
-  /* Scrollbar mewah */
+
   ::-webkit-scrollbar {
     width: 8px;
     height: 8px;
@@ -49,18 +47,43 @@
   }
 }
 
+@layer components {
+  /*
+   * Permukaan panel standar aplikasi. Dulu berupa efek kaca berat
+   * (backdrop-blur + transparansi) di semua kartu; sekarang solid dan datar
+   * agar teks selalu terbaca dan rendering lebih enteng. Nama kelas lama
+   * dipertahankan supaya halaman lain tidak perlu diubah massal.
+   */
+  .glass-panel {
+    @apply bg-surface border border-white/[0.07] shadow-panel;
+  }
+
+  /* Tombol utama tunggal untuk seluruh aplikasi (kontras AA: teks tinta di atas teal-400) */
+  .btn-primary {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-teal-400 px-5 py-2.5 text-sm font-bold text-ink transition-colors hover:bg-teal-300 disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-secondary {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-5 py-2.5 text-sm font-semibold text-slate-100 transition-colors hover:bg-white/[0.09] disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  /* Input/select/textarea standar: tinggi sentuh 44px, label wajib menyertai (lihat .field-label) */
+  .field {
+    @apply w-full min-h-[44px] rounded-xl border border-white/10 bg-black/30 px-4 py-2.5 text-sm text-white placeholder:text-slate-400 transition-colors focus:border-teal-300 focus:outline-none;
+  }
+
+  .field-label {
+    @apply mb-1.5 block text-sm font-semibold text-slate-200;
+  }
+}
+
 @layer utilities {
   @keyframes fadeIn {
-    from { opacity: 0; transform: translateY(6px); }
+    from { opacity: 0; transform: translateY(4px); }
     to { opacity: 1; transform: translateY(0); }
   }
   .animate-fadeIn {
-    animation: fadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
-  }
-
-  /* Efek kaca ringan — blur/shadow dikecilkan agar rendering lebih enteng */
-  .glass-panel {
-    @apply bg-[#0d1f2d]/80 backdrop-blur-md border border-white/10 shadow-[0_4px_16px_0_rgba(0,0,0,0.25)];
+    animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 
   .select-chevron {
@@ -71,11 +94,12 @@
     background-position: right 0.75rem center;
     background-size: 1.15rem 1.15rem;
   }
-   @keyframes slideIn {
-  from { transform: translateX(100%); }
-  to { transform: translateX(0); }
-}
-.animate-slideIn {
-  animation: slideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
+
+  @keyframes slideIn {
+    from { transform: translateX(100%); }
+    to { transform: translateX(0); }
   }
+  .animate-slideIn {
+    animation: slideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+}

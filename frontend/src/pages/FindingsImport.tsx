@@ -250,7 +250,7 @@ export default function FindingsImport({ user }: { user: User }) {
             type="button"
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
-            className="bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl px-5 py-2.5 text-sm transition-all disabled:opacity-50"
+            className="bg-teal-400 hover:bg-teal-300 text-ink font-bold rounded-xl px-5 py-2.5 text-sm transition-all disabled:opacity-50"
           >
             Pilih File
           </button>
@@ -320,7 +320,7 @@ export default function FindingsImport({ user }: { user: User }) {
                         <td className="p-3 font-mono text-teal-300 text-xs">{def.dbColumn}</td>
                         <td className="p-3">
                           {def.required ? (
-                            <span className="px-2 py-0.5 rounded border text-[10px] font-bold bg-red-500/15 text-red-300 border-red-500/30">Wajib</span>
+                            <span className="px-2 py-0.5 rounded border text-[11px] font-bold bg-red-500/15 text-red-300 border-red-500/30">Wajib</span>
                           ) : (
                             <span className="text-slate-400 text-xs">Opsional</span>
                           )}
@@ -373,7 +373,7 @@ export default function FindingsImport({ user }: { user: User }) {
               type="button"
               onClick={() => void handleImport()}
               disabled={!file || uploading || parsing}
-              className="bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold rounded-xl px-8 py-3 transition-all disabled:opacity-50"
+              className="bg-teal-400 hover:bg-teal-300 text-ink font-bold rounded-xl px-8 py-3 transition-all disabled:opacity-50"
             >
               {uploading ? "Mengimpor…" : "Import"}
             </button>

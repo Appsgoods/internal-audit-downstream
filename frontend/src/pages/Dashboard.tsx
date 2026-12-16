@@ -7,12 +7,12 @@ import type { DashboardData, Finding, User } from "../types";
 
 type ColorKey = "blue" | "red" | "amber" | "purple" | "green";
 
-const COLOR_MAP: Record<ColorKey, { icon: string }> = {
-  blue: { icon: "text-blue-400" },
-  red: { icon: "text-red-400" },
-  amber: { icon: "text-amber-400" },
-  purple: { icon: "text-purple-400" },
-  green: { icon: "text-emerald-400" },
+const COLOR_MAP: Record<ColorKey, { icon: string; chip: string }> = {
+  blue: { icon: "text-blue-300", chip: "border-blue-400/25 bg-blue-400/10" },
+  red: { icon: "text-red-300", chip: "border-red-400/25 bg-red-400/10" },
+  amber: { icon: "text-amber-300", chip: "border-amber-400/25 bg-amber-400/10" },
+  purple: { icon: "text-purple-300", chip: "border-purple-400/25 bg-purple-400/10" },
+  green: { icon: "text-emerald-300", chip: "border-emerald-400/25 bg-emerald-400/10" },
 };
 
 const KPI_CARDS: {
@@ -71,21 +71,26 @@ export default function Dashboard({ user }: { user: User }) {
   return (
     <div className="space-y-6 animate-fadeIn">
       {/* Header halaman — ringkas, langsung ke data */}
-      <section className="glass-panel flex flex-col gap-4 rounded-xl p-5 lg:flex-row lg:items-center lg:justify-between">
+      <section className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <div className="text-[11px] uppercase tracking-[.2em] text-teal-300 font-bold">
-            Audit Control Center
-          </div>
-          <h2 className="mt-1 text-xl font-bold leading-tight text-white lg:text-2xl">
+          <h2 className="text-2xl font-bold leading-tight text-white">
             Selamat datang, {user.nama.split(" ")[0]}
           </h2>
-          <p className="mt-1 text-sm text-slate-300 font-medium">
-            Ringkasan real-time kondisi tindak lanjut audit. Klik kartu untuk langsung membuka data terkait.
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-400">
+            Ringkasan kondisi tindak lanjut audit. Klik kartu atau baris untuk langsung membuka data terkait.
           </p>
         </div>
-        <div className="flex gap-3 flex-wrap">
-          <HeroChip label="Total Temuan" value={String(data.total_findings)} />
-          <HeroChip label="Tingkat Penyelesaian" value={`${data.progress_percent}%`} />
+        <div className="w-full max-w-xs rounded-2xl border border-white/[0.07] bg-surface p-4">
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="text-xs font-bold uppercase tracking-[0.14em] text-slate-300">Tingkat Penyelesaian</span>
+            <span className="text-xl font-bold tabular-nums text-teal-300">{data.progress_percent}%</span>
+          </div>
+          <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuenow={data.progress_percent} aria-valuemin={0} aria-valuemax={100} aria-label="Tingkat penyelesaian">
+            <div className="h-full rounded-full bg-teal-400 transition-all duration-500" style={{ width: `${Math.min(100, Math.max(0, data.progress_percent))}%` }} />
+          </div>
+          <p className="mt-2 text-xs text-slate-400">
+            {data.closed_count} dari {data.total_findings} temuan sudah closed.
+          </p>
         </div>
       </section>
 
@@ -106,26 +111,26 @@ export default function Dashboard({ user }: { user: User }) {
       )}
 
       {/* KPI GRID */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5 lg:gap-4">
         {KPI_CARDS.map((kpi) => {
           const c = COLOR_MAP[kpi.color];
           return (
             <button
               key={kpi.key}
               onClick={() => navigate(`/findings${kpi.filter ? `?status=${encodeURIComponent(kpi.filter)}` : ""}`)}
-              className="text-left glass-panel rounded-xl p-5 hover:-translate-y-0.5 hover:bg-white/10 transition-all duration-200 group relative"
+              className="group relative rounded-2xl border border-white/[0.07] bg-surface p-4 text-left shadow-panel transition-all duration-200 hover:-translate-y-0.5 hover:border-teal-300/30 sm:p-5"
             >
-              <div className={`w-10 h-10 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center mb-4 ${c.icon}`}>
+              <div className={`mb-4 flex h-10 w-10 items-center justify-center rounded-lg border ${c.chip} ${c.icon}`}>
                 <AppIcon name={kpi.icon} className="h-5 w-5" />
               </div>
-              <div className="text-[11px] uppercase tracking-[0.15em] text-slate-300 font-bold">
+              <div className="text-xs font-bold uppercase tracking-[0.14em] text-slate-300">
                 {kpi.label}
               </div>
-              <div className="text-3xl font-bold tabular-nums mt-1 text-white">
+              <div className="mt-1.5 text-[32px] font-bold leading-none tabular-nums text-white">
                 {kpiValue(kpi.key) || 0}
               </div>
-              <div className="text-[11px] text-slate-300 mt-2 font-medium">{kpi.hint}</div>
-              <span className="absolute top-4 right-4 text-teal-500/0 group-hover:text-teal-300 transition-colors duration-200">
+              <div className="mt-2 text-xs leading-relaxed text-slate-400">{kpi.hint}</div>
+              <span className="absolute right-4 top-4 text-slate-400 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-hover:text-teal-300">
                 <AppIcon name="arrowRight" className="h-4 w-4" />
               </span>
             </button>
@@ -136,22 +141,50 @@ export default function Dashboard({ user }: { user: User }) {
       {/* AGING + RISK MATRIX */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <Panel title="Aging Action Plan Aktif">
-          <div className="grid grid-cols-3 gap-3 text-center">
-            <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-4">
-              <div className="text-[11px] uppercase tracking-wider text-red-300 font-bold">Overdue</div>
-              <div className="text-3xl font-bold tabular-nums text-red-200 mt-1">{aging.overdue}</div>
-            </div>
-            <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-4">
-              <div className="text-[11px] uppercase tracking-wider text-amber-300 font-bold">Jatuh Tempo 7 Hari</div>
-              <div className="text-3xl font-bold tabular-nums text-amber-200 mt-1">{aging.due_soon}</div>
-            </div>
-            <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-4">
-              <div className="text-[11px] uppercase tracking-wider text-emerald-300 font-bold">On Track</div>
-              <div className="text-3xl font-bold tabular-nums text-emerald-200 mt-1">{aging.on_track}</div>
-            </div>
-          </div>
+          {(() => {
+            const total = aging.overdue + aging.due_soon + aging.on_track;
+            const rows = [
+              { label: "Overdue", value: aging.overdue, dot: "bg-red-400", bar: "bg-red-400", text: "text-red-300" },
+              { label: "Jatuh tempo 7 hari", value: aging.due_soon, dot: "bg-amber-400", bar: "bg-amber-400", text: "text-amber-300" },
+              { label: "On track", value: aging.on_track, dot: "bg-emerald-400", bar: "bg-emerald-400", text: "text-emerald-300" },
+            ];
+            if (total === 0) {
+              return <div className="py-6 text-center text-sm text-slate-400">Tidak ada action plan aktif.</div>;
+            }
+            return (
+              <div>
+                <div className="flex h-3 w-full overflow-hidden rounded-full bg-white/10" role="img" aria-label={`Overdue ${aging.overdue}, jatuh tempo 7 hari ${aging.due_soon}, on track ${aging.on_track}`}>
+                  {rows.map((r) => (
+                    <div
+                      key={r.label}
+                      className={`h-full ${r.bar} transition-all duration-500`}
+                      style={{ width: `${(r.value / total) * 100}%` }}
+                    />
+                  ))}
+                </div>
+                <div className="mt-5 space-y-3">
+                  {rows.map((r) => (
+                    <div key={r.label} className="flex items-center gap-3 text-sm">
+                      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${r.dot}`} />
+                      <span className="flex-1 text-slate-200">{r.label}</span>
+                      <span className="text-xs tabular-nums text-slate-400">
+                        {Math.round((r.value / total) * 100)}%
+                      </span>
+                      <strong className={`min-w-8 text-right text-base font-bold tabular-nums ${r.text}`}>{r.value}</strong>
+                    </div>
+                  ))}
+                </div>
+                <button
+                  onClick={() => navigate("/findings?status=overdue")}
+                  className="mt-5 inline-flex min-h-[40px] items-center gap-1.5 text-sm font-bold text-teal-300 transition-colors hover:text-teal-200"
+                >
+                  Lihat yang overdue <AppIcon name="arrowRight" className="h-4 w-4" />
+                </button>
+              </div>
+            );
+          })()}
         </Panel>
-        <section className="glass-panel self-start overflow-hidden rounded-xl">
+        <section className="glass-panel self-start overflow-hidden rounded-2xl">
           <button
             type="button"
             onClick={() => setGuideOpen(!guideOpen)}
@@ -265,14 +298,15 @@ export default function Dashboard({ user }: { user: User }) {
             {monthlyCutoff.map((m) => {
               const pct = m.total > 0 ? Math.round((m.verified / m.total) * 100) : 0;
               return (
-                <div key={m.bulan} className="bg-black/30 border border-white/5 rounded-xl p-4">
-                  <div className="text-xs font-bold text-teal-400 mb-3 text-center">{m.bulan}</div>
-                  <div className="flex items-center justify-center mb-3">
-                    <div className="w-16 h-16 rounded-full flex items-center justify-center bg-gradient-to-br from-teal-900 to-emerald-900 border-2 border-teal-500/30">
-                      <span className="text-sm font-bold text-white">{pct}%</span>
-                    </div>
+                <div key={m.bulan} className="rounded-xl border border-white/[0.06] bg-white/[0.03] p-4">
+                  <div className="mb-3 flex items-baseline justify-between gap-2">
+                    <span className="text-sm font-bold text-white">{m.bulan}</span>
+                    <span className="text-lg font-bold tabular-nums text-teal-300">{pct}%</span>
                   </div>
-                  <div className="space-y-1.5 text-[11px]">
+                  <div className="mb-4 h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`Terverifikasi ${m.bulan}`}>
+                    <div className="h-full rounded-full bg-teal-400 transition-all duration-500" style={{ width: `${pct}%` }} />
+                  </div>
+                  <div className="space-y-1.5 text-xs">
                     <div className="flex justify-between text-slate-300"><span>Total Action Plan</span><strong className="text-white">{m.total}</strong></div>
                     <div className="flex justify-between text-slate-300"><span>Sudah follow-up</span><strong className="text-teal-300">{m.followed_up}</strong></div>
                     <div className="flex justify-between text-slate-300"><span>Belum follow-up</span><strong className="text-amber-300">{m.not_followed_up}</strong></div>
@@ -344,15 +378,6 @@ export default function Dashboard({ user }: { user: User }) {
 
 /* ---- Sub Components ---- */
 
-function HeroChip({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="min-w-[140px] rounded-xl border border-white/20 bg-white/10 backdrop-blur-md px-4 py-3">
-      <div className="text-[11px] uppercase tracking-widest text-teal-200 font-bold">{label}</div>
-      <div className="text-xl font-bold tabular-nums mt-1 text-white">{value}</div>
-    </div>
-  );
-}
-
 function Panel({
   title,
   action,
@@ -363,12 +388,12 @@ function Panel({
   children: ReactNode;
 }) {
   return (
-    <div className="glass-panel rounded-xl overflow-hidden flex flex-col">
-      <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between bg-white/5">
-        <h3 className="font-bold text-sm text-white tracking-wide">{title}</h3>
+    <div className="glass-panel flex flex-col overflow-hidden rounded-2xl">
+      <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-4">
+        <h3 className="text-sm font-bold text-white">{title}</h3>
         {action}
       </div>
-      <div className="p-5 flex-1">{children}</div>
+      <div className="flex-1 p-5">{children}</div>
     </div>
   );
 }

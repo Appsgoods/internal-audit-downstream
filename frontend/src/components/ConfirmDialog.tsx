@@ -16,7 +16,7 @@ type ConfirmDialogProps = {
 const TONE_CLASS: Record<NonNullable<ConfirmDialogProps["tone"]>, string> = {
   danger: "bg-red-600 hover:bg-red-500 text-white",
   warning: "bg-amber-600 hover:bg-amber-500 text-white",
-  primary: "bg-teal-600 hover:bg-teal-500 text-white",
+  primary: "bg-teal-400 hover:bg-teal-300 text-ink",
 };
 
 /** Modal konfirmasi dark-mode dengan dukungan tombol Esc dan status loading. */
@@ -53,7 +53,7 @@ export default function ConfirmDialog({
         className="absolute inset-0 bg-black/70 backdrop-blur-sm"
         onClick={() => { if (!busy) onCancel(); }}
       />
-      <div className="relative w-full max-w-md rounded-2xl border border-white/10 bg-[#0d1f2d] p-6 shadow-2xl animate-fadeIn">
+      <div className="relative w-full max-w-md rounded-2xl border border-white/10 bg-surface p-6 shadow-2xl animate-fadeIn">
         <h3 id="confirm-dialog-title" className="text-lg font-bold text-white">
           {title}
         </h3>

@@ -76,7 +76,7 @@ export default function AuditLogs() {
           <option value="">Semua Aksi</option>
           {actions.map((a) => <option key={a} value={a}>{a}</option>)}
         </select>
-        <button type="submit" className="bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl px-5 py-2.5 text-sm">Cari</button>
+        <button type="submit" className="bg-teal-400 hover:bg-teal-300 text-ink font-bold rounded-xl px-5 py-2.5 text-sm">Cari</button>
       </form>
 
       {error && (
@@ -105,7 +105,7 @@ export default function AuditLogs() {
                 {logs.map((log) => (
                   <tr key={log.id} className="hover:bg-white/5">
                     <td className="p-4 text-slate-300 whitespace-nowrap">{new Date(log.created_at).toLocaleString("id-ID")}</td>
-                    <td className="p-4 text-slate-200"><strong>{log.user_nama}</strong> <span className="text-[10px] bg-white/10 px-1 rounded">{log.user_role}</span></td>
+                    <td className="p-4 text-slate-200"><strong>{log.user_nama}</strong> <span className="text-[11px] bg-white/10 px-1 rounded">{log.user_role}</span></td>
                     <td className="p-4"><span className="text-teal-400 font-bold">{log.action}</span></td>
                     <td className="p-4">
                       {log.finding_no_laporan || log.finding_judul ? (

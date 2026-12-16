@@ -22,9 +22,9 @@ export default function FindingsList({ user }: { user: User }) {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   
-  // State untuk Pencarian & Filter
-  const [q, setQ] = useState("");
-  const [appliedQ, setAppliedQ] = useState("");
+  // State untuk Pencarian & Filter (kata kunci awal bisa datang dari pencarian global di topbar)
+  const [q, setQ] = useState(() => searchParams.get("q") || "");
+  const [appliedQ, setAppliedQ] = useState(() => searchParams.get("q") || "");
   const [status, setStatus] = useState(urlStatus);
   
   const [showArchived, setShowArchived] = useState(false);
@@ -78,6 +78,25 @@ export default function FindingsList({ user }: { user: User }) {
     setStatus(urlStatus);
     setPage(1);
   }, [urlStatus]);
+
+  const urlQuery = searchParams.get("q") || "";
+  useEffect(() => {
+    setQ(urlQuery);
+    setAppliedQ(urlQuery);
+    setPage(1);
+  }, [urlQuery]);
+
+  // Tomb "Temuan Baru" di topbar membuka form tambah (sekali pakai, lalu parameter dibersihkan)
+  useEffect(() => {
+    if (searchParams.get("new") === "1" && canCreate) {
+      setShowForm(true);
+      setEditData(null);
+      const next = new URLSearchParams(searchParams);
+      next.delete("new");
+      setSearchParams(next, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams.get("new")]);
 
   function handleSearch(e: FormEvent) {
     e.preventDefault();
@@ -165,9 +184,9 @@ export default function FindingsList({ user }: { user: User }) {
           <button
             onClick={handleExport}
             disabled={exporting}
-            className="bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 font-bold rounded-xl px-4 py-2.5 text-sm transition-all disabled:opacity-50"
+            className="btn-secondary"
           >
-            {exporting ? "Mengexport..." : "Export CSV"}
+            {exporting ? "Mengexport…" : "Export CSV"}
           </button>
           {canDelete && (
             <button
@@ -184,7 +203,7 @@ export default function FindingsList({ user }: { user: User }) {
                   setSearchParams(next, { replace: true });
                 }
               }}
-              className="bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 font-bold rounded-xl px-4 py-2.5 text-sm transition-all"
+              className="btn-secondary"
             >
               {showArchived ? "Lihat Aktif" : "Lihat Arsip"}
             </button>
@@ -192,7 +211,7 @@ export default function FindingsList({ user }: { user: User }) {
           {canCreate && !showArchived && (
             <Link
               to="/findings/import"
-              className="bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 font-bold rounded-xl px-4 py-2.5 text-sm transition-all"
+              className="btn-secondary"
             >
               Import Temuan
             </Link>
@@ -200,14 +219,15 @@ export default function FindingsList({ user }: { user: User }) {
           {canCreate && !showArchived && (
             <button
               onClick={() => { setShowForm(!showForm); setEditData(null); }}
-              className="bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl px-5 py-2.5 transition-all"
+              className="btn-primary"
             >
-              {showForm ? "Tutup Form" : "+ Tambah Temuan"}
+              <AppIcon name="plus" className="h-4 w-4" />
+              {showForm ? "Tutup Form" : "Tambah Temuan"}
             </button>
           )}
         </div>
       </div>
-      <p className="text-xs text-slate-300 -mt-4">{accessHint}</p>
+      <p className="-mt-4 text-sm leading-relaxed text-slate-400">{accessHint}</p>
 
       {/* Form Tambah/Edit */}
       {(showForm || editData) && canCreate && (
@@ -220,27 +240,34 @@ export default function FindingsList({ user }: { user: User }) {
       )}
 
       {/* Search & Filter Bar */}
-      <form onSubmit={handleSearch} className="glass-panel p-4 rounded-xl flex flex-col md:flex-row gap-3">
-        <input
-          type="text"
-          placeholder="Cari No. Laporan, Judul, atau Nama PT..."
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          className="flex-1 bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-white placeholder-slate-400 focus:outline-none focus:border-teal-400"
-        />
-        <select
-          value={status}
-          onChange={(e) => {
-            const nextStatus = e.target.value;
-            setStatus(nextStatus);
-            setPage(1);
-            const next = new URLSearchParams(searchParams);
-            if (nextStatus) next.set("status", nextStatus);
-            else next.delete("status");
-            setSearchParams(next, { replace: true });
-          }}
-          className="bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-teal-400 select-chevron"
-        >
+      <form onSubmit={handleSearch} className="glass-panel flex flex-col gap-3 rounded-2xl p-4 md:flex-row md:items-end" role="search">
+        <div className="flex-1">
+          <label htmlFor="findings-search" className="field-label">Cari Temuan</label>
+          <input
+            id="findings-search"
+            type="search"
+            placeholder="No. Laporan, judul, atau nama PT…"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            className="field"
+          />
+        </div>
+        <div className="md:w-[240px]">
+          <label htmlFor="findings-status" className="field-label">Status</label>
+          <select
+            id="findings-status"
+            value={status}
+            onChange={(e) => {
+              const nextStatus = e.target.value;
+              setStatus(nextStatus);
+              setPage(1);
+              const next = new URLSearchParams(searchParams);
+              if (nextStatus) next.set("status", nextStatus);
+              else next.delete("status");
+              setSearchParams(next, { replace: true });
+            }}
+            className="field select-chevron"
+          >
           <option value="">Semua Status</option>
           <option value="open">Belum Closed</option>
           <option value="overdue">Overdue</option>
@@ -248,30 +275,33 @@ export default function FindingsList({ user }: { user: User }) {
           <option value="In Progress">In Progress</option>
           <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
           <option value="Perlu Perbaikan">Perlu Perbaikan</option>
-          <option value="Closed">Closed</option>
-        </select>
-        <button type="submit" className="bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl px-8 py-2.5 transition-colors">
+            <option value="Closed">Closed</option>
+          </select>
+        </div>
+        <button type="submit" className="btn-primary px-8">
           Cari
         </button>
       </form>
 
       {/* Tabel Data */}
       {loadError && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">{loadError} <button type="button" onClick={load} className="ml-2 underline font-bold">Coba lagi</button></div>}
-      <div className="glass-panel rounded-xl overflow-hidden">
+      <div className="glass-panel overflow-hidden rounded-2xl">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-white/5 border-b border-white/10">
+          <table className="w-full min-w-[920px] text-left text-sm">
+            <thead className="border-b border-white/[0.06] bg-white/[0.03]">
               <tr>
-                <th className="p-4 text-xs uppercase text-slate-300 font-bold">No. Laporan</th>
-                <th className="p-4 text-xs uppercase text-slate-300 font-bold">Judul / PT</th>
-                <th className="p-4 text-xs uppercase text-slate-300 font-bold">Status</th>
-                <th className="p-4 text-xs uppercase text-slate-300 font-bold">Diskusi</th>
-                <th className="p-4 text-xs uppercase text-slate-300 font-bold text-right">Aksi</th>
+                <th scope="col" className="p-4 text-xs font-bold uppercase tracking-wider text-slate-300">No. Laporan</th>
+                <th scope="col" className="p-4 text-xs font-bold uppercase tracking-wider text-slate-300">Judul / PT</th>
+                <th scope="col" className="p-4 text-xs font-bold uppercase tracking-wider text-slate-300">Prioritas</th>
+                <th scope="col" className="p-4 text-right text-xs font-bold uppercase tracking-wider text-slate-300">Nilai Temuan</th>
+                <th scope="col" className="p-4 text-xs font-bold uppercase tracking-wider text-slate-300">Status</th>
+                <th scope="col" className="p-4 text-xs font-bold uppercase tracking-wider text-slate-300">Diskusi</th>
+                <th scope="col" className="p-4 text-right text-xs font-bold uppercase tracking-wider text-slate-300">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
               {loading ? (
-                <tr><td colSpan={5} className="p-10">
+                <tr><td colSpan={7} className="p-10">
                     <div className="flex flex-col items-center gap-4">
                       <span className="flex items-center gap-2 text-sm font-medium text-slate-200"><Spinner className="h-5 w-5 text-teal-300" />Memuat data…</span>
                       <div className="w-full max-w-2xl space-y-2" aria-hidden="true">
@@ -282,7 +312,7 @@ export default function FindingsList({ user }: { user: User }) {
                     </div>
                   </td></tr>
               ) : items.length === 0 ? (
-                <tr><td colSpan={5} className="p-10"><div className="flex flex-col items-center gap-2 text-center text-slate-300"><AppIcon name="list" className="h-8 w-8 text-slate-500" />Tidak ada temuan yang ditemukan.</div></td></tr>
+                <tr><td colSpan={7} className="p-10"><div className="flex flex-col items-center gap-2 text-center text-slate-300"><AppIcon name="list" className="h-8 w-8 text-slate-400" />Tidak ada temuan yang ditemukan.</div></td></tr>
               ) : (
                 items.map((f) => (
                   <tr key={f.id} className="hover:bg-white/5 transition-colors">
@@ -290,9 +320,19 @@ export default function FindingsList({ user }: { user: User }) {
                       {f.no_laporan}<br/>
                       <span className="text-[11px] text-slate-300">{f.periode}</span>
                     </td>
-                    <td className="p-4 text-slate-200 font-medium">
-                      {f.judul}<br/>
-                      <span className="text-xs text-slate-300">{f.nama_pt}</span>
+                    <td className="max-w-[320px] p-4 font-medium text-slate-100">
+                      <span className="line-clamp-2">{f.judul}</span>
+                      <span className="mt-0.5 block text-xs text-slate-400">{f.nama_pt}</span>
+                    </td>
+                    <td className="p-4">
+                      <StatusPill text={f.prioritas} kind="prioritas" />
+                    </td>
+                    <td className="p-4 text-right tabular-nums text-slate-200">
+                      {Number(f.nilai_temuan || 0) > 0 ? (
+                        <>Rp {Number(f.nilai_temuan).toLocaleString("id-ID")}</>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
                     </td>
                     <td className="p-4">
                       <StatusPill text={f.status} />
@@ -313,20 +353,46 @@ export default function FindingsList({ user }: { user: User }) {
                         </button>
                       )}
                     </td>
-                    <td className="p-4 text-right space-x-3">
-                      {showArchived ? (
-                        canDelete && <button onClick={() => handleRestore(f.id)} className="text-emerald-400 hover:text-emerald-300 font-bold text-xs">Pulihkan</button>
-                      ) : (
-                        <>
-                          <button onClick={() => setSelectedId(f.id)} className="text-teal-400 hover:text-teal-300 font-bold text-xs">Detail</button>
-                          {canCreate && (
-                            <>
-                              <button onClick={() => handleEdit(f.id)} className="text-amber-400 hover:text-amber-300 font-bold text-xs">Edit</button>
-                              {canDelete && <button onClick={() => handleDelete(f.id)} className="text-red-400 hover:text-red-300 font-bold text-xs">Arsipkan</button>}
-                            </>
-                          )}
-                        </>
-                      )}
+                    <td className="p-4">
+                      <div className="flex flex-wrap items-center justify-end gap-1">
+                        {showArchived ? (
+                          canDelete && (
+                            <button
+                              onClick={() => handleRestore(f.id)}
+                              className="inline-flex min-h-[36px] items-center rounded-lg px-3 text-xs font-bold text-emerald-300 transition-colors hover:bg-emerald-400/10"
+                            >
+                              Pulihkan
+                            </button>
+                          )
+                        ) : (
+                          <>
+                            <button
+                              onClick={() => setSelectedId(f.id)}
+                              className="inline-flex min-h-[36px] items-center rounded-lg px-3 text-xs font-bold text-teal-300 transition-colors hover:bg-teal-400/10"
+                            >
+                              Detail
+                            </button>
+                            {canCreate && (
+                              <>
+                                <button
+                                  onClick={() => handleEdit(f.id)}
+                                  className="inline-flex min-h-[36px] items-center rounded-lg px-3 text-xs font-bold text-amber-300 transition-colors hover:bg-amber-400/10"
+                                >
+                                  Edit
+                                </button>
+                                {canDelete && (
+                                  <button
+                                    onClick={() => handleDelete(f.id)}
+                                    className="inline-flex min-h-[36px] items-center rounded-lg px-3 text-xs font-bold text-red-300 transition-colors hover:bg-red-400/10"
+                                  >
+                                    Arsipkan
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -336,21 +402,21 @@ export default function FindingsList({ user }: { user: User }) {
         </div>
         
         {/* Pagination */}
-        <div className="flex items-center justify-between p-4 border-t border-white/10 bg-black/20">
+        <div className="flex items-center justify-between gap-3 border-t border-white/[0.06] bg-black/20 p-4">
           <button
             disabled={page <= 1}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="px-4 py-2 border border-white/10 rounded-xl text-slate-200 disabled:opacity-30 hover:bg-white/10 transition-all font-semibold text-xs uppercase"
+            className="btn-secondary min-h-[40px] px-4 text-xs font-bold uppercase tracking-wide"
           >
             Sebelumnya
           </button>
-          <div className="text-sm text-slate-300 font-medium">
+          <div className="text-sm tabular-nums text-slate-300">
             Halaman <strong className="text-white">{page}</strong> dari {totalPages}
           </div>
           <button
             disabled={page >= totalPages}
             onClick={() => setPage((p) => p + 1)}
-            className="px-4 py-2 border border-white/10 rounded-xl text-slate-200 disabled:opacity-30 hover:bg-white/10 transition-all font-semibold text-xs uppercase"
+            className="btn-secondary min-h-[40px] px-4 text-xs font-bold uppercase tracking-wide"
           >
             Berikutnya
           </button>
@@ -485,8 +551,8 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
     }
   }
 
-  const inputClass = "w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-slate-400 focus:border-teal-400 focus:outline-none transition-all";
-  const labelClass = "block text-xs font-bold text-slate-200 mb-1";
+  const inputClass = "field";
+  const labelClass = "field-label";
 
   return (
     <form onSubmit={submit} className="glass-panel p-6 rounded-xl grid md:grid-cols-2 gap-4 animate-fadeIn border-teal-500/30">
@@ -513,13 +579,13 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
               <option value="">Pilih PT...</option>
               {pts.map(p => <option key={p.id} value={p.nama}>{p.nama}</option>)}
             </select>
-            <button type="button" onClick={() => setIsAddingPt(true)} className="bg-white/10 hover:bg-white/20 px-4 rounded-xl text-white text-sm font-bold transition-colors whitespace-nowrap">+ PT Baru</button>
+            <button type="button" onClick={() => setIsAddingPt(true)} className="btn-secondary whitespace-nowrap"><AppIcon name="plus" className="h-4 w-4" /> PT Baru</button>
           </div>
         ) : (
           <div className="flex gap-2">
             <input value={newPt} maxLength={150} onChange={e => setNewPt(e.target.value)} className={inputClass} placeholder="Ketik Nama PT Baru" />
-            <button type="button" onClick={handleAddPt} className="bg-teal-600 hover:bg-teal-500 px-4 rounded-xl text-white text-sm font-bold transition-colors">Simpan</button>
-            <button type="button" onClick={() => setIsAddingPt(false)} className="bg-red-500/20 hover:bg-red-500/40 px-4 rounded-xl text-red-300 text-sm font-bold transition-colors">Batal</button>
+            <button type="button" onClick={handleAddPt} className="btn-primary">Simpan</button>
+            <button type="button" onClick={() => setIsAddingPt(false)} className="btn-secondary border-red-400/30 text-red-300 hover:bg-red-400/10">Batal</button>
           </div>
         )}
       </div>
@@ -572,11 +638,11 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
         <input type="date" required value={form.target_tanggal} onChange={e => setForm({...form, target_tanggal: e.target.value})} className={inputClass} style={{colorScheme: "dark"}} />
       </div>
 
-      <div className="md:col-span-2 sticky bottom-4 z-10 flex gap-3 rounded-xl border border-white/10 bg-[#0d1f2d]/95 p-3 shadow-xl backdrop-blur-md">
-        <button type="submit" disabled={saving || !!masterError} className="flex-1 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold rounded-xl py-3 transition-all">
-          {saving ? "Menyimpan..." : "Simpan Data"}
+      <div className="sticky bottom-4 z-10 flex gap-3 rounded-2xl border border-white/10 bg-surface/95 p-3 shadow-pop backdrop-blur-md md:col-span-2">
+        <button type="submit" disabled={saving || !!masterError} className="btn-primary flex-1">
+          {saving ? "Menyimpan…" : "Simpan Data"}
         </button>
-        <button type="button" onClick={onCancel} className="bg-white/10 hover:bg-white/20 px-8 rounded-xl text-white font-bold transition-all">
+        <button type="button" onClick={onCancel} className="btn-secondary px-8">
             Batal
         </button>
       </div>

@@ -344,7 +344,7 @@ export default function AdminSettings({ user }: { user: User }) {
         <button
           disabled={saving}
           type="submit"
-          className="md:col-span-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold rounded-xl py-3 mt-2 transition-all disabled:opacity-50"
+          className="md:col-span-2 bg-teal-400 hover:bg-teal-300 text-ink font-bold rounded-xl py-3 mt-2 transition-all disabled:opacity-50"
         >
           {saving ? "Menyimpan…" : "Tambahkan Pengguna"}
         </button>
@@ -397,12 +397,12 @@ export default function AdminSettings({ user }: { user: User }) {
                         <td className="p-4 text-slate-200 font-medium">{u.nama}</td>
                         <td className="p-4 text-slate-300">{u.email}</td>
                         <td className="p-4">
-                          <span className="bg-teal-500/20 text-teal-300 border border-teal-500/30 px-2.5 py-1 rounded-full text-[10px] font-bold">
+                          <span className="bg-teal-500/20 text-teal-300 border border-teal-500/30 px-2.5 py-1 rounded-full text-[11px] font-bold">
                             {u.role}
                           </span>
                         </td>
                         <td className="p-4">
-                          <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
+                          <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
                             u.is_active === 1 
                               ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' 
                               : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
@@ -417,7 +417,7 @@ export default function AdminSettings({ user }: { user: User }) {
                             disabled={u.id === user.id}
                             className={`font-bold text-xs uppercase tracking-wider transition-colors ${
                               u.is_active === 1 
-                                ? 'text-red-400 hover:text-red-300 disabled:text-slate-600' 
+                                ? 'text-red-400 hover:text-red-300 disabled:text-slate-400' 
                                 : 'text-teal-400 hover:text-teal-300'
                             }`}
                           >
@@ -444,7 +444,7 @@ export default function AdminSettings({ user }: { user: User }) {
           <button
             onClick={downloadBackup}
             disabled={backupBusy}
-            className="rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 px-5 py-2.5 text-sm font-bold text-white transition-all hover:from-teal-500 hover:to-emerald-500 disabled:opacity-50"
+            className="btn-primary rounded-xl"
           >
             {backupBusy ? "Menyiapkan backup…" : "Unduh Backup ZIP (termasuk bukti)"}
           </button>
@@ -452,15 +452,15 @@ export default function AdminSettings({ user }: { user: User }) {
 
         <div className="grid grid-cols-2 gap-3 border-b border-white/10 p-5 sm:grid-cols-3">
           <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-            <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Jumlah File Bukti</div>
+            <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">Jumlah File Bukti</div>
             <div className="mt-1 text-xl font-black text-white">{evidenceTotals.count}</div>
           </div>
           <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-            <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Total Ukuran R2</div>
+            <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">Total Ukuran R2</div>
             <div className="mt-1 text-xl font-black text-teal-300">{formatBytes(evidenceTotals.bytes)}</div>
           </div>
           <div className="col-span-2 rounded-xl border border-white/10 bg-black/20 p-3 sm:col-span-1">
-            <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Aksi</div>
+            <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">Aksi</div>
             <button onClick={loadEvidence} disabled={evidenceLoading} className="mt-1 text-sm font-bold text-teal-300 hover:text-teal-200 disabled:opacity-50">
               {evidenceLoading ? "Memuat…" : "Muat ulang daftar"}
             </button>
@@ -527,7 +527,7 @@ export default function AdminSettings({ user }: { user: User }) {
                         </td>
                         <td className="p-4 text-slate-200">
                           <div className="max-w-[220px] truncate font-medium" title={row.file_name}>{row.file_name}</div>
-                          <div className="text-[10px] text-slate-400">
+                          <div className="text-[11px] text-slate-400">
                             {row.uploaded_by_nama}
                             {downloaded && <span className="ml-2 text-emerald-300">• sudah di ZIP</span>}
                           </div>
