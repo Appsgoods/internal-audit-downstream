@@ -57,6 +57,24 @@ export default function Dashboard({ user }: { user: User }) {
   const aging = data.aging || { overdue: 0, due_soon: 0, on_track: 0 };
   const worklist = data.worklist || [];
 
+  function exportCutoffCsv() {
+    const sorted = [...monthlyCutoff].sort((a, b) => a.bulan.localeCompare(b.bulan));
+    const lines = [
+      "Bulan,Total Action Plan,Sudah Follow-up,Belum Follow-up,Dalam Proses,Terverifikasi,Persentase Terverifikasi (%)",
+      ...sorted.map((m) => {
+        const pct = m.total > 0 ? Math.round((m.verified / m.total) * 100) : 0;
+        return `${m.bulan},${m.total},${m.followed_up},${m.not_followed_up},${m.on_progress},${m.verified},${pct}`;
+      }),
+    ];
+    const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `laporan-cutoff-${sorted[sorted.length - 1]?.bulan || "snapshot"}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   function kpiValue(key: string): number {
     if (!data) return 0;
     if (key === "total") return data.total_findings;
@@ -263,70 +281,27 @@ export default function Dashboard({ user }: { user: User }) {
         </Panel>
       </div>
 
-      {/* MONTHLY CUT-OFF PANEL — klik kartu/angka untuk membuka sumber data snapshot */}
-      <Panel title="Snapshot Cut-off Bulanan (Status Action Plan)">
+      {/* LAPORAN SNAPSHOT CUT-OFF — KPI, chart tren & komposisi, tabel; klik bulan/angka untuk drill-down */}
+      <Panel
+        title="Laporan Snapshot Cut-off"
+        action={
+          monthlyCutoff.length > 0 ? (
+            <div className="flex flex-wrap gap-2 print:hidden">
+              <button type="button" onClick={() => window.print()} className="btn-secondary px-4">Cetak Laporan</button>
+              <button type="button" onClick={exportCutoffCsv} className="btn-primary px-4">Export CSV</button>
+            </div>
+          ) : undefined
+        }
+      >
         {monthlyCutoff.length === 0 ? (
           <div className="text-center py-6 text-slate-400 text-sm">Belum ada snapshot cut-off. Data pertama akan terbentuk otomatis pada awal bulan berikutnya.</div>
         ) : (
-          <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {monthlyCutoff.map((m) => {
-                const pct = m.total > 0 ? Math.round((m.verified / m.total) * 100) : 0;
-                const label = formatBulan(m.bulan);
-                const rows = [
-                  { label: "Total Action Plan", value: m.total, group: "", valueCls: "text-white" },
-                  { label: "Sudah follow-up", value: m.followed_up, group: "followed", valueCls: "text-teal-300" },
-                  { label: "Belum follow-up", value: m.not_followed_up, group: "not_followed", valueCls: "text-amber-300" },
-                  { label: "Dalam proses", value: m.on_progress, group: "on_progress", valueCls: "text-blue-300" },
-                  { label: "Terverifikasi", value: m.verified, group: "verified", valueCls: "text-emerald-300" },
-                ];
-                const openCutoff = (group = "") =>
-                  navigate(`/findings?cutoff=${encodeURIComponent(m.bulan)}${group ? `&cutoff_group=${group}` : ""}`);
-                return (
-                  <div
-                    key={m.bulan}
-                    className="rounded-xl border border-white/[0.06] bg-white/[0.03] p-4 transition-colors hover:border-teal-300/30"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => openCutoff()}
-                      title={`Lihat sumber data cut-off ${label}`}
-                      className="-mx-2 -mt-1 block w-[calc(100%+1rem)] rounded-lg px-2 py-1 text-left transition-colors hover:bg-white/[0.04]"
-                    >
-                      <span className="mb-3 flex items-baseline justify-between gap-2">
-                        <span className="text-sm font-bold text-white">{label}</span>
-                        <span className="flex items-baseline gap-1.5">
-                          <span className="text-lg font-bold tabular-nums text-teal-300">{pct}%</span>
-                          <AppIcon name="arrowRight" className="h-4 w-4 translate-y-0.5 text-slate-500" />
-                        </span>
-                      </span>
-                      <span className="block h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`Terverifikasi ${label}`}>
-                        <span className="block h-full rounded-full bg-teal-400 transition-all duration-500" style={{ width: `${pct}%` }} />
-                      </span>
-                    </button>
-                    <div className="mt-2 space-y-0.5 text-sm">
-                      {rows.map((r) => (
-                        <button
-                          key={r.label}
-                          type="button"
-                          onClick={() => openCutoff(r.group)}
-                          title={`Lihat temuan ${r.label.toLowerCase()} pada cut-off ${label}`}
-                          className="-mx-2 flex min-h-[44px] w-[calc(100%+1rem)] items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-white/[0.04]"
-                        >
-                          <span className="text-slate-300">{r.label}</span>
-                          <strong className={`tabular-nums ${r.valueCls}`}>{r.value}</strong>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            <p className="mt-3 text-xs text-slate-400">
-              Klik kartu bulan atau angka untuk membuka daftar temuan sumber data snapshot cut-off tersebut.
-              Filter mengikuti status action plan <em>saat cut-off</em>, bukan status temuan saat ini.
-            </p>
-          </>
+          <CutoffReport
+            months={monthlyCutoff}
+            onOpen={(bulan, group) =>
+              navigate(`/findings?cutoff=${encodeURIComponent(bulan)}${group ? `&cutoff_group=${group}` : ""}`)
+            }
+          />
         )}
       </Panel>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -458,6 +433,239 @@ function DistributionBars({
           <div key={item.label} className="px-2 py-2">{bar}</div>
         );
       })}
+    </div>
+  );
+}
+
+const MONTHS_ID_SHORT = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+
+/** "2026-11" -> "Nov" untuk label sumbu chart (fallback: teks asli). */
+function formatBulanSingkat(period: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(period || "");
+  if (!match) return period;
+  return MONTHS_ID_SHORT[Number(match[2]) - 1] || period;
+}
+
+/**
+ * Laporan snapshot cut-off: KPI bulan terakhir, tren % terverifikasi (chart garis SVG),
+ * komposisi status per bulan (stacked bar), dan tabel data. Semua bulan/angka bisa
+ * diklik untuk membuka daftar temuan sumber data cut-off tersebut (perilaku lama dipertahankan).
+ * Chart digambar dari data monthly_cutoff yang sama — tanpa library chart tambahan.
+ */
+function CutoffReport({
+  months,
+  onOpen,
+}: {
+  months: DashboardData["monthly_cutoff"];
+  onOpen: (bulan: string, group?: string) => void;
+}) {
+  const sorted = [...months].sort((a, b) => a.bulan.localeCompare(b.bulan));
+  const pctOf = (m: DashboardData["monthly_cutoff"][number]) =>
+    m.total > 0 ? Math.round((m.verified / m.total) * 100) : 0;
+  const latest = sorted[sorted.length - 1];
+  const prev = sorted.length > 1 ? sorted[sorted.length - 2] : null;
+  const latestPct = pctOf(latest);
+  const delta = prev ? latestPct - pctOf(prev) : null;
+  const deltaLabel = !prev
+    ? "Bulan pertama dalam snapshot"
+    : `${delta !== null && delta > 0 ? "+" : ""}${delta} poin vs ${formatBulan(prev.bulan)}`;
+  const maxTotal = Math.max(1, ...sorted.map((m) => m.total));
+
+  // Geometri chart garis (viewBox 720x220)
+  const W = 720, H = 220, LEFT = 46, RIGHT = 694, TOP = 20, BASE = 182;
+  const xAt = (i: number) =>
+    sorted.length === 1 ? (LEFT + RIGHT) / 2 : LEFT + (i * (RIGHT - LEFT)) / (sorted.length - 1);
+  const yAt = (p: number) => BASE - (p / 100) * (BASE - TOP);
+  const pts = sorted.map((m, i) => ({ m, p: pctOf(m), x: xAt(i), y: yAt(pctOf(m)) }));
+  const labelStride = Math.max(1, Math.ceil(sorted.length / 12));
+  const summary = `Tren persentase terverifikasi per bulan: ${sorted
+    .map((m) => `${formatBulan(m.bulan)} ${pctOf(m)}%`)
+    .join(", ")}`;
+
+  const legend = [
+    { label: "Terverifikasi", cls: "bg-emerald-400" },
+    { label: "Dalam proses", cls: "bg-blue-400" },
+    { label: "Sudah follow-up", cls: "bg-teal-400" },
+    { label: "Belum follow-up", cls: "bg-amber-400" },
+  ];
+
+  return (
+    <div className="space-y-7">
+      {/* KPI bulan terakhir */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] p-4">
+          <div className="text-xs font-bold uppercase tracking-[0.14em] text-slate-400">Bulan Terakhir</div>
+          <div className="mt-1 text-[22px] font-bold leading-tight text-white">{formatBulan(latest.bulan)}</div>
+          <div className="mt-1 text-xs text-slate-400">dari {sorted.length} bulan snapshot</div>
+        </div>
+        <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] p-4">
+          <div className="text-xs font-bold uppercase tracking-[0.14em] text-slate-400">Terverifikasi</div>
+          <div className="mt-1 text-2xl font-bold tabular-nums text-emerald-300">{latestPct}%</div>
+          <div className="mt-1 text-xs text-slate-400">{deltaLabel}</div>
+        </div>
+        <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] p-4">
+          <div className="text-xs font-bold uppercase tracking-[0.14em] text-slate-400">Total Action Plan</div>
+          <div className="mt-1 text-2xl font-bold tabular-nums text-white">{latest.total}</div>
+          <div className="mt-1 text-xs text-slate-400">pada bulan terakhir</div>
+        </div>
+      </div>
+
+      {/* Chart tren */}
+      <section aria-label="Tren persentase terverifikasi per bulan">
+        <h4 className="text-sm font-bold text-white">Tren % Terverifikasi per Bulan</h4>
+        <p className="mt-0.5 text-xs text-slate-400">Semakin tinggi garis, semakin banyak action plan terverifikasi pada snapshot bulan tersebut.</p>
+        <div className="mt-3 overflow-x-auto pb-1">
+          <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full min-w-[560px]" role="img" aria-label={summary}>
+            <title>{summary}</title>
+            {[0, 25, 50, 75, 100].map((g) => {
+              const y = yAt(g);
+              return (
+                <g key={g}>
+                  <line x1={LEFT} y1={y} x2={RIGHT} y2={y} stroke="rgba(255,255,255,0.08)" strokeWidth="1" />
+                  <text x={LEFT - 8} y={y + 4} textAnchor="end" fontSize="11" fill="#94A3B8">{g}%</text>
+                </g>
+              );
+            })}
+            {pts.length > 1 && (
+              <>
+                <path
+                  d={`M ${pts[0].x} ${BASE} ${pts.map((p) => `L ${p.x} ${p.y}`).join(" ")} L ${pts[pts.length - 1].x} ${BASE} Z`}
+                  fill="rgba(45,212,191,0.12)"
+                />
+                <polyline
+                  points={pts.map((p) => `${p.x},${p.y}`).join(" ")}
+                  fill="none"
+                  stroke="#2DD4BF"
+                  strokeWidth="3"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+              </>
+            )}
+            <line x1={LEFT} y1={BASE} x2={RIGHT} y2={BASE} stroke="rgba(255,255,255,0.18)" strokeWidth="1.5" />
+            {pts.map((p, i) => (
+              <g key={p.m.bulan}>
+                <circle cx={p.x} cy={p.y} r="5" fill="#0E1A2B" stroke="#2DD4BF" strokeWidth="2.5" />
+                {sorted.length <= 12 && (
+                  <text x={p.x} y={p.y - 12} textAnchor="middle" fontSize="12" fontWeight="700" fill="#5EEAD4">{p.p}%</text>
+                )}
+                {i % labelStride === 0 && (
+                  <text x={p.x} y={BASE + 24} textAnchor="middle" fontSize="11" fill="#94A3B8">{formatBulanSingkat(p.m.bulan)}</text>
+                )}
+              </g>
+            ))}
+          </svg>
+        </div>
+      </section>
+
+      {/* Stacked bar komposisi */}
+      <section aria-label="Komposisi status action plan per bulan">
+        <h4 className="text-sm font-bold text-white">Komposisi Status per Bulan</h4>
+        <p className="mt-0.5 text-xs text-slate-400">Tiap batang = total action plan bulan itu. Klik batang untuk membuka daftar sumber data bulan tersebut.</p>
+        <div className="mt-3 overflow-x-auto pb-1">
+          <div
+            className="grid min-w-[560px] items-end gap-3"
+            style={{ gridTemplateColumns: `repeat(${sorted.length}, minmax(0, 1fr))` }}
+          >
+            {sorted.map((m) => (
+              <button
+                key={m.bulan}
+                type="button"
+                onClick={() => onOpen(m.bulan)}
+                title={`Lihat sumber data cut-off ${formatBulan(m.bulan)}`}
+                aria-label={`Buka sumber data cut-off ${formatBulan(m.bulan)}`}
+                className="group flex flex-col items-center justify-end gap-2 rounded-lg px-1 py-1.5 transition-colors hover:bg-white/[0.04]"
+              >
+                <span className="text-sm font-bold tabular-nums text-slate-200">{m.total}</span>
+                <span className="flex h-44 w-full max-w-[72px] flex-col justify-end overflow-hidden rounded-md bg-white/[0.04]">
+                  {[
+                    { v: m.not_followed_up, c: "bg-amber-400" },
+                    { v: m.followed_up, c: "bg-teal-400" },
+                    { v: m.on_progress, c: "bg-blue-400" },
+                    { v: m.verified, c: "bg-emerald-400" },
+                  ]
+                    .filter((s) => s.v > 0)
+                    .map((s, idx) => (
+                      <span
+                        key={idx}
+                        className={`${s.c} block w-full border-t-2 border-[#0E1A2B] first:border-t-0`}
+                        style={{ height: `${(s.v / maxTotal) * 100}%` }}
+                      />
+                    ))}
+                </span>
+                <span className="text-xs text-slate-400 transition-colors group-hover:text-slate-200">{formatBulanSingkat(m.bulan)}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1.5" aria-label="Legenda komposisi">
+          {legend.map((l) => (
+            <li key={l.label} className="flex items-center gap-1.5 text-xs text-slate-300">
+              <span className={`h-2.5 w-2.5 rounded-full ${l.cls}`} aria-hidden="true" />
+              {l.label}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* Tabel data */}
+      <section aria-label="Tabel data cut-off">
+        <h4 className="text-sm font-bold text-white">Tabel Data Cut-off</h4>
+        <div className="mt-3 overflow-x-auto rounded-xl border border-white/[0.06]">
+          <table className="w-full min-w-[720px] text-left text-sm">
+            <thead className="border-b border-white/[0.06] bg-white/[0.03]">
+              <tr>
+                <th scope="col" className="th">Bulan</th>
+                <th scope="col" className="th text-right">Total</th>
+                <th scope="col" className="th text-right">Sudah Follow-up</th>
+                <th scope="col" className="th text-right">Belum Follow-up</th>
+                <th scope="col" className="th text-right">Dalam Proses</th>
+                <th scope="col" className="th text-right">Terverifikasi</th>
+                <th scope="col" className="th text-right">Terverifikasi %</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/5">
+              {[...sorted].reverse().map((m) => {
+                const pct = pctOf(m);
+                const numButton = (group: string, value: number, cls: string, label: string) => (
+                  <button
+                    type="button"
+                    onClick={() => onOpen(m.bulan, group || undefined)}
+                    title={`Lihat temuan ${label.toLowerCase()} pada cut-off ${formatBulan(m.bulan)}`}
+                    className={`inline-flex min-h-[44px] w-full items-center justify-end tabular-nums font-semibold transition-colors hover:text-white ${cls}`}
+                  >
+                    {value}
+                  </button>
+                );
+                return (
+                  <tr key={m.bulan} className="transition-colors hover:bg-white/[0.03]">
+                    <td className="p-4">
+                      <button
+                        type="button"
+                        onClick={() => onOpen(m.bulan)}
+                        title={`Lihat sumber data cut-off ${formatBulan(m.bulan)}`}
+                        className="inline-flex min-h-[44px] items-center font-bold text-teal-300 transition-colors hover:text-teal-200 hover:underline"
+                      >
+                        {formatBulan(m.bulan)}
+                      </button>
+                    </td>
+                    <td className="p-4 text-right">{numButton("", m.total, "text-white", "Total action plan")}</td>
+                    <td className="p-4 text-right">{numButton("followed", m.followed_up, "text-teal-300", "Sudah follow-up")}</td>
+                    <td className="p-4 text-right">{numButton("not_followed", m.not_followed_up, "text-amber-300", "Belum follow-up")}</td>
+                    <td className="p-4 text-right">{numButton("on_progress", m.on_progress, "text-blue-300", "Dalam proses")}</td>
+                    <td className="p-4 text-right">{numButton("verified", m.verified, "text-emerald-300", "Terverifikasi")}</td>
+                    <td className="p-4 text-right font-bold tabular-nums text-emerald-300">{pct}%</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-3 text-xs text-slate-400">
+          Klik bulan, batang, atau angka untuk membuka daftar temuan sumber data snapshot cut-off tersebut.
+          Filter mengikuti status action plan <em>saat cut-off</em>, bukan status temuan saat ini.
+        </p>
+      </section>
     </div>
   );
 }
