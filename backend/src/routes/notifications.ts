@@ -3,6 +3,16 @@ import type { Env } from "../middleware/auth";
 
 const app = new Hono<Env>();
 
+// Polling ringan untuk badge lonceng: satu COUNT terindeks, tanpa memuat isi notifikasi.
+// Dipakai frontend tiap menit agar kuota request/rows-read paket gratis tidak terkuras.
+app.get("/unread-count", async (c) => {
+  const user = c.get("user");
+  const unread = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND is_read = 0"
+  ).bind(user.id).first<{ n: number }>();
+  return c.json({ unread: unread?.n ?? 0 });
+});
+
 app.get("/", async (c) => {
   const user = c.get("user");
   const rows = await c.env.DB.prepare(

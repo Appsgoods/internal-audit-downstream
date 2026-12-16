@@ -148,10 +148,13 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     loadData();
   }, [findingId]);
 
-  // Sinkronisasi diskusi mendekati real-time lewat polling ringan.
+  // Sinkronisasi diskusi lewat polling hemat: tiap 60 detik, hanya saat tab terlihat.
   useEffect(() => {
-    const timer = window.setInterval(refreshComments, 15000);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") refreshComments();
+    }, 60000);
     return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [findingId]);
 
   // Tutup modal teratas atau drawer detail saat menekan Escape.

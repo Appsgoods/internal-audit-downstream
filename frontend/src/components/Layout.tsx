@@ -208,7 +208,7 @@ function NotificationsBell() {
   const [unread, setUnread] = useState(0);
   const navigate = useNavigate();
 
-  async function load() {
+  async function loadList() {
     try {
       const res = await api<{ data: Notification[]; unread: number }>("/api/notifications");
       setItems(res.data || []);
@@ -216,10 +216,29 @@ function NotificationsBell() {
     } catch { /* abaikan */ }
   }
 
+  // Polling hemat kuota gratis: hanya hitung unread (1 query COUNT kecil),
+  // tiap 60 detik, dan hanya saat tab terlihat. Daftar lengkap diambil
+  // saat lonceng dibuka.
+  async function loadCount() {
+    if (document.visibilityState !== "visible") return;
+    try {
+      const res = await api<{ unread: number }>("/api/notifications/unread-count");
+      setUnread(res.unread || 0);
+    } catch { /* abaikan */ }
+  }
+
   useEffect(() => {
-    load();
-    const timer = window.setInterval(load, 15000);
-    return () => window.clearInterval(timer);
+    loadCount();
+    const timer = window.setInterval(loadCount, 60000);
+    function onVisible() {
+      if (document.visibilityState === "visible") loadCount();
+    }
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -241,7 +260,7 @@ function NotificationsBell() {
 
   return (
     <div className="relative">
-      <button onClick={() => { setOpen(!open); if (!open) load(); }} className="relative w-11 h-11 rounded-xl bg-white/5 border border-white/10 text-slate-200 hover:bg-white/10 transition-colors flex items-center justify-center" aria-label="Notifikasi">
+      <button onClick={() => { setOpen(!open); if (!open) loadList(); }} className="relative w-11 h-11 rounded-xl bg-white/5 border border-white/10 text-slate-200 hover:bg-white/10 transition-colors flex items-center justify-center" aria-label="Notifikasi">
         <AppIcon name="bell" className="h-5 w-5" />
         {unread > 0 && (
           <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[11px] font-bold flex items-center justify-center">
