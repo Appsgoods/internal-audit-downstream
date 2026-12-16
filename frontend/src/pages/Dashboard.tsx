@@ -6,10 +6,9 @@ import StatusPill from "../components/StatusPill";
 import EmptyState from "../components/EmptyState";
 import { notify } from "../lib/toast";
 import type { DashboardData, User } from "../types";
+import { useDisplaySettings, type DashSection } from "../lib/displaySettings";
 
 type ColorKey = "blue" | "red" | "amber" | "purple" | "green";
-
-type DashSection = "banner" | "kpi" | "worklist" | "cutoff" | "analysis";
 const SECTION_LABELS: Record<DashSection, string> = {
   banner: "Banner Overdue",
   kpi: "Kartu KPI",
@@ -52,29 +51,23 @@ export default function Dashboard({ user }: { user: User }) {
   const [pptxBusy, setPptxBusy] = useState(false);
   const navigate = useNavigate();
 
-  // Kustomisasi tampilan Dashboard khusus Super Admin (Admin): seksi yang ditampilkan
-  // tersimpan per akun di browser ini, bukan global untuk semua pengguna.
+  // Kustomisasi tampilan Dashboard oleh Super Admin (Admin) disimpan di server
+  // dan berlaku global untuk Auditor & PIC (lihat DisplaySettingsProvider).
   const isSuperAdmin = user.role === "Admin";
   const [showCustomize, setShowCustomize] = useState(false);
-  const [dashSections, setDashSections] = useState<Record<DashSection, boolean>>(() => {
-    const defaults: Record<DashSection, boolean> = { banner: true, kpi: true, worklist: true, cutoff: true, analysis: true };
-    try {
-      const parsed = JSON.parse(localStorage.getItem(`ia_ds_dash_sections_${user.id}`) || "{}") as Partial<Record<DashSection, boolean>>;
-      return { ...defaults, ...parsed };
-    } catch {
-      return defaults;
-    }
-  });
-  function persistSections(next: Record<DashSection, boolean>) {
-    setDashSections(next);
-    try { localStorage.setItem(`ia_ds_dash_sections_${user.id}`, JSON.stringify(next)); } catch { /* penyimpanan tidak tersedia */ }
-  }
+  const { settings: displaySettings, updateDashboardSections } = useDisplaySettings();
+  const dashSections = displaySettings.dashboard_sections;
   function toggleSection(key: DashSection, value: boolean) {
     if (!value && Object.values(dashSections).filter(Boolean).length <= 1) {
       notify.info("Minimal satu seksi dashboard harus tetap tampil.");
       return;
     }
-    persistSections({ ...dashSections, [key]: value });
+    void updateDashboardSections({ ...dashSections, [key]: value })
+      .catch((err) => notify.error(err instanceof Error ? err.message : "Gagal menyimpan pengaturan tampilan"));
+  }
+  function resetSections() {
+    void updateDashboardSections({ banner: true, kpi: true, worklist: true, cutoff: true, analysis: true })
+      .catch((err) => notify.error(err instanceof Error ? err.message : "Gagal menyimpan pengaturan tampilan"));
   }
 
   const load = (limitOverride?: number) => {
@@ -385,14 +378,14 @@ export default function Dashboard({ user }: { user: User }) {
             <h3 className="text-sm font-bold text-white">Atur Tampilan Dashboard (Super Admin)</h3>
             <button
               type="button"
-              onClick={() => persistSections({ banner: true, kpi: true, worklist: true, cutoff: true, analysis: true })}
+              onClick={resetSections}
               className="text-xs font-bold text-teal-300 transition-colors hover:text-teal-200 hover:underline"
             >
               Tampilkan Semua
             </button>
           </div>
           <p className="mt-1 text-xs leading-relaxed text-slate-400">
-            Pilih seksi yang tampil di dashboard Anda. Pilihan tersimpan di browser ini untuk akun Anda dan langsung terlihat perubahannya.
+            Pilih seksi yang tampil di dashboard. Pilihan Super Admin tersimpan di server dan langsung diikuti semua pengguna (Auditor &amp; PIC).
           </p>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
             {(Object.keys(SECTION_LABELS) as DashSection[]).map((key) => (

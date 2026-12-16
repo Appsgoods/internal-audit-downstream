@@ -39,18 +39,26 @@ Super Admin **tidak diam-diam mengubah status temuan** (tetap Closed) —
 pembukaan kembali hanya lewat tombol eksplisit di atas. Semua aksi tetap
 tertulis di Jejak Audit dan Riwayat Aktivitas.
 
-## 3. Kustomisasi tampilan oleh Super Admin
+## 3. Kustomisasi tampilan oleh Super Admin (global)
 
 - **Dashboard → Atur Tampilan:** tampil/sembunyikan Banner Overdue, Kartu KPI,
-  Worklist, Laporan Cut-off, Analisis & Distribusi. Tersimpan di
-  `localStorage` dengan kunci `ia_ds_dash_sections_<userId>`.
+  Worklist, Laporan Cut-off, Analisis & Distribusi.
 - **Daftar Temuan → Atur Kolom:** tampil/sembunyikan kolom Prioritas, Nilai
-  Temuan, Diskusi pada tabel desktop. Tersimpan di
-  `ia_ds_findings_cols_<userId>`. Kartu mobile selalu lengkap.
-- Sifatnya **per akun Super Admin di browser ini**, bukan global semua
-  pengguna — agar perubahan Admin tidak mengubah wajah aplikasi untuk
-  Auditor/PIC. Versi global (tabel settings di D1) adalah pekerjaan backend
-  lanjutan bila diinginkan.
+  Temuan, Diskusi pada tabel desktop. Kartu mobile selalu lengkap.
+- Pilihan Super Admin disimpan di server (tabel `app_settings`, kunci
+  `display`; `GET /api/settings/display` untuk semua pengguna login,
+  `PUT` khusus Admin) dan **langsung diikuti Auditor & PIC** — bukan lagi
+  `localStorage` per browser. Minimal satu seksi Dashboard harus tetap tampil.
+
+## 3b. Checklist massal di Daftar Temuan (khusus Admin)
+
+- Desktop (tabel) dan mobile (kartu) punya checkbox per temuan + pilih semua
+  per halaman. Bar aksi massal menampilkan jumlah terpilih dengan tombol
+  **Arsipkan Terpilih** (atau **Pulihkan Terpilih** di tampilan Arsip),
+  dikonfirmasi lewat dialog yang menyebut jumlahnya.
+- Eksekusi memanggil endpoint arsip/pulih yang sudah ada per temuan;
+  temuan yang gagal dilaporkan per nomor laporan. Pilihan dibersihkan setiap
+  ganti halaman/filter.
 
 ## 4. PPT Eksekutif profesional + versi Y7U
 

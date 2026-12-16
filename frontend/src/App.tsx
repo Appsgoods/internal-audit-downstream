@@ -10,6 +10,7 @@ import { api, getToken, setToken } from "./lib/api";
 import type { User } from "./types";
 import AuditLogs from "./pages/AuditLogs";
 import Notifications from "./pages/Notifications";
+import { DisplaySettingsProvider } from "./lib/displaySettings";
 import ResetPassword from "./pages/ResetPassword";
 
 // Halaman import memuat SheetJS (xlsx) yang besar — dimuat terpisah hanya saat dibutuhkan.
@@ -89,6 +90,7 @@ export default function App() {
 
   return (
     <>
+      <DisplaySettingsProvider>
       <Layout user={user} onLogout={handleLogout}>
         <Routes>
           <Route path="/" element={<Dashboard user={user} />} />
@@ -113,6 +115,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Layout>
+      </DisplaySettingsProvider>
       <ToastHost />
     </>
   );

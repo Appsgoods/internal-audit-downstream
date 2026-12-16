@@ -7,6 +7,7 @@ import FindingDetail from "../components/FindingDetail";
 import StatusPill from "../components/StatusPill";
 import AppIcon, { Spinner } from "../components/icons";
 import ConfirmDialog from "../components/ConfirmDialog";
+import { useDisplaySettings, type FindingsColumnKey } from "../lib/displaySettings";
 
 type ListResponse = { data: Finding[]; page: number; total_pages: number; };
 type PIC = { id: string; nama: string; };
@@ -53,19 +54,63 @@ export default function FindingsList({ user }: { user: User }) {
   const [filterPts, setFilterPts] = useState<PT[]>([]);
   const [showFilters, setShowFilters] = useState(() => Boolean(urlPrioritas || urlPlanStatus || urlDue || urlPicId || urlTipeRisiko || urlNamaPt || urlRiskLevel));
 
-  // Kustomisasi kolom tabel khusus Super Admin (Admin), tersimpan per akun di browser ini.
+  // Kustomisasi kolom tabel oleh Super Admin (Admin) disimpan di server dan
+  // berlaku global untuk Auditor & PIC (lihat DisplaySettingsProvider).
   const isSuperAdmin = user.role === "Admin";
   const [showColPanel, setShowColPanel] = useState(false);
-  const [visibleCols, setVisibleCols] = useState(() => {
-    const defaults = { prioritas: true, nilai: true, diskusi: true };
-    try { return { ...defaults, ...(JSON.parse(localStorage.getItem(`ia_ds_findings_cols_${user.id}`) || "{}") as Partial<typeof defaults>) }; } catch { return defaults; }
-  });
-  function toggleCol(key: "prioritas" | "nilai" | "diskusi", value: boolean) {
-    const next = { ...visibleCols, [key]: value };
-    setVisibleCols(next);
-    try { localStorage.setItem(`ia_ds_findings_cols_${user.id}`, JSON.stringify(next)); } catch { /* abaikan */ }
+  const { settings: displaySettings, updateFindingsColumns } = useDisplaySettings();
+  const visibleCols = displaySettings.findings_columns;
+  function toggleCol(key: FindingsColumnKey, value: boolean) {
+    void updateFindingsColumns({ ...visibleCols, [key]: value })
+      .catch((err) => notify.error(err instanceof Error ? err.message : "Gagal menyimpan pengaturan kolom"));
   }
-  const tableColSpan = 4 + (visibleCols.prioritas ? 1 : 0) + (visibleCols.nilai ? 1 : 0);
+  function resetCols() {
+    void updateFindingsColumns({ prioritas: true, nilai: true, diskusi: true })
+      .catch((err) => notify.error(err instanceof Error ? err.message : "Gagal menyimpan pengaturan kolom"));
+  }
+
+  // Checklist massal khusus Super Admin (Admin): arsipkan/pulihkan terpilih per halaman.
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const tableColSpan = (canDelete ? 5 : 4) + (visibleCols.prioritas ? 1 : 0) + (visibleCols.nilai ? 1 : 0);
+  const allPageSelected = items.length > 0 && items.every((f) => selectedIds.has(f.id));
+  function toggleSelect(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+  function toggleSelectAll() {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allPageSelected) items.forEach((f) => next.delete(f.id));
+      else items.forEach((f) => next.add(f.id));
+      return next;
+    });
+  }
+  async function confirmBulkAction() {
+    if (bulkBusy || selectedIds.size === 0) return;
+    setBulkBusy(true);
+    let ok = 0;
+    const failed: string[] = [];
+    for (const id of selectedIds) {
+      try {
+        if (showArchived) await api(`/api/findings/${id}/restore`, { method: "PATCH" });
+        else await api(`/api/findings/${id}`, { method: "DELETE" });
+        ok += 1;
+      } catch {
+        failed.push(items.find((f) => f.id === id)?.no_laporan || id);
+      }
+    }
+    setBulkBusy(false);
+    setBulkConfirmOpen(false);
+    if (ok) notify.success(showArchived ? `${ok} temuan berhasil dipulihkan` : `${ok} temuan berhasil diarsipkan (dihapus dari daftar aktif)`);
+    if (failed.length) notify.error(`${failed.length} temuan gagal diproses: ${failed.join(", ")}`);
+    setSelectedIds(new Set());
+    load();
+  }
   
   const [showArchived, setShowArchived] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -126,6 +171,9 @@ export default function FindingsList({ user }: { user: User }) {
   loadRef.current = load;
 
   useEffect(() => { load(); }, [page, status, prioritas, planStatus, due, cutoff, cutoffGroup, picId, tipeRisiko, namaPt, riskLevel, sort, dir, appliedQ, showArchived]);
+
+  // Pilihan checklist khusus per halaman: ganti halaman/filter = mulai pilihan dari kosong.
+  useEffect(() => { setSelectedIds(new Set()); }, [page, status, prioritas, planStatus, due, cutoff, picId, tipeRisiko, namaPt, riskLevel, appliedQ, showArchived]);
   useEffect(() => {
     const open = searchParams.get("open");
     if (open) setSelectedId(open);
@@ -437,19 +485,41 @@ export default function FindingsList({ user }: { user: User }) {
         </div>
       </div>
 
+      {canDelete && selectedIds.size > 0 && (
+        <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl border-teal-400/30 p-4" role="region" aria-label="Aksi temuan terpilih">
+          <p className="text-sm font-bold text-white">
+            {selectedIds.size} temuan terpilih <span className="font-normal text-slate-400">(halaman ini, Super Admin)</span>
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setSelectedIds(new Set())} className="btn-secondary px-4">
+              Batalkan Pilihan
+            </button>
+            {showArchived ? (
+              <button type="button" onClick={() => setBulkConfirmOpen(true)} className="btn-success px-4">
+                <AppIcon name="check" className="h-4 w-4" /> Pulihkan Terpilih
+              </button>
+            ) : (
+              <button type="button" onClick={() => setBulkConfirmOpen(true)} className="btn-danger px-4">
+                <AppIcon name="trash" className="h-4 w-4" /> Arsipkan Terpilih
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {isSuperAdmin && showColPanel && (
         <section className="glass-panel rounded-2xl p-4" aria-label="Atur kolom tabel temuan">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-white">Atur Kolom Tabel (Super Admin)</h3>
             <button
               type="button"
-              onClick={() => { const all = { prioritas: true, nilai: true, diskusi: true }; setVisibleCols(all); try { localStorage.setItem(`ia_ds_findings_cols_${user.id}`, JSON.stringify(all)); } catch { /* abaikan */ } }}
+              onClick={resetCols}
               className="text-xs font-bold text-teal-300 transition-colors hover:text-teal-200 hover:underline"
             >
               Tampilkan Semua
             </button>
           </div>
-          <p className="mt-1 text-xs leading-relaxed text-slate-400">Pilihan tersimpan di browser ini untuk akun Anda. Berlaku untuk tampilan tabel desktop; kartu mobile tetap lengkap.</p>
+          <p className="mt-1 text-xs leading-relaxed text-slate-400">Pilihan Super Admin tersimpan di server dan langsung diikuti semua pengguna (Auditor &amp; PIC). Berlaku untuk tampilan tabel desktop; kartu mobile tetap lengkap.</p>
           <div className="mt-3 flex flex-wrap gap-2">
             {([["prioritas", "Prioritas"], ["nilai", "Nilai Temuan"], ["diskusi", "Diskusi"]] as const).map(([key, label]) => (
               <label key={key} className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-white/10 bg-black/20 px-3 text-sm font-semibold text-slate-200">
@@ -663,6 +733,17 @@ export default function FindingsList({ user }: { user: User }) {
           items.map((f) => (
             <article key={f.id} className="glass-panel rounded-2xl p-4">
               <div className="flex items-start justify-between gap-3">
+                {canDelete && (
+                  <label className="-ml-1 flex min-h-[44px] shrink-0 items-center pr-1">
+                    <input
+                      type="checkbox"
+                      className="h-6 w-6 accent-teal-400"
+                      checked={selectedIds.has(f.id)}
+                      onChange={() => toggleSelect(f.id)}
+                      aria-label={`Pilih temuan ${f.no_laporan}`}
+                    />
+                  </label>
+                )}
                 <div className="min-w-0">
                   <div className="font-mono text-xs font-semibold text-teal-400">{f.no_laporan}</div>
                   <h3 className="mt-0.5 line-clamp-2 text-sm font-semibold text-slate-100">{f.judul}</h3>
@@ -706,6 +787,18 @@ export default function FindingsList({ user }: { user: User }) {
           <table className="w-full min-w-[760px] text-left text-sm">
             <thead className="border-b border-white/[0.06] bg-white/[0.03]">
               <tr>
+                {canDelete && (
+                  <th scope="col" className="th w-12">
+                    <input
+                      type="checkbox"
+                      className="h-6 w-6 accent-teal-400"
+                      checked={allPageSelected}
+                      ref={(el) => { if (el) el.indeterminate = !allPageSelected && selectedIds.size > 0; }}
+                      onChange={toggleSelectAll}
+                      aria-label="Pilih semua temuan di halaman ini"
+                    />
+                  </th>
+                )}
                 <th scope="col" className="th">No. Laporan</th>
                 <th scope="col" className="th">{visibleCols.diskusi ? "Judul / PT / Diskusi" : "Judul / PT"}</th>
                 {visibleCols.prioritas && <th scope="col" className="th">Prioritas</th>}
@@ -730,7 +823,18 @@ export default function FindingsList({ user }: { user: User }) {
                 <tr><td colSpan={tableColSpan} className="p-10"><div className="flex flex-col items-center gap-3 text-center text-slate-300"><AppIcon name="list" className="h-8 w-8 text-slate-400" />Tidak ada temuan yang ditemukan.{canCreate && !showArchived && (<div className="flex flex-wrap justify-center gap-2"><button type="button" onClick={() => { setShowForm(true); setEditData(null); scrollKeForm(); }} className="btn-primary px-4">Tambah Temuan</button><Link to="/findings/import" className="btn-secondary px-4">Import Temuan</Link></div>)}</div></td></tr>
               ) : (
                 items.map((f) => (
-                  <tr key={f.id} className="hover:bg-white/5 transition-colors">
+                  <tr key={f.id} className={`hover:bg-white/5 transition-colors ${selectedIds.has(f.id) ? "bg-teal-400/[0.06]" : ""}`}>
+                    {canDelete && (
+                      <td className="p-4">
+                        <input
+                          type="checkbox"
+                          className="h-6 w-6 accent-teal-400"
+                          checked={selectedIds.has(f.id)}
+                          onChange={() => toggleSelect(f.id)}
+                          aria-label={`Pilih temuan ${f.no_laporan}`}
+                        />
+                      </td>
+                    )}
                     <td className="p-4 font-mono text-teal-400">
                       {f.no_laporan}<br/>
                       <span className="text-xs text-slate-300">{f.periode}</span>
@@ -837,6 +941,19 @@ export default function FindingsList({ user }: { user: User }) {
 
       {/* Drawer Detail */}
       {selectedId && <FindingDetail key={selectedId} findingId={selectedId} user={user} onClose={closeFinding} />}
+
+      <ConfirmDialog
+        open={bulkConfirmOpen}
+        title={showArchived ? "Pulihkan Temuan Terpilih" : "Arsipkan Temuan Terpilih"}
+        message={showArchived
+          ? `Pulihkan ${selectedIds.size} temuan terpilih dari arsip? Temuan akan kembali tampil di daftar aktif.`
+          : `Arsipkan ${selectedIds.size} temuan terpilih? Temuan akan hilang dari daftar aktif dan dapat dipulihkan satu per satu dari tampilan Arsip.`}
+        confirmLabel={showArchived ? "Pulihkan Terpilih" : "Arsipkan Terpilih"}
+        tone={showArchived ? "primary" : "danger"}
+        busy={bulkBusy}
+        onCancel={() => { if (!bulkBusy) setBulkConfirmOpen(false); }}
+        onConfirm={confirmBulkAction}
+      />
 
       <ConfirmDialog
         open={confirmState !== null}
