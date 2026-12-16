@@ -403,9 +403,14 @@ app.get("/", async (c) => {
   }
   const sortColumn = SORT_COLUMNS[rawSort] || "f.created_at";
   const sortDir = rawDir === "asc" ? "ASC" : "DESC";
+  const planCountScope = user.role === "PIC" ? " AND apc.pic_id = ?" : "";
+  const planCountBinds: unknown[] = user.role === "PIC" ? [user.id, user.id] : [];
   const rows = await runQuery(c.env.DB,
-    `SELECT f.* FROM findings f ${filter.whereSql} ORDER BY ${sortColumn} ${sortDir} LIMIT ? OFFSET ?`,
-    [...filter.binds, limit, (page - 1) * limit]).all<any>();
+    `SELECT f.*,
+            (SELECT COUNT(*) FROM action_plans apc WHERE apc.finding_id = f.id AND apc.archived_at IS NULL${planCountScope}) AS plan_total,
+            (SELECT COUNT(*) FROM action_plans apc WHERE apc.finding_id = f.id AND apc.archived_at IS NULL AND apc.status = 'Terverifikasi'${planCountScope}) AS plan_verified
+       FROM findings f ${filter.whereSql} ORDER BY ${sortColumn} ${sortDir} LIMIT ? OFFSET ?`,
+    [...planCountBinds, ...filter.binds, limit, (page - 1) * limit]).all<any>();
   const list = (rows.results ?? []) as any[];
 
   // Agregasi diskusi untuk daftar temuan (jumlah + komentar terakhir) dengan filter visibilitas PIC.
@@ -469,33 +474,64 @@ app.post("/", async (c) => {
   ).bind(picId).first();
   if (!pic) return c.json({ message: "PIC tidak ditemukan atau tidak aktif" }, 400);
 
+  // Banyak action plan sekaligus: setiap plan memiliki PIC dan targetnya
+  // sendiri. Tanpa array ini, perilaku lama dipertahankan (satu plan dari
+  // pic_id/target_tanggal/action_plan di level atas).
+  type PlanInput = { tindakan: string; jenis: string; pic_id: string; target_tanggal: string };
+  let planInputs: PlanInput[] = [{ tindakan: actionPlan, jenis: "Korektif", pic_id: picId, target_tanggal: target }];
+  if (Array.isArray(b.action_plans) && b.action_plans.length > 0) {
+    if (b.action_plans.length > 20) return c.json({ message: "Maksimal 20 action plan per temuan" }, 400);
+    const parsed: PlanInput[] = [];
+    for (const raw of b.action_plans) {
+      const p = (raw ?? {}) as Record<string, unknown>;
+      const tindakanP = String(p.tindakan || "").trim();
+      const jenisP = String(p.jenis || "Korektif");
+      const picP = String(p.pic_id || "");
+      const targetP = String(p.target_tanggal || "");
+      if (!tindakanP || tindakanP.length > 10000) return c.json({ message: "Tindakan salah satu action plan tidak valid" }, 400);
+      if (!["Korektif", "Preventif"].includes(jenisP)) return c.json({ message: "Jenis tindakan salah satu action plan tidak valid" }, 400);
+      if (!picP) return c.json({ message: "PIC salah satu action plan wajib dipilih" }, 400);
+      if (!isValidDate(targetP)) return c.json({ message: "Tanggal target salah satu action plan tidak valid" }, 400);
+      parsed.push({ tindakan: tindakanP, jenis: jenisP, pic_id: picP, target_tanggal: targetP });
+    }
+    for (const uniquePicId of [...new Set(parsed.map((p) => p.pic_id))]) {
+      const picRow = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1")
+        .bind(uniquePicId).first();
+      if (!picRow) return c.json({ message: "Salah satu PIC tidak ditemukan atau tidak aktif" }, 400);
+    }
+    planInputs = parsed;
+  }
+
   const now = new Date().toISOString();
   const findingId = crypto.randomUUID();
-  const planId = crypto.randomUUID();
+  const planIds = planInputs.map(() => crypto.randomUUID());
   const nomor = `IA-${now.slice(0,10).replace(/-/g,"")}-${crypto.randomUUID().slice(0,8).toUpperCase()}`;
   await c.env.DB.batch([
     c.env.DB.prepare(`INSERT INTO findings
       (id, nomor, no_laporan, periode, nama_pt, judul, deskripsi, action_plan, prioritas, tipe_risiko, nilai_temuan, status, created_by, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Open', ?, ?, ?)`)
       .bind(findingId, nomor, noLaporan, periode, namaPt, judul, deskripsi, actionPlan, priority, risk, amount, user.id, now, now),
-    c.env.DB.prepare(`INSERT INTO action_plans
+    ...planInputs.map((p, i) => c.env.DB.prepare(`INSERT INTO action_plans
       (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, created_at, updated_at)
-      VALUES (?, ?, ?, 'Korektif', ?, ?, 'Belum Jalan', ?, ?)`)
-      .bind(planId, findingId, actionPlan, picId, target, now, now),
+      VALUES (?, ?, ?, ?, ?, ?, 'Belum Jalan', ?, ?)`)
+      .bind(planIds[i], findingId, p.tindakan, p.jenis, p.pic_id, p.target_tanggal, now, now)),
     c.env.DB.prepare(`INSERT INTO finding_activities
       (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
       VALUES (?, ?, ?, ?, 'FINDING_CREATE', ?, 'Open', ?)`)
       .bind(crypto.randomUUID(), findingId, user.id, user.role, `Temuan dibuat: ${judul}`, now),
   ]);
   await writeLog(c.env.DB, user, "CREATE_FINDING", `Membuat temuan: ${findingAuditLabel({ no_laporan: noLaporan, judul })}`, findingId);
-  await createNotification(c.env.DB, {
-    userId: picId,
-    findingId,
-    actionPlanId: planId,
-    type: "ASSIGNMENT",
-    title: "Temuan baru ditugaskan",
-    message: `${judul} (${nomor})`,
-  });
+  for (const uniquePicId of [...new Set(planInputs.map((p) => p.pic_id))]) {
+    const firstPlanIdx = planInputs.findIndex((p) => p.pic_id === uniquePicId);
+    await createNotification(c.env.DB, {
+      userId: uniquePicId,
+      findingId,
+      actionPlanId: planIds[firstPlanIdx],
+      type: "ASSIGNMENT",
+      title: "Temuan baru ditugaskan",
+      message: `${judul} (${nomor})`,
+    });
+  }
   return c.json({ id: findingId, nomor }, 201);
 });
 

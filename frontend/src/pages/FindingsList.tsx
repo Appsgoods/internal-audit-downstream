@@ -558,6 +558,9 @@ export default function FindingsList({ user }: { user: User }) {
                   <div className="font-mono text-xs font-semibold text-teal-400">{f.no_laporan}</div>
                   <h3 className="mt-0.5 line-clamp-2 text-sm font-semibold text-slate-100">{f.judul}</h3>
                   <p className="mt-0.5 text-xs text-slate-400">{f.nama_pt || "—"}{f.periode ? ` · ${f.periode}` : ""}</p>
+                  {typeof f.plan_total === "number" && f.plan_total > 0 && (
+                    <p className="mt-0.5 text-xs text-teal-300/80">Action Plan: {f.plan_verified ?? 0}/{f.plan_total} terverifikasi</p>
+                  )}
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1.5">
                   <StatusPill text={f.prioritas} kind="prioritas" />
@@ -626,6 +629,9 @@ export default function FindingsList({ user }: { user: User }) {
                     <td className="max-w-[340px] p-4 font-medium text-slate-100">
                       <span className="line-clamp-2">{f.judul}</span>
                       <span className="mt-0.5 block text-xs text-slate-400">{f.nama_pt}</span>
+                      {typeof f.plan_total === "number" && f.plan_total > 0 && (
+                        <span className="mt-0.5 block text-xs text-teal-300/80">Action Plan: {f.plan_verified ?? 0}/{f.plan_total} terverifikasi</span>
+                      )}
                       {showArchived ? (
                         <div className="mt-1 flex max-w-[280px] items-start gap-2 text-left opacity-75" title="Diskusi hanya dapat dibuka untuk temuan aktif">
                           <CommentPreview finding={f} />
@@ -796,6 +802,8 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
   const [newPt, setNewPt] = useState("");
   const [isAddingPt, setIsAddingPt] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Action plan tambahan saat membuat temuan baru: masing-masing PIC & target sendiri.
+  const [extraPlans, setExtraPlans] = useState<{ tindakan: string; jenis: string; pic_id: string; target_tanggal: string }[]>([]);
   const [masterError, setMasterError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -844,6 +852,10 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
       notify.error("Nilai temuan harus berupa angka nol atau lebih.");
       return;
     }
+    if (!initialData && extraPlans.some((p) => !p.tindakan.trim() || !p.pic_id || !p.target_tanggal)) {
+      notify.error("Lengkapi tindakan, PIC, dan target untuk setiap action plan tambahan.");
+      return;
+    }
     const planPayload: Record<string, unknown> = { ...form };
     if (initialData) {
       const oldPlan = initialData.action_plans?.[0];
@@ -856,7 +868,16 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
       if (initialData) {
         await api(`/api/findings/${initialData.id}`, { method: "PATCH", body: JSON.stringify(planPayload) });
       } else {
-        await api("/api/findings", { method: "POST", body: JSON.stringify(form) });
+        const payload = extraPlans.length > 0
+          ? {
+              ...form,
+              action_plans: [
+                { tindakan: form.action_plan, jenis: "Korektif", pic_id: form.pic_id, target_tanggal: form.target_tanggal },
+                ...extraPlans,
+              ],
+            }
+          : form;
+        await api("/api/findings", { method: "POST", body: JSON.stringify(payload) });
       }
       onSaved();
     } catch (e) {
@@ -953,6 +974,90 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
         <input id="f-target" type="date" required value={form.target_tanggal} onChange={e => setForm({...form, target_tanggal: e.target.value})} className={inputClass} style={{colorScheme: "dark"}} />
       </div>
 
+      {!initialData && (
+        <div className="space-y-3 rounded-xl border border-white/10 bg-white/[0.03] p-4 md:col-span-2">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-white">Action Plan Terpisah</h3>
+              <p className="mt-0.5 text-xs leading-relaxed text-slate-400">
+                Pecah pekerjaan menjadi beberapa action plan — masing-masing dengan PIC, target, dan bukti sendiri.
+                Field tindakan/PIC/target di atas menjadi action plan pertama.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setExtraPlans((ps) => [...ps, { tindakan: "", jenis: "Korektif", pic_id: "", target_tanggal: "" }])}
+              className="btn-secondary px-3.5"
+            >
+              <AppIcon name="plus" className="h-4 w-4" /> Tambah Action Plan
+            </button>
+          </div>
+          {extraPlans.map((p, idx) => (
+            <div key={idx} className="grid gap-3 rounded-xl border border-white/10 bg-black/20 p-3 md:grid-cols-2">
+              <div className="md:col-span-2">
+                <label htmlFor={`extra-tindakan-${idx}`} className={labelClass}>Tindakan #{idx + 2}</label>
+                <textarea
+                  id={`extra-tindakan-${idx}`}
+                  required
+                  rows={2}
+                  maxLength={10000}
+                  className={`${inputClass} resize-y`}
+                  value={p.tindakan}
+                  onChange={(e) => setExtraPlans((ps) => ps.map((x, i) => (i === idx ? { ...x, tindakan: e.target.value } : x)))}
+                  placeholder="Tindakan perbaikan untuk action plan ini…"
+                />
+              </div>
+              <div>
+                <label htmlFor={`extra-pic-${idx}`} className={labelClass}>PIC</label>
+                <select
+                  id={`extra-pic-${idx}`}
+                  required
+                  className={`${inputClass} select-chevron`}
+                  value={p.pic_id}
+                  onChange={(e) => setExtraPlans((ps) => ps.map((x, i) => (i === idx ? { ...x, pic_id: e.target.value } : x)))}
+                >
+                  <option value="">Pilih PIC...</option>
+                  {pics.map((pic) => <option key={pic.id} value={pic.id}>{pic.nama}</option>)}
+                </select>
+              </div>
+              <div>
+                <label htmlFor={`extra-target-${idx}`} className={labelClass}>Target Tanggal</label>
+                <input
+                  id={`extra-target-${idx}`}
+                  type="date"
+                  required
+                  className={inputClass}
+                  style={{ colorScheme: "dark" }}
+                  value={p.target_tanggal}
+                  onChange={(e) => setExtraPlans((ps) => ps.map((x, i) => (i === idx ? { ...x, target_tanggal: e.target.value } : x)))}
+                />
+              </div>
+              <div>
+                <label htmlFor={`extra-jenis-${idx}`} className={labelClass}>Jenis Tindakan</label>
+                <select
+                  id={`extra-jenis-${idx}`}
+                  className={`${inputClass} select-chevron`}
+                  value={p.jenis}
+                  onChange={(e) => setExtraPlans((ps) => ps.map((x, i) => (i === idx ? { ...x, jenis: e.target.value } : x)))}
+                >
+                  <option>Korektif</option>
+                  <option>Preventif</option>
+                </select>
+              </div>
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  onClick={() => setExtraPlans((ps) => ps.filter((_, i) => i !== idx))}
+                  className="btn-danger px-4"
+                >
+                  Hapus Baris
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      
       <div className="sticky bottom-4 z-10 flex gap-3 rounded-2xl border border-white/10 bg-surface p-3 shadow-pop md:col-span-2">
         <button type="submit" disabled={saving || !!masterError} className="btn-primary flex-1">
           {saving ? "Menyimpan…" : "Simpan Data"}

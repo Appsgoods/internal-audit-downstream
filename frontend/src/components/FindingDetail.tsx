@@ -108,6 +108,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   const returnModalRef = useRef<HTMLDivElement>(null);
   const revisionModalRef = useRef<HTMLDivElement>(null);
   const planModalRef = useRef<HTMLFormElement>(null);
+  const splitModalRef = useRef<HTMLFormElement>(null);
 
   async function salinTautan() {
     try {
@@ -130,6 +131,8 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   const [planForm, setPlanForm] = useState({ tindakan: "", jenis: "Korektif", pic_id: "", target_tanggal: "" });
   const [planPics, setPlanPics] = useState<{ id: string; nama: string }[]>([]);
   const [planFormBusy, setPlanFormBusy] = useState(false);
+  const [splitPlan, setSplitPlan] = useState<ActionPlan | null>(null);
+  const [splitRows, setSplitRows] = useState<{ tindakan: string; jenis: string; pic_id: string; target_tanggal: string }[]>([]);
   const [returnNote, setReturnNote] = useState("");
   const [revisionOpen, setRevisionOpen] = useState(false);
   const [revisionNote, setRevisionNote] = useState("");
@@ -146,6 +149,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   useFocusTrap(returnPlanId !== null, returnModalRef);
   useFocusTrap(revisionOpen, revisionModalRef);
   useFocusTrap(planModal !== null, planModalRef);
+  useFocusTrap(splitPlan !== null, splitModalRef);
 
   const canReview = user.role === "Admin" || user.role === "Auditor";
 
@@ -286,6 +290,42 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     }
   }
 
+  function openSplitPlan(ap: ActionPlan) {
+    setSplitRows([{ tindakan: ap.tindakan, jenis: ap.jenis || "Korektif", pic_id: ap.pic_id, target_tanggal: ap.target_tanggal }]);
+    setSplitPlan(ap);
+    void ensurePlanPics();
+  }
+  async function submitSplit(e: FormEvent) {
+    e.preventDefault();
+    if (!splitPlan || planFormBusy) return;
+    if (splitRows.some((r) => !r.tindakan.trim() || !r.pic_id || !r.target_tanggal)) {
+      notify.error("Lengkapi tindakan, PIC, dan target untuk setiap baris pemecahan.");
+      return;
+    }
+    setPlanFormBusy(true);
+    try {
+      for (const row of splitRows) {
+        await api(`/api/findings/${findingId}/action-plans`, { method: "POST", body: JSON.stringify(row) });
+      }
+      const originalEvidence = (finding?.evidence_files ?? []).filter((ev) => ev.action_plan_id === splitPlan.id).length;
+      const shouldArchive = user.role === "Admin" && splitPlan.status === "Belum Jalan" && originalEvidence === 0;
+      if (shouldArchive) {
+        await api(`/api/findings/${findingId}/action-plans/${splitPlan.id}`, { method: "DELETE" });
+      }
+      notify.success(shouldArchive
+        ? "Action Plan berhasil dipecah — plan asal diarsipkan"
+        : "Action Plan baru berhasil dibuat dari pemecahan");
+      setSplitPlan(null);
+      await loadData();
+    } catch (err) {
+      notify.error(err instanceof Error ? err.message : "Gagal memecah Action Plan");
+      setSplitPlan(null);
+      await loadData();
+    } finally {
+      setPlanFormBusy(false);
+    }
+  }
+
   async function updateActionPlan(planId: string, status: string, verification_note?: string) {
     if (planBusy) return;
     setPlanBusy(planId);
@@ -404,6 +444,8 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   const allVerified = plans.length > 0 && plans.every((p) => p.status === "Terverifikasi");
   const verifiedCount = plans.filter((p) => p.status === "Terverifikasi").length;
   const verifiedPct = plans.length > 0 ? Math.round((verifiedCount / plans.length) * 100) : 0;
+  const splitEvidenceCount = splitPlan ? (finding?.evidence_files ?? []).filter((ev) => ev.action_plan_id === splitPlan.id).length : 0;
+  const splitWillArchive = Boolean(splitPlan && user.role === "Admin" && splitPlan.status === "Belum Jalan" && splitEvidenceCount === 0);
   const priority = finding ? PRIORITY[finding.prioritas] ?? PRIORITY.Sedang : PRIORITY.Sedang;
   const combinedActivities = [
     ...(finding?.finding_activities ?? []).map((a) => ({
@@ -705,6 +747,11 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                 {user.role !== "PIC" && finding.status !== "Closed" && ap.status !== "Terverifikasi" && (
                                   <button type="button" onClick={() => openEditPlan(ap)} className="btn-secondary px-3.5">
                                     Ubah
+                                  </button>
+                                )}
+                                {user.role !== "PIC" && finding.status !== "Closed" && ap.status !== "Terverifikasi" && (
+                                  <button type="button" onClick={() => openSplitPlan(ap)} className="btn-secondary px-3.5">
+                                    Pecah
                                   </button>
                                 )}
                                 {user.role === "Admin" && finding.status !== "Closed" && ap.status !== "Terverifikasi" && (
@@ -1094,6 +1141,107 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                 <button type="button" disabled={planFormBusy} onClick={() => setPlanModal(null)} className="btn-secondary px-5">Batal</button>
                 <button type="submit" disabled={planFormBusy} className="btn-primary px-5">
                   {planFormBusy ? "Menyimpan..." : planModal.mode === "create" ? "Tambah Action Plan" : "Simpan Perubahan"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* Modal pecah Action Plan menjadi beberapa plan terpisah */}
+      {splitPlan && (
+        <div className="fixed inset-0 z-[120] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Pecah Action Plan">
+          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!planFormBusy) setSplitPlan(null); }} />
+          <div className="flex min-h-full items-center justify-center p-4">
+            <form ref={splitModalRef} onSubmit={submitSplit} className="relative w-full max-w-2xl rounded-xl border border-white/10 bg-surface p-6 shadow-pop">
+              <h3 className="text-lg font-bold text-white">Pecah Action Plan</h3>
+              <p className="mt-1 text-xs leading-relaxed text-slate-300">
+                Buat beberapa action plan terpisah dari plan tergabung ini — masing-masing dengan PIC, target, dan bukti sendiri.
+              </p>
+              <div className="mt-3 rounded-lg border border-white/10 bg-white/[0.03] p-3 text-xs leading-relaxed text-slate-300">
+                <span className="font-semibold text-slate-200">Plan asal:</span> {splitPlan.tindakan} · Status: {splitPlan.status} · Bukti: {splitEvidenceCount} file
+                <span className="mt-1 block text-slate-400">
+                  {splitWillArchive
+                    ? "Plan asal akan diarsipkan otomatis setelah semua plan baru berhasil dibuat."
+                    : "Plan asal dipertahankan (sudah ada bukti atau statusnya sudah berjalan/selesai dikirim) — arsipkan manual lewat tombol Hapus bila tidak diperlukan lagi."}
+                </span>
+              </div>
+              <div className="mt-4 space-y-3">
+                {splitRows.map((row, idx) => (
+                  <div key={idx} className="grid gap-3 rounded-xl border border-white/10 bg-black/20 p-3 md:grid-cols-2">
+                    <div className="md:col-span-2">
+                      <label htmlFor={`split-tindakan-${idx}`} className="field-label">Tindakan #{idx + 1}</label>
+                      <textarea
+                        id={`split-tindakan-${idx}`}
+                        required
+                        rows={2}
+                        maxLength={10000}
+                        className="field resize-y"
+                        value={row.tindakan}
+                        onChange={(e) => setSplitRows((ps) => ps.map((x, i) => (i === idx ? { ...x, tindakan: e.target.value } : x)))}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor={`split-pic-${idx}`} className="field-label">PIC</label>
+                      <select
+                        id={`split-pic-${idx}`}
+                        required
+                        className="field select-chevron"
+                        value={row.pic_id}
+                        onChange={(e) => setSplitRows((ps) => ps.map((x, i) => (i === idx ? { ...x, pic_id: e.target.value } : x)))}
+                      >
+                        <option value="">Pilih PIC...</option>
+                        {planPics.map((p) => <option key={p.id} value={p.id}>{p.nama}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor={`split-target-${idx}`} className="field-label">Target Tanggal</label>
+                      <input
+                        id={`split-target-${idx}`}
+                        type="date"
+                        required
+                        className="field"
+                        style={{ colorScheme: "dark" }}
+                        value={row.target_tanggal}
+                        onChange={(e) => setSplitRows((ps) => ps.map((x, i) => (i === idx ? { ...x, target_tanggal: e.target.value } : x)))}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor={`split-jenis-${idx}`} className="field-label">Jenis Tindakan</label>
+                      <select
+                        id={`split-jenis-${idx}`}
+                        className="field select-chevron"
+                        value={row.jenis}
+                        onChange={(e) => setSplitRows((ps) => ps.map((x, i) => (i === idx ? { ...x, jenis: e.target.value } : x)))}
+                      >
+                        <option>Korektif</option>
+                        <option>Preventif</option>
+                      </select>
+                    </div>
+                    <div className="flex items-end">
+                      <button
+                        type="button"
+                        disabled={splitRows.length <= 1}
+                        onClick={() => setSplitRows((ps) => ps.filter((_, i) => i !== idx))}
+                        className="btn-danger px-4 disabled:pointer-events-none disabled:opacity-50"
+                      >
+                        Hapus Baris
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={splitRows.length >= 10 || planFormBusy}
+                onClick={() => setSplitRows((ps) => [...ps, { tindakan: "", jenis: "Korektif", pic_id: "", target_tanggal: "" }])}
+                className="btn-secondary mt-3 px-3.5 disabled:pointer-events-none disabled:opacity-50"
+              >
+                <AppIcon name="plus" className="h-4 w-4" /> Tambah Baris Action Plan
+              </button>
+              <div className="mt-5 flex justify-end gap-2">
+                <button type="button" disabled={planFormBusy} onClick={() => setSplitPlan(null)} className="btn-secondary px-5">Batal</button>
+                <button type="submit" disabled={planFormBusy} className="btn-primary px-5">
+                  {planFormBusy ? "Memecah..." : "Pecah Action Plan"}
                 </button>
               </div>
             </form>

@@ -112,6 +112,8 @@ export type Finding = {
   activities?: ActionPlanActivity[];
   finding_activities?: FindingActivity[];
   comment_count?: number;
+  plan_total?: number;
+  plan_verified?: number;
   last_comment?: string | null;
   last_comment_at?: string | null;
   last_comment_by?: string | null;
