@@ -1,10 +1,10 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, apiDownload, apiUpload } from "../lib/api";
+import { api, apiDownload, apiFetchBlob, apiUpload } from "../lib/api";
 import { waktuRelatif } from "../lib/format";
 import { useFocusTrap } from "../lib/focusTrap";
 import { notify } from "../lib/toast";
-import type { Comment, Finding, FindingVersion, User } from "../types";
+import type { ActionPlan, Comment, Finding, FindingVersion, User } from "../types";
 import ConfirmDialog from "./ConfirmDialog";
 import StatusPill from "./StatusPill";
 import AppIcon from "./icons";
@@ -43,7 +43,25 @@ const ACTIVITY_LABEL: Record<string, string> = {
   AUDITOR_EDIT: "Auditor edit",
   EVIDENCE_UPLOAD: "Bukti diunggah",
   EVIDENCE_DELETE: "Bukti dihapus",
+  PLAN_CREATED: "Action Plan dibuat",
+  PLAN_UPDATED: "Action Plan diperbarui",
+  PLAN_ARCHIVED: "Action Plan dihapus",
 };
+
+/** Thumbnail bukti gambar yang diambil lewat API terautentikasi (objek dibersihkan saat unmount). */
+function EvidenceThumb({ evidenceId, fileName }: { evidenceId: string; fileName: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let objectUrl: string | null = null;
+    let cancelled = false;
+    apiFetchBlob(`/api/evidence/${evidenceId}`)
+      .then((b) => { if (cancelled) return; objectUrl = URL.createObjectURL(b); setUrl(objectUrl); })
+      .catch(() => { /* thumbnail bersifat opsional */ });
+    return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [evidenceId]);
+  if (!url) return null;
+  return <img src={url} alt={fileName} loading="lazy" className="h-11 w-11 shrink-0 rounded-lg border border-white/10 object-cover" />;
+}
 
 function activityDotClass(type: string): string {
   if (type.startsWith("PIC_")) return "border-cyan-400/60 bg-cyan-500/40";
@@ -89,6 +107,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   const fileInputRef = useRef<HTMLInputElement>(null);
   const returnModalRef = useRef<HTMLDivElement>(null);
   const revisionModalRef = useRef<HTMLDivElement>(null);
+  const planModalRef = useRef<HTMLFormElement>(null);
 
   async function salinTautan() {
     try {
@@ -107,6 +126,10 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   const [workflowBusy, setWorkflowBusy] = useState<string | null>(null);
   const [planBusy, setPlanBusy] = useState<string | null>(null);
   const [returnPlanId, setReturnPlanId] = useState<string | null>(null);
+  const [planModal, setPlanModal] = useState<null | { mode: "create" } | { mode: "edit"; planId: string }>(null);
+  const [planForm, setPlanForm] = useState({ tindakan: "", jenis: "Korektif", pic_id: "", target_tanggal: "" });
+  const [planPics, setPlanPics] = useState<{ id: string; nama: string }[]>([]);
+  const [planFormBusy, setPlanFormBusy] = useState(false);
   const [returnNote, setReturnNote] = useState("");
   const [revisionOpen, setRevisionOpen] = useState(false);
   const [revisionNote, setRevisionNote] = useState("");
@@ -122,6 +145,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
   useFocusTrap(returnPlanId !== null, returnModalRef);
   useFocusTrap(revisionOpen, revisionModalRef);
+  useFocusTrap(planModal !== null, planModalRef);
 
   const canReview = user.role === "Admin" || user.role === "Auditor";
 
@@ -222,6 +246,44 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal kirim komentar");
     } finally { setSubmitting(false); }
+  }
+
+  async function ensurePlanPics() {
+    if (planPics.length > 0) return;
+    try {
+      const res = await api<{ data: { id: string; nama: string }[] }>("/api/findings/pics");
+      setPlanPics(res.data || []);
+    } catch { /* daftar PIC dimuat ulang saat modal dibuka berikutnya */ }
+  }
+  function openCreatePlan() {
+    setPlanForm({ tindakan: "", jenis: "Korektif", pic_id: "", target_tanggal: "" });
+    setPlanModal({ mode: "create" });
+    void ensurePlanPics();
+  }
+  function openEditPlan(ap: ActionPlan) {
+    setPlanForm({ tindakan: ap.tindakan, jenis: ap.jenis || "Korektif", pic_id: ap.pic_id, target_tanggal: ap.target_tanggal });
+    setPlanModal({ mode: "edit", planId: ap.id });
+    void ensurePlanPics();
+  }
+  async function submitPlanForm(e: FormEvent) {
+    e.preventDefault();
+    if (!planModal || planFormBusy) return;
+    setPlanFormBusy(true);
+    try {
+      if (planModal.mode === "create") {
+        await api(`/api/findings/${findingId}/action-plans`, { method: "POST", body: JSON.stringify(planForm) });
+        notify.success("Action Plan ditambahkan");
+      } else {
+        await api(`/api/findings/${findingId}/action-plans/${planModal.planId}`, { method: "PATCH", body: JSON.stringify(planForm) });
+        notify.success("Action Plan diperbarui");
+      }
+      setPlanModal(null);
+      await loadData();
+    } catch (err) {
+      notify.error(err instanceof Error ? err.message : "Gagal menyimpan Action Plan");
+    } finally {
+      setPlanFormBusy(false);
+    }
   }
 
   async function updateActionPlan(planId: string, status: string, verification_note?: string) {
@@ -340,6 +402,8 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
   const plans = finding?.action_plans ?? [];
   const allVerified = plans.length > 0 && plans.every((p) => p.status === "Terverifikasi");
+  const verifiedCount = plans.filter((p) => p.status === "Terverifikasi").length;
+  const verifiedPct = plans.length > 0 ? Math.round((verifiedCount / plans.length) * 100) : 0;
   const priority = finding ? PRIORITY[finding.prioritas] ?? PRIORITY.Sedang : PRIORITY.Sedang;
   const combinedActivities = [
     ...(finding?.finding_activities ?? []).map((a) => ({
@@ -551,7 +615,25 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
                   {/* Action Plan & bukti */}
                   <section id="detail-actionplan" className="scroll-mt-4 rounded-xl border border-white/10 bg-white/[0.03] p-5">
-                    <h3 className="text-sm font-bold text-white">PIC, Tindak Lanjut & Bukti</h3>
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-white">PIC, Tindak Lanjut & Bukti</h3>
+                      {user.role !== "PIC" && finding.status !== "Closed" && (
+                        <button type="button" onClick={openCreatePlan} className="btn-secondary px-3.5 print:hidden">
+                          <AppIcon name="plus" className="h-4 w-4" /> Tambah Action Plan
+                        </button>
+                      )}
+                    </div>
+                    {plans.length > 0 && (
+                      <div className="mb-4">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-slate-300">Progress verifikasi</span>
+                          <span className="tabular-nums text-slate-400">{verifiedCount} dari {plans.length} action plan terverifikasi</span>
+                        </div>
+                        <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuenow={verifiedPct} aria-valuemin={0} aria-valuemax={100} aria-label="Progress verifikasi action plan">
+                          <div className="h-full rounded-full bg-teal-400 transition-all duration-500" style={{ width: `${verifiedPct}%` }} />
+                        </div>
+                      </div>
+                    )}
                     {plans.length === 0 ? (
                       <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-slate-300"><AppIcon name="list" className="h-8 w-8 text-slate-400" />Belum ada action plan / PIC untuk temuan ini.</div>
                     ) : (
@@ -620,6 +702,30 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                     {uploading === ap.id ? "Mengunggah..." : "Upload Bukti"}
                                   </button>
                                 )}
+                                {user.role !== "PIC" && finding.status !== "Closed" && ap.status !== "Terverifikasi" && (
+                                  <button type="button" onClick={() => openEditPlan(ap)} className="btn-secondary px-3.5">
+                                    Ubah
+                                  </button>
+                                )}
+                                {user.role === "Admin" && finding.status !== "Closed" && ap.status !== "Terverifikasi" && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmState({
+                                      title: "Hapus Action Plan",
+                                      message: `Hapus action plan "${ap.tindakan}"? Action plan akan diarsipkan dan tidak lagi tampil di daftar tindak lanjut.`,
+                                      confirmLabel: "Hapus",
+                                      tone: "danger",
+                                      onConfirm: async () => {
+                                        await api(`/api/findings/${findingId}/action-plans/${ap.id}`, { method: "DELETE" });
+                                        notify.success("Action Plan dihapus");
+                                        await loadData();
+                                      },
+                                    })}
+                                    className="btn-danger px-3.5"
+                                  >
+                                    Hapus
+                                  </button>
+                                )}
                               </div>
                             </div>
 
@@ -632,11 +738,14 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                   .map((ev) => (
                                     <div key={ev.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/20 p-2.5">
                                       <span className="flex min-w-0 items-center gap-2 text-sm text-slate-200">
+                                        {ev.content_type?.startsWith("image/") && <EvidenceThumb evidenceId={ev.id} fileName={ev.file_name} />}
                                         <AppIcon name="paperclip" className="h-4 w-4 shrink-0 text-teal-300" />
                                         <span className="min-w-0">
                                           <span className="block truncate" title={ev.file_name}>{ev.file_name}</span>
                                           <span className="block text-xs text-slate-300">
-                                            {fmtDate(ev.created_at)}{ev.size_bytes ? ` · ${Math.max(1, Math.round(ev.size_bytes / 1024))} KB` : ""}
+                                            {fmtDate(ev.created_at)}
+                                            {ev.size_bytes ? ` · ${ev.size_bytes >= 1048576 ? `${(ev.size_bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(ev.size_bytes / 1024))} KB`}` : ""}
+                                            {ev.uploaded_by_nama ? ` · oleh ${ev.uploaded_by_nama}` : ""}
                                           </span>
                                         </span>
                                       </span>
@@ -912,6 +1021,82 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
               </button>
             </div>
           </div>
+          </div>
+        </div>
+      )}
+      {/* Modal tambah/ubah Action Plan */}
+      {planModal && (
+        <div className="fixed inset-0 z-[120] overflow-y-auto" role="dialog" aria-modal="true" aria-label={planModal.mode === "create" ? "Tambah Action Plan" : "Ubah Action Plan"}>
+          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!planFormBusy) setPlanModal(null); }} />
+          <div className="flex min-h-full items-center justify-center p-4">
+            <form ref={planModalRef} onSubmit={submitPlanForm} className="relative w-full max-w-lg rounded-xl border border-white/10 bg-surface p-6 shadow-pop">
+              <h3 className="text-lg font-bold text-white">{planModal.mode === "create" ? "Tambah Action Plan" : "Ubah Action Plan"}</h3>
+              <p className="mt-1 text-xs text-slate-300">
+                {planModal.mode === "create"
+                  ? "Action plan baru untuk temuan ini. PIC akan menerima notifikasi penugasan."
+                  : "Perubahan data penugasan tidak mengubah status tindak lanjut yang berjalan."}
+              </p>
+              <div className="mt-4 space-y-4">
+                <div>
+                  <label htmlFor="plan-tindakan" className="field-label">Tindakan</label>
+                  <textarea
+                    id="plan-tindakan"
+                    required
+                    rows={4}
+                    maxLength={10000}
+                    className="field resize-y"
+                    value={planForm.tindakan}
+                    onChange={(e) => setPlanForm((f) => ({ ...f, tindakan: e.target.value }))}
+                    placeholder="Jelaskan tindakan perbaikan yang harus dilakukan..."
+                  />
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="plan-pic" className="field-label">PIC (Penanggung Jawab)</label>
+                    <select
+                      id="plan-pic"
+                      required
+                      className="field select-chevron"
+                      value={planForm.pic_id}
+                      onChange={(e) => setPlanForm((f) => ({ ...f, pic_id: e.target.value }))}
+                    >
+                      <option value="">Pilih PIC...</option>
+                      {planPics.map((p) => <option key={p.id} value={p.id}>{p.nama}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="plan-target" className="field-label">Target Tanggal</label>
+                    <input
+                      id="plan-target"
+                      type="date"
+                      required
+                      className="field"
+                      style={{ colorScheme: "dark" }}
+                      value={planForm.target_tanggal}
+                      onChange={(e) => setPlanForm((f) => ({ ...f, target_tanggal: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="plan-jenis" className="field-label">Jenis Tindakan</label>
+                    <select
+                      id="plan-jenis"
+                      className="field select-chevron"
+                      value={planForm.jenis}
+                      onChange={(e) => setPlanForm((f) => ({ ...f, jenis: e.target.value }))}
+                    >
+                      <option>Korektif</option>
+                      <option>Preventif</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <div className="mt-5 flex justify-end gap-2">
+                <button type="button" disabled={planFormBusy} onClick={() => setPlanModal(null)} className="btn-secondary px-5">Batal</button>
+                <button type="submit" disabled={planFormBusy} className="btn-primary px-5">
+                  {planFormBusy ? "Menyimpan..." : planModal.mode === "create" ? "Tambah Action Plan" : "Simpan Perubahan"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

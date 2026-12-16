@@ -10,6 +10,8 @@ import { api, getToken, setToken } from "./lib/api";
 import type { User } from "./types";
 import AuditLogs from "./pages/AuditLogs";
 import CutoffHistory from "./pages/CutoffHistory";
+import ActionPlans from "./pages/ActionPlans";
+import Reports from "./pages/Reports";
 
 // Halaman import memuat SheetJS (xlsx) yang besar — dimuat terpisah hanya saat dibutuhkan.
 const FindingsImport = lazy(() => import("./pages/FindingsImport"));
@@ -90,6 +92,8 @@ export default function App() {
         <Route path="/" element={<Dashboard user={user} />} />
         <Route path="/findings" element={<FindingsList user={user} />} />
         <Route path="/cutoff" element={<CutoffHistory user={user} />} />
+        <Route path="/action-plans" element={<ActionPlans user={user} />} />
+        <Route path="/reports" element={<Reports user={user} />} />
         {user.role !== "PIC" && (
           <Route
             path="/findings/import"

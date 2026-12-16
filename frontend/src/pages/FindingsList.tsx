@@ -24,6 +24,12 @@ export default function FindingsList({ user }: { user: User }) {
   const urlDue = searchParams.get("due") || "";
   const urlCutoff = searchParams.get("cutoff") || "";
   const urlCutoffGroup = searchParams.get("cutoff_group") || "";
+  const urlPicId = searchParams.get("pic_id") || "";
+  const urlTipeRisiko = searchParams.get("tipe_risiko") || "";
+  const urlNamaPt = searchParams.get("nama_pt") || "";
+  const urlRiskLevel = searchParams.get("risk_level") || "";
+  const urlSort = searchParams.get("sort") || "";
+  const urlDir = searchParams.get("dir") || "";
 
   const [items, setItems] = useState<Finding[]>([]);
   const [page, setPage] = useState(1);
@@ -38,6 +44,14 @@ export default function FindingsList({ user }: { user: User }) {
   const [due, setDue] = useState(urlDue);
   const [cutoff, setCutoff] = useState(urlCutoff);
   const [cutoffGroup, setCutoffGroup] = useState(urlCutoffGroup);
+  const [picId, setPicId] = useState(urlPicId);
+  const [tipeRisiko, setTipeRisiko] = useState(urlTipeRisiko);
+  const [namaPt, setNamaPt] = useState(urlNamaPt);
+  const [riskLevel, setRiskLevel] = useState(urlRiskLevel);
+  const [sort, setSort] = useState(urlSort);
+  const [dir, setDir] = useState(urlDir);
+  const [filterPics, setFilterPics] = useState<PIC[]>([]);
+  const [filterPts, setFilterPts] = useState<PT[]>([]);
   
   const [showArchived, setShowArchived] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -71,6 +85,12 @@ export default function FindingsList({ user }: { user: User }) {
       if (due) params.set("due", due);
       if (cutoff) params.set("cutoff", cutoff);
       if (cutoff && cutoffGroup) params.set("cutoff_group", cutoffGroup);
+      if (picId) params.set("pic_id", picId);
+      if (tipeRisiko) params.set("tipe_risiko", tipeRisiko);
+      if (namaPt) params.set("nama_pt", namaPt);
+      if (riskLevel) params.set("risk_level", riskLevel);
+      if (sort) params.set("sort", sort);
+      if (dir) params.set("dir", dir);
       if (showArchived) params.set("archived", "1");
       
       const res = await api<ListResponse>(`/api/findings?${params.toString()}`);
@@ -86,7 +106,7 @@ export default function FindingsList({ user }: { user: User }) {
     }
   }
 
-  useEffect(() => { load(); }, [page, status, prioritas, planStatus, due, cutoff, cutoffGroup, appliedQ, showArchived]);
+  useEffect(() => { load(); }, [page, status, prioritas, planStatus, due, cutoff, cutoffGroup, picId, tipeRisiko, namaPt, riskLevel, sort, dir, appliedQ, showArchived]);
   useEffect(() => {
     const open = searchParams.get("open");
     if (open) setSelectedId(open);
@@ -110,8 +130,22 @@ export default function FindingsList({ user }: { user: User }) {
     setDue(urlDue);
     setCutoff(urlCutoff);
     setCutoffGroup(urlCutoffGroup);
+    setPicId(urlPicId);
+    setTipeRisiko(urlTipeRisiko);
+    setNamaPt(urlNamaPt);
+    setRiskLevel(urlRiskLevel);
+    setSort(urlSort);
+    setDir(urlDir);
     setPage(1);
-  }, [urlPrioritas, urlPlanStatus, urlDue, urlCutoff, urlCutoffGroup]);
+  }, [urlPrioritas, urlPlanStatus, urlDue, urlCutoff, urlCutoffGroup, urlPicId, urlTipeRisiko, urlNamaPt, urlRiskLevel, urlSort, urlDir]);
+
+  // Opsi filter PIC/area untuk bilah filter (PT tidak tersedia untuk role PIC).
+  useEffect(() => {
+    api<{ data: PIC[] }>("/api/findings/pics").then((r) => setFilterPics(r.data || [])).catch(() => { /* abaikan */ });
+    if (user.role !== "PIC") {
+      api<{ data: PT[] }>("/api/master/pt").then((r) => setFilterPts(r.data || [])).catch(() => { /* abaikan */ });
+    }
+  }, [user.role]);
 
   // Tomb "Temuan Baru" di topbar membuka form tambah (sekali pakai, lalu parameter dibersihkan)
   useEffect(() => {
@@ -200,6 +234,12 @@ export default function FindingsList({ user }: { user: User }) {
       if (due) params.set("due", due);
       if (cutoff) params.set("cutoff", cutoff);
       if (cutoff && cutoffGroup) params.set("cutoff_group", cutoffGroup);
+      if (picId) params.set("pic_id", picId);
+      if (tipeRisiko) params.set("tipe_risiko", tipeRisiko);
+      if (namaPt) params.set("nama_pt", namaPt);
+      if (riskLevel) params.set("risk_level", riskLevel);
+      if (sort) params.set("sort", sort);
+      if (dir) params.set("dir", dir);
       if (showArchived) params.set("archived", "1");
       const query = params.toString();
       await apiDownload(
@@ -227,12 +267,21 @@ export default function FindingsList({ user }: { user: User }) {
     keys.forEach((k) => next.delete(k));
     setSearchParams(next, { replace: true });
   }
+  function updateParam(key: string, value: string) {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set(key, value); else next.delete(key);
+    setSearchParams(next, { replace: true });
+  }
   const activeChips: { key: string; label: string; keys: string[] }[] = [
     ...(status ? [{ key: "status", label: `Status: ${status === "open" ? "Belum Closed" : status === "overdue" ? "Overdue (Action Plan)" : status}`, keys: ["status"] }] : []),
     ...(prioritas ? [{ key: "prioritas", label: `Prioritas: ${prioritas}`, keys: ["prioritas"] }] : []),
     ...(planStatus ? [{ key: "plan_status", label: `Action Plan: ${planStatus}`, keys: ["plan_status"] }] : []),
     ...(due ? [{ key: "due", label: `Jatuh tempo: ${due === "overdue" ? "Overdue" : due === "soon" ? "≤ 7 hari" : "On track"}`, keys: ["due"] }] : []),
     ...(cutoff ? [{ key: "cutoff", label: `Sumber cut-off ${formatBulan(cutoff)}${cutoffGroupLabel(cutoffGroup)}`, keys: ["cutoff", "cutoff_group"] }] : []),
+    ...(picId ? [{ key: "pic", label: `PIC: ${filterPics.find((p) => p.id === picId)?.nama ?? "PIC terpilih"}`, keys: ["pic_id"] }] : []),
+    ...(tipeRisiko ? [{ key: "tipe_risiko", label: `Kategori: ${tipeRisiko}`, keys: ["tipe_risiko"] }] : []),
+    ...(namaPt ? [{ key: "nama_pt", label: `Area: ${namaPt}`, keys: ["nama_pt"] }] : []),
+    ...(riskLevel ? [{ key: "risk_level", label: `Level risiko: ${riskLevel}`, keys: ["risk_level"] }] : []),
   ];
 
   return (
@@ -302,7 +351,8 @@ export default function FindingsList({ user }: { user: User }) {
       )}
 
       {/* Search & Filter Bar */}
-      <form onSubmit={handleSearch} className="glass-panel flex flex-col gap-3 rounded-2xl p-4 md:flex-row md:items-end" role="search">
+      <form onSubmit={handleSearch} className="glass-panel flex flex-col gap-3 rounded-2xl p-4" role="search">
+       <div className="flex flex-col gap-3 md:flex-row md:items-end">
         <div className="flex-1">
           <label htmlFor="findings-search" className="field-label">Cari Temuan</label>
           <input
@@ -343,6 +393,78 @@ export default function FindingsList({ user }: { user: User }) {
         <button type="submit" className="btn-primary px-8">
           Cari
         </button>
+       </div>
+       <div className="grid grid-cols-2 gap-3 border-t border-white/[0.06] pt-3 lg:grid-cols-3 xl:grid-cols-6">
+        <div>
+          <label htmlFor="findings-prioritas" className="field-label">Prioritas</label>
+          <select id="findings-prioritas" className="field select-chevron" value={prioritas} onChange={(e) => { setPrioritas(e.target.value); setPage(1); updateParam("prioritas", e.target.value); }}>
+            <option value="">Semua</option>
+            <option value="Tinggi">Tinggi</option>
+            <option value="Sedang">Sedang</option>
+            <option value="Rendah">Rendah</option>
+          </select>
+        </div>
+        {user.role !== "PIC" && (
+          <div>
+            <label htmlFor="findings-pic" className="field-label">PIC</label>
+            <select id="findings-pic" className="field select-chevron" value={picId} onChange={(e) => { setPicId(e.target.value); setPage(1); updateParam("pic_id", e.target.value); }}>
+              <option value="">Semua PIC</option>
+              {filterPics.map((p) => <option key={p.id} value={p.id}>{p.nama}</option>)}
+            </select>
+          </div>
+        )}
+        {user.role !== "PIC" && (
+          <div>
+            <label htmlFor="findings-area" className="field-label">Area (PT)</label>
+            <select id="findings-area" className="field select-chevron" value={namaPt} onChange={(e) => { setNamaPt(e.target.value); setPage(1); updateParam("nama_pt", e.target.value); }}>
+              <option value="">Semua Area</option>
+              {filterPts.map((p) => <option key={p.id} value={p.nama}>{p.nama}</option>)}
+            </select>
+          </div>
+        )}
+        <div>
+          <label htmlFor="findings-kategori" className="field-label">Kategori Risiko</label>
+          <select id="findings-kategori" className="field select-chevron" value={tipeRisiko} onChange={(e) => { setTipeRisiko(e.target.value); setPage(1); updateParam("tipe_risiko", e.target.value); }}>
+            <option value="">Semua Kategori</option>
+            <option>Risiko Kepatuhan</option>
+            <option>Risiko Keuangan</option>
+            <option>Risiko Legal</option>
+            <option>Risiko Operasional</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="findings-level" className="field-label">Level Risiko</label>
+          <select id="findings-level" className="field select-chevron" value={riskLevel} onChange={(e) => { setRiskLevel(e.target.value); setPage(1); updateParam("risk_level", e.target.value); }}>
+            <option value="">Semua Level</option>
+            <option value="High">High</option>
+            <option value="Medium">Medium</option>
+            <option value="Low">Low</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="findings-sort" className="field-label">Urutkan</label>
+          <select
+            id="findings-sort"
+            className="field select-chevron"
+            value={`${sort}:${dir}`}
+            onChange={(e) => {
+              const [s, d] = e.target.value.split(":");
+              setSort(s); setDir(d); setPage(1);
+              const next = new URLSearchParams(searchParams);
+              if (s) next.set("sort", s); else next.delete("sort");
+              if (d) next.set("dir", d); else next.delete("dir");
+              setSearchParams(next, { replace: true });
+            }}
+          >
+            <option value=":">Terbaru</option>
+            <option value="created_at:asc">Terlama</option>
+            <option value="nilai_temuan:desc">Nilai tertinggi</option>
+            <option value="nilai_temuan:asc">Nilai terendah</option>
+            <option value="judul:asc">Judul A–Z</option>
+            <option value="no_laporan:asc">No. Laporan</option>
+          </select>
+        </div>
+       </div>
       </form>
 
       {activeChips.length > 0 && (
@@ -362,7 +484,7 @@ export default function FindingsList({ user }: { user: User }) {
           ))}
           <button
             type="button"
-            onClick={() => clearParams(["status", "prioritas", "plan_status", "due", "cutoff", "cutoff_group"])}
+            onClick={() => clearParams(["status", "prioritas", "plan_status", "due", "cutoff", "cutoff_group", "pic_id", "tipe_risiko", "nama_pt", "risk_level"])}
             className="inline-flex min-h-[44px] items-center px-3 text-sm font-semibold text-slate-300 transition-colors hover:text-white"
           >
             Hapus semua
@@ -372,7 +494,64 @@ export default function FindingsList({ user }: { user: User }) {
 
       {/* Tabel Data */}
       {loadError && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">{loadError} <button type="button" onClick={load} className="ml-2 underline font-bold">Coba lagi</button></div>}
-      <div className="glass-panel overflow-hidden rounded-2xl">
+      {/* Kartu temuan untuk smartphone — tabel penuh tetap dipakai mulai md */}
+      <div className="space-y-3 md:hidden">
+        {loading ? (
+          <div className="glass-panel space-y-2 rounded-2xl p-4" aria-busy="true" aria-label="Memuat temuan">
+            <div className="h-4 animate-pulse rounded bg-white/5" />
+            <div className="h-4 w-2/3 animate-pulse rounded bg-white/5" />
+            <div className="h-4 w-1/3 animate-pulse rounded bg-white/5" />
+          </div>
+        ) : items.length === 0 ? (
+          <div className="glass-panel rounded-2xl p-6 text-center text-sm text-slate-300">
+            Tidak ada temuan yang ditemukan.
+            {canCreate && !showArchived && (
+              <div className="mt-3 flex flex-wrap justify-center gap-2">
+                <button type="button" onClick={() => { setShowForm(true); setEditData(null); scrollKeForm(); }} className="btn-primary px-4">Tambah Temuan</button>
+                <Link to="/findings/import" className="btn-secondary px-4">Import Temuan</Link>
+              </div>
+            )}
+          </div>
+        ) : (
+          items.map((f) => (
+            <article key={f.id} className="glass-panel rounded-2xl p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="font-mono text-xs font-semibold text-teal-400">{f.no_laporan}</div>
+                  <h3 className="mt-0.5 line-clamp-2 text-sm font-semibold text-slate-100">{f.judul}</h3>
+                  <p className="mt-0.5 text-xs text-slate-400">{f.nama_pt || "—"}{f.periode ? ` · ${f.periode}` : ""}</p>
+                </div>
+                <div className="flex shrink-0 flex-col items-end gap-1.5">
+                  <StatusPill text={f.prioritas} kind="prioritas" />
+                  <StatusPill text={f.status} />
+                </div>
+              </div>
+              <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/[0.06] pt-3">
+                <span className="text-sm tabular-nums text-slate-300">
+                  {Number(f.nilai_temuan || 0) > 0 ? `Rp ${Number(f.nilai_temuan).toLocaleString("id-ID")}` : "—"}
+                  {(f.comment_count ?? 0) > 0 && <span className="ml-2 text-xs text-slate-400">Komentar {f.comment_count}</span>}
+                </span>
+                <span className="flex shrink-0 gap-1">
+                  {showArchived ? (
+                    canDelete && (
+                      <button onClick={() => handleRestore(f.id)} className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-emerald-300 transition-colors hover:bg-emerald-400/10">Pulihkan</button>
+                    )
+                  ) : (
+                    <>
+                      {canCreate && (
+                        <button onClick={() => handleEdit(f.id)} className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-amber-300 transition-colors hover:bg-amber-400/10">Edit</button>
+                      )}
+                      <button onClick={() => setSelectedId(f.id)} className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-teal-300 transition-colors hover:bg-teal-400/10">Detail</button>
+                    </>
+                  )}
+                </span>
+              </div>
+            </article>
+          ))
+        )}
+      </div>
+
+      <div className="glass-panel hidden overflow-hidden rounded-2xl md:block">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-left text-sm">
             <thead className="border-b border-white/[0.06] bg-white/[0.03]">

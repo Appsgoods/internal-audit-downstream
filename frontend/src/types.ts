@@ -52,6 +52,7 @@ export type EvidenceFile = {
   action_plan_id?: string | null;
   content_type?: string | null;
   size_bytes?: number | null;
+  uploaded_by_nama?: string | null;
   created_at: string;
 };
 
@@ -138,6 +139,19 @@ export type DashboardData = {
     target_tanggal: string;
     pic_nama?: string;
     days_overdue: number;
+  }[];
+  per_area?: { label: string; n: number }[];
+  per_tipe_risiko?: { label: string; n: number }[];
+  per_risk_level?: { label: string; n: number }[];
+  top_pic?: { pic_id: string; nama: string; total: number; verified: number; overdue: number }[];
+  tren_closed?: { bulan: string; n: number }[];
+  aktivitas_terbaru?: {
+    actor_nama: string;
+    actor_role: string;
+    activity_type: string;
+    detail: string | null;
+    created_at: string;
+    finding_id: string;
   }[];
 };
 

@@ -123,8 +123,82 @@ app.get("/", async (c) => {
     [today, ...bindPlan, today]
   ).all();
 
-  const [findingsAgg, plansAgg, recentRows, monthlyRows, worklistRows] = await Promise.all([
+  // 6. Agregasi intelijen tambahan: per area (PT), kategori risiko,
+  //    level risiko, top PIC, tren temuan closed, dan aktivitas terbaru.
+  //    Semua mengikuti scope PIC yang sama; kolom sumber sudah ada di DB.
+  const perAreaPromise = runQuery(
+    c.env.DB,
+    `SELECT COALESCE(NULLIF(TRIM(f.nama_pt), ''), '(Tanpa PT)') AS label, COUNT(*) AS n
+       FROM findings f
+       WHERE f.archived_at IS NULL ${scopeFinding}
+       GROUP BY label ORDER BY n DESC LIMIT 20`,
+    bindFinding
+  ).all<{ label: string; n: number }>();
+
+  const perTipePromise = runQuery(
+    c.env.DB,
+    `SELECT COALESCE(NULLIF(TRIM(f.tipe_risiko), ''), '(Tanpa Kategori)') AS label, COUNT(*) AS n
+       FROM findings f
+       WHERE f.archived_at IS NULL ${scopeFinding}
+       GROUP BY label ORDER BY n DESC`,
+    bindFinding
+  ).all<{ label: string; n: number }>();
+
+  const perRiskLevelPromise = runQuery(
+    c.env.DB,
+    `SELECT COALESCE(f.risk_level, 'Belum Dinilai') AS label, COUNT(*) AS n
+       FROM findings f
+       WHERE f.archived_at IS NULL ${scopeFinding}
+       GROUP BY label ORDER BY n DESC`,
+    bindFinding
+  ).all<{ label: string; n: number }>();
+
+  const topPicPromise = runQuery(
+    c.env.DB,
+    `SELECT u.id AS pic_id, u.nama,
+            COUNT(*) AS total,
+            COALESCE(SUM(CASE WHEN ap.status = 'Terverifikasi' THEN 1 ELSE 0 END), 0) AS verified,
+            COALESCE(SUM(CASE WHEN ap.status != 'Terverifikasi' AND ap.target_tanggal < ? THEN 1 ELSE 0 END), 0) AS overdue
+       FROM action_plans ap
+       JOIN users u ON u.id = ap.pic_id
+       JOIN findings f ON f.id = ap.finding_id
+       WHERE ap.archived_at IS NULL AND f.archived_at IS NULL ${scopePlan}
+       GROUP BY u.id, u.nama
+       ORDER BY verified DESC, total DESC LIMIT 10`,
+    [today, ...bindPlan]
+  ).all<{ pic_id: string; nama: string; total: number; verified: number; overdue: number }>();
+
+  const trenClosedPromise = runQuery(
+    c.env.DB,
+    `SELECT substr(f.closed_at, 1, 7) AS bulan, COUNT(*) AS n
+       FROM findings f
+       WHERE f.archived_at IS NULL AND f.closed_at IS NOT NULL ${scopeFinding}
+       GROUP BY bulan ORDER BY bulan DESC LIMIT 6`,
+    bindFinding
+  ).all<{ bulan: string; n: number }>();
+
+  const aktivitasPromise = runQuery(
+    c.env.DB,
+    `SELECT actor_nama, actor_role, activity_type, detail, created_at, finding_id FROM (
+       SELECT u.nama AS actor_nama, a.actor_role, a.activity_type, a.detail, a.created_at, f.id AS finding_id
+         FROM finding_activities a
+         JOIN users u ON u.id = a.actor_user_id
+         JOIN findings f ON f.id = a.finding_id
+         WHERE f.archived_at IS NULL ${scopeFinding}
+       UNION ALL
+       SELECT u.nama AS actor_nama, a.actor_role, a.activity_type, a.detail, a.created_at, ap.finding_id
+         FROM action_plan_activities a
+         JOIN users u ON u.id = a.actor_user_id
+         JOIN action_plans ap ON ap.id = a.action_plan_id
+         JOIN findings f ON f.id = ap.finding_id
+         WHERE ap.archived_at IS NULL AND f.archived_at IS NULL ${scopePlan}
+     ) ORDER BY created_at DESC LIMIT 8`,
+    [...bindFinding, ...bindPlan]
+  ).all<{ actor_nama: string; actor_role: string; activity_type: string; detail: string | null; created_at: string; finding_id: string }>();
+
+  const [findingsAgg, plansAgg, recentRows, monthlyRows, worklistRows, perAreaRows, perTipeRows, perRiskLevelRows, topPicRows, trenClosedRows, aktivitasRows] = await Promise.all([
     findingsAggPromise, plansAggPromise, recentPromise, monthlyPromise, worklistPromise,
+    perAreaPromise, perTipePromise, perRiskLevelPromise, topPicPromise, trenClosedPromise, aktivitasPromise,
   ]);
 
   const findings: Record<string, number> = {
@@ -167,6 +241,12 @@ app.get("/", async (c) => {
     monthly_cutoff: monthlyRows.results ?? [],
     aging,
     worklist: worklistRows.results ?? [],
+    per_area: perAreaRows.results ?? [],
+    per_tipe_risiko: perTipeRows.results ?? [],
+    per_risk_level: perRiskLevelRows.results ?? [],
+    top_pic: topPicRows.results ?? [],
+    tren_closed: [...(trenClosedRows.results ?? [])].reverse(),
+    aktivitas_terbaru: aktivitasRows.results ?? [],
   });
 });
 

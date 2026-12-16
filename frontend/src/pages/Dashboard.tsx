@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import AppIcon, { type IconName } from "../components/icons";
 import StatusPill from "../components/StatusPill";
+import { waktuRelatif } from "../lib/format";
 import type { DashboardData, Finding, User } from "../types";
 
 type ColorKey = "blue" | "red" | "amber" | "purple" | "green";
@@ -16,7 +17,7 @@ const COLOR_MAP: Record<ColorKey, { icon: string; chip: string }> = {
 };
 
 const KPI_CARDS: {
-  key: "total" | "open" | "overdue" | "waiting" | "closed";
+  key: "total" | "open" | "overdue" | "waiting" | "closed" | "ap_verified" | "ap_inprogress";
   label: string;
   icon: IconName;
   color: ColorKey;
@@ -24,11 +25,25 @@ const KPI_CARDS: {
   filter: string;
 }[] = [
   { key: "total", label: "Total Temuan", icon: "layers", color: "blue", hint: "Semua temuan aktif", filter: "" },
-  { key: "open", label: "Belum Closed", icon: "clock", color: "red", hint: "Masih dalam proses", filter: "open" },
-  { key: "overdue", label: "Overdue (Action Plan)", icon: "alert", color: "amber", hint: "Action plan lewat target tanggal, belum terverifikasi", filter: "overdue" },
-  { key: "waiting", label: "Menunggu Verifikasi", icon: "eye", color: "purple", hint: "Menunggu auditor", filter: "Menunggu Verifikasi" },
-  { key: "closed", label: "Closed", icon: "check", color: "green", hint: "Selesai diverifikasi", filter: "Closed" },
+  { key: "open", label: "Belum Closed", icon: "clock", color: "red", hint: "Masih dalam proses", filter: "status=open" },
+  { key: "overdue", label: "Overdue (Action Plan)", icon: "alert", color: "amber", hint: "Action plan lewat target tanggal, belum terverifikasi", filter: "status=overdue" },
+  { key: "waiting", label: "Menunggu Verifikasi", icon: "eye", color: "purple", hint: "Menunggu auditor", filter: "status=Menunggu%20Verifikasi" },
+  { key: "closed", label: "Closed", icon: "check", color: "green", hint: "Selesai diverifikasi", filter: "status=Closed" },
+  { key: "ap_verified", label: "AP Terverifikasi", icon: "shieldCheck", color: "green", hint: "Action plan terverifikasi auditor", filter: "plan_status=Terverifikasi" },
+  { key: "ap_inprogress", label: "AP Dalam Proses", icon: "refresh", color: "blue", hint: "Action plan sedang dijalankan PIC", filter: "plan_status=Jalan" },
 ];
+
+const ACTIVITY_LABEL: Record<string, string> = {
+  PIC_SUBMIT: "mengajukan verifikasi",
+  PIC_PROGRESS: "memperbarui progres action plan",
+  AUDITOR_VERIFY: "memverifikasi action plan",
+  AUDITOR_RETURN: "mengembalikan action plan",
+  COMMENT: "berkomentar",
+  CREATE: "membuat temuan",
+  UPDATE: "memperbarui temuan",
+  CLOSE: "menutup temuan",
+  PLAN_CREATED: "menambah action plan",
+};
 
 export default function Dashboard({ user }: { user: User }) {
   const [data, setData] = useState<DashboardData | null>(null);
@@ -82,6 +97,8 @@ export default function Dashboard({ user }: { user: User }) {
     if (key === "overdue") return data.overdue_count;
     if (key === "waiting") return data.findings["Menunggu Verifikasi"] || 0;
     if (key === "closed") return data.closed_count;
+    if (key === "ap_verified") return data.action_plans["Terverifikasi"] || 0;
+    if (key === "ap_inprogress") return data.action_plans["Jalan"] || 0;
     return 0;
   }
 
@@ -138,13 +155,13 @@ export default function Dashboard({ user }: { user: User }) {
       )}
 
       {/* KPI GRID */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5 lg:gap-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:gap-4 xl:grid-cols-7">
         {KPI_CARDS.map((kpi) => {
           const c = COLOR_MAP[kpi.color];
           return (
             <button
               key={kpi.key}
-              onClick={() => navigate(`/findings${kpi.filter ? `?status=${encodeURIComponent(kpi.filter)}` : ""}`)}
+              onClick={() => navigate(`/findings${kpi.filter ? `?${kpi.filter}` : ""}`)}
               className="group relative rounded-2xl border border-white/[0.07] bg-surface p-4 text-left shadow-panel transition-all duration-200 hover:-translate-y-0.5 hover:border-teal-300/30 sm:p-5"
             >
               <div className={`mb-4 flex h-10 w-10 items-center justify-center rounded-lg border ${c.chip} ${c.icon}`}>
@@ -281,6 +298,143 @@ export default function Dashboard({ user }: { user: User }) {
               { label: "Closed", value: data.findings.Closed || 0, color: "bg-emerald-500" },
             ]}
           />
+        </Panel>
+      </div>
+
+      {/* INTELIJEN TAMBAHAN — per area, kategori risiko, level risiko, tren closed */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <Panel title="Temuan per Area (PT)">
+          {(data.per_area?.length ?? 0) === 0 ? (
+            <div className="py-6 text-center text-sm text-slate-400">Belum ada data area.</div>
+          ) : (
+            <DistributionBars
+              total={data.total_findings}
+              onSelect={(label) => navigate(label.startsWith("(") ? "/findings" : `/findings?nama_pt=${encodeURIComponent(label)}`)}
+              items={(data.per_area ?? []).map((a) => ({ label: a.label, value: a.n, color: "bg-teal-500" }))}
+            />
+          )}
+        </Panel>
+
+        <Panel title="Kategori Risiko">
+          {(data.per_tipe_risiko?.length ?? 0) === 0 ? (
+            <div className="py-6 text-center text-sm text-slate-400">Belum ada data kategori risiko.</div>
+          ) : (
+            <DistributionBars
+              total={data.total_findings}
+              onSelect={(label) => navigate(label.startsWith("(") ? "/findings" : `/findings?tipe_risiko=${encodeURIComponent(label)}`)}
+              items={(data.per_tipe_risiko ?? []).map((a) => ({ label: a.label, value: a.n, color: "bg-violet-500" }))}
+            />
+          )}
+        </Panel>
+      </div>
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <Panel title="Tingkat Risiko Temuan">
+          {(data.per_risk_level?.length ?? 0) === 0 ? (
+            <div className="py-6 text-center text-sm text-slate-400">Belum ada data tingkat risiko.</div>
+          ) : (
+            <DistributionBars
+              total={data.total_findings}
+              onSelect={(label) => navigate(label === "Belum Dinilai" ? "/findings" : `/findings?risk_level=${encodeURIComponent(label)}`)}
+              items={(data.per_risk_level ?? []).map((a) => ({
+                label: a.label,
+                value: a.n,
+                color: a.label === "High" ? "bg-red-500" : a.label === "Medium" ? "bg-amber-500" : a.label === "Low" ? "bg-emerald-500" : "bg-slate-500",
+              }))}
+            />
+          )}
+        </Panel>
+
+        <Panel title="Tren Penyelesaian (Temuan Closed)">
+          {(data.tren_closed?.length ?? 0) === 0 ? (
+            <div className="py-6 text-center text-sm text-slate-400">Belum ada temuan yang closed.</div>
+          ) : (
+            <div>
+              <div className="flex h-44 items-end gap-3 overflow-x-auto pb-1" role="img" aria-label="Jumlah temuan closed per bulan">
+                {(data.tren_closed ?? []).map((t) => {
+                  const maxN = Math.max(1, ...(data.tren_closed ?? []).map((x) => x.n));
+                  return (
+                    <button
+                      key={t.bulan}
+                      type="button"
+                      onClick={() => navigate("/findings?status=Closed")}
+                      title={`Lihat temuan Closed (${formatBulanSingkat(t.bulan)})`}
+                      className="flex h-full min-w-[56px] flex-1 flex-col items-center justify-end gap-2 rounded-lg px-1 py-1 transition-colors hover:bg-white/[0.04]"
+                    >
+                      <span className="text-sm font-bold tabular-nums text-slate-200">{t.n}</span>
+                      <span className="block w-full max-w-[56px] rounded-t-md bg-emerald-400/80" style={{ height: `${Math.max(3, (t.n / maxN) * 100)}%` }} />
+                      <span className="text-xs text-slate-400">{formatBulanSingkat(t.bulan)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-2 text-xs text-slate-400">Klik batang untuk membuka daftar temuan Closed.</p>
+            </div>
+          )}
+        </Panel>
+      </div>
+
+      {/* KINERJA PIC & AKTIVITAS */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <Panel title={user.role === "PIC" ? "Kinerja Saya" : "Top Performance PIC"}>
+          {(data.top_pic?.length ?? 0) === 0 ? (
+            <div className="py-6 text-center text-sm text-slate-400">Belum ada action plan.</div>
+          ) : (
+            <div className="space-y-1">
+              {(data.top_pic ?? []).map((p, i) => {
+                const pct = p.total > 0 ? Math.round((p.verified / p.total) * 100) : 0;
+                return (
+                  <button
+                    key={p.pic_id}
+                    type="button"
+                    onClick={() => navigate(`/findings?pic_id=${encodeURIComponent(p.pic_id)}`)}
+                    title={`Lihat temuan ${p.nama}`}
+                    className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-white/[0.04]"
+                  >
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-teal-400/30 bg-teal-400/10 text-xs font-bold tabular-nums text-teal-200">{i + 1}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-slate-200">{p.nama}</span>
+                      <span className="mt-1 block h-2 overflow-hidden rounded-full bg-white/10">
+                        <span className="block h-full rounded-full bg-teal-400 transition-all duration-500" style={{ width: `${pct}%` }} />
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-right">
+                      <span className="block text-sm font-bold tabular-nums text-white">{p.verified}<span className="text-slate-400">/{p.total}</span></span>
+                      <span className="block text-xs text-slate-400">
+                        terverifikasi{p.overdue > 0 && <span className="ml-1 font-bold text-red-300">· {p.overdue} overdue</span>}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </Panel>
+
+        <Panel title="Aktivitas Terbaru">
+          {(data.aktivitas_terbaru?.length ?? 0) === 0 ? (
+            <div className="py-6 text-center text-sm text-slate-400">Belum ada aktivitas.</div>
+          ) : (
+            <div className="divide-y divide-white/5">
+              {(data.aktivitas_terbaru ?? []).map((a, i) => (
+                <Link
+                  key={`${a.finding_id}-${a.created_at}-${i}`}
+                  to={`/findings?open=${encodeURIComponent(a.finding_id)}`}
+                  className="-mx-2 flex items-start gap-3 rounded-xl px-2 py-3 transition-colors hover:bg-white/[0.04]"
+                >
+                  <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${a.actor_role === "Admin" ? "bg-teal-400" : a.actor_role === "Auditor" ? "bg-violet-400" : "bg-slate-400"}`} aria-hidden="true" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm text-slate-200">
+                      <strong className="font-bold">{a.actor_nama}</strong>{" "}
+                      <span className="text-slate-400">{ACTIVITY_LABEL[a.activity_type] ?? a.activity_type}</span>
+                    </span>
+                    {a.detail && <span className="mt-0.5 line-clamp-2 block text-xs text-slate-400">{a.detail}</span>}
+                  </span>
+                  <span className="shrink-0 text-xs text-slate-400" title={a.created_at}>{waktuRelatif(a.created_at)}</span>
+                </Link>
+              ))}
+            </div>
+          )}
         </Panel>
       </div>
 

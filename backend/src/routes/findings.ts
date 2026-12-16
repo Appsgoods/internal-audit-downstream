@@ -62,6 +62,53 @@ app.get("/pics", async (c) => {
   return c.json({ data: rows.results });
 });
 
+// Daftar seluruh Action Plan lintas temuan untuk halaman monitoring khusus.
+// PIC selalu dibatasi ke action plan miliknya sendiri.
+app.get("/action-plans", async (c) => {
+  const user = c.get("user");
+  const rawPage = Number(c.req.query("page") || 1);
+  const page = Number.isFinite(rawPage) ? Math.min(100000, Math.max(1, Math.floor(rawPage))) : 1;
+  const limit = 20;
+  const status = c.req.query("status") || "";
+  if (status && !PLAN_STATUSES.includes(status)) return c.json({ message: "Filter status action plan tidak valid" }, 400);
+  const picId = c.req.query("pic_id") || "";
+  const q = (c.req.query("q") || "").trim().slice(0, 150);
+  const overdueOnly = c.req.query("overdue") === "1";
+  const dateParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date());
+  const part = (type: string) => dateParts.find((item) => item.type === type)?.value || "";
+  const today = `${part("year")}-${part("month")}-${part("day")}`;
+
+  const where = ["ap.archived_at IS NULL", "f.archived_at IS NULL"];
+  const binds: unknown[] = [];
+  if (status) { where.push("ap.status = ?"); binds.push(status); }
+  if (picId) { where.push("ap.pic_id = ?"); binds.push(picId); }
+  if (q) {
+    where.push("(f.judul LIKE ? OR f.nomor LIKE ? OR ap.tindakan LIKE ?)");
+    binds.push(`%${q}%`, `%${q}%`, `%${q}%`);
+  }
+  if (overdueOnly) { where.push("ap.status != 'Terverifikasi' AND ap.target_tanggal < ?"); binds.push(today); }
+  if (user.role === "PIC") { where.push("ap.pic_id = ?"); binds.push(user.id); }
+  const whereSql = `WHERE ${where.join(" AND ")}`;
+
+  const totalRow = await runQuery(c.env.DB,
+    `SELECT COUNT(*) AS n FROM action_plans ap JOIN findings f ON f.id = ap.finding_id ${whereSql}`, binds)
+    .first<{ n: number }>();
+  const rows = await runQuery(c.env.DB,
+    `SELECT ap.*, u.nama AS pic_nama, f.nomor, f.judul, f.prioritas, f.status AS finding_status, f.nama_pt,
+            CAST(julianday(?) - julianday(ap.target_tanggal) AS INTEGER) AS days_overdue
+       FROM action_plans ap
+       JOIN users u ON u.id = ap.pic_id
+       JOIN findings f ON f.id = ap.finding_id
+       ${whereSql}
+       ORDER BY (ap.target_tanggal < ?) DESC, ap.target_tanggal ASC, ap.created_at DESC
+       LIMIT ? OFFSET ?`,
+    [today, ...binds, today, limit, (page - 1) * limit]).all<any>();
+  const total = totalRow?.n ?? 0;
+  return c.json({ data: rows.results ?? [], page, total, total_pages: Math.max(1, Math.ceil(total / limit)) });
+});
+
 function buildFindingFilters(
   getQuery: (key: string) => string | undefined,
   user: { id: string; role: string }
@@ -165,6 +212,30 @@ function buildFindingFilters(
     if (user.role === "PIC") binds.push(user.id);
   }
 
+  // Filter daftar temuan: PIC, kategori risiko, area (PT), dan level risiko.
+  // Nilai bebas dibind sebagai parameter; level risiko divalidasi ke enum DB.
+  const picId = getQuery("pic_id") || "";
+  if (picId) {
+    where.push("EXISTS (SELECT 1 FROM action_plans ap6 WHERE ap6.finding_id = f.id AND ap6.archived_at IS NULL AND ap6.pic_id = ?)");
+    binds.push(picId);
+  }
+  const tipeRisiko = getQuery("tipe_risiko") || "";
+  if (tipeRisiko) {
+    where.push("f.tipe_risiko = ?");
+    binds.push(tipeRisiko);
+  }
+  const namaPt = getQuery("nama_pt") || "";
+  if (namaPt) {
+    where.push("f.nama_pt = ?");
+    binds.push(namaPt);
+  }
+  const riskLevel = getQuery("risk_level") || "";
+  if (riskLevel) {
+    if (!["High", "Medium", "Low"].includes(riskLevel)) return { error: "Filter level risiko tidak valid", whereSql: "", binds: [] };
+    where.push("f.risk_level = ?");
+    binds.push(riskLevel);
+  }
+
   if (user.role === "PIC") {
     where.push("EXISTS (SELECT 1 FROM action_plans ap2 WHERE ap2.finding_id = f.id AND ap2.pic_id = ? AND ap2.archived_at IS NULL)");
     binds.push(user.id);
@@ -179,7 +250,13 @@ app.get("/export", async (c) => {
   if (filter.error) return c.json({ message: filter.error }, 400);
   const rows = await runQuery(c.env.DB,
     `SELECT f.no_laporan, f.periode, f.nama_pt, f.judul, f.tipe_risiko, f.prioritas,
-            f.nilai_temuan, f.status, f.created_at
+            f.nilai_temuan, f.status, f.created_at, f.risk_level,
+            (SELECT u.nama FROM action_plans ap JOIN users u ON u.id = ap.pic_id
+              WHERE ap.finding_id = f.id AND ap.archived_at IS NULL ORDER BY ap.created_at ASC LIMIT 1) AS pic_nama,
+            (SELECT ap.target_tanggal FROM action_plans ap
+              WHERE ap.finding_id = f.id AND ap.archived_at IS NULL ORDER BY ap.created_at ASC LIMIT 1) AS target_tanggal,
+            (SELECT ap.status FROM action_plans ap
+              WHERE ap.finding_id = f.id AND ap.archived_at IS NULL ORDER BY ap.created_at ASC LIMIT 1) AS status_action_plan
      FROM findings f ${filter.whereSql} ORDER BY f.created_at DESC LIMIT 5000`,
     filter.binds).all<any>();
   const cell = (value: unknown) => {
@@ -187,16 +264,67 @@ app.get("/export", async (c) => {
     if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
     return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
-  const header = ["No Laporan", "Periode", "PT", "Judul", "Tipe Risiko", "Prioritas", "Nilai Temuan", "Status", "Dibuat"];
+  const header = ["No Laporan", "Periode", "PT", "Judul", "Tipe Risiko", "Prioritas", "Nilai Temuan", "Status", "Dibuat", "Level Risiko", "PIC", "Target Action Plan", "Status Action Plan"];
   const lines = [header.map(cell).join(",")];
   for (const row of rows.results ?? []) {
     lines.push([row.no_laporan, row.periode, row.nama_pt, row.judul, row.tipe_risiko,
-      row.prioritas, row.nilai_temuan, row.status, row.created_at].map(cell).join(","));
+      row.prioritas, row.nilai_temuan, row.status, row.created_at, row.risk_level,
+      row.pic_nama, row.target_tanggal, row.status_action_plan].map(cell).join(","));
   }
   return new Response("\uFEFF" + lines.join("\r\n"), {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="temuan-${new Date().toISOString().slice(0, 10)}.csv"`,
+      "Cache-Control": "private, no-store",
+    },
+  });
+});
+
+// Export CSV Action Plan untuk laporan (filter status/PIC/overdue, PIC ter-scope miliknya).
+app.get("/export-action-plans", async (c) => {
+  const user = c.get("user");
+  const status = c.req.query("status") || "";
+  if (status && !PLAN_STATUSES.includes(status)) return c.json({ message: "Filter status action plan tidak valid" }, 400);
+  const picId = c.req.query("pic_id") || "";
+  const overdueOnly = c.req.query("overdue") === "1";
+  const dateParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date());
+  const part = (type: string) => dateParts.find((item) => item.type === type)?.value || "";
+  const today = `${part("year")}-${part("month")}-${part("day")}`;
+
+  const where = ["ap.archived_at IS NULL", "f.archived_at IS NULL"];
+  const binds: unknown[] = [];
+  if (status) { where.push("ap.status = ?"); binds.push(status); }
+  if (picId) { where.push("ap.pic_id = ?"); binds.push(picId); }
+  if (overdueOnly) { where.push("ap.status != 'Terverifikasi' AND ap.target_tanggal < ?"); binds.push(today); }
+  if (user.role === "PIC") { where.push("ap.pic_id = ?"); binds.push(user.id); }
+
+  const rows = await runQuery(c.env.DB,
+    `SELECT f.nomor, f.judul, f.nama_pt, u.nama AS pic_nama, ap.tindakan, ap.jenis,
+            ap.target_tanggal, ap.status AS status_ap, f.status AS status_temuan,
+            CAST(CASE WHEN ap.status != 'Terverifikasi' AND ap.target_tanggal < ? THEN julianday(?) - julianday(ap.target_tanggal) ELSE 0 END AS INTEGER) AS hari_overdue
+       FROM action_plans ap
+       JOIN users u ON u.id = ap.pic_id
+       JOIN findings f ON f.id = ap.finding_id
+       WHERE ${where.join(" AND ")}
+       ORDER BY ap.target_tanggal ASC LIMIT 5000`,
+    [today, today, ...binds]).all<any>();
+  const cell = (value: unknown) => {
+    let text = value == null ? "" : String(value);
+    if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  const header = ["Nomor Temuan", "Judul Temuan", "PT", "PIC", "Tindakan", "Jenis", "Target", "Status Action Plan", "Status Temuan", "Hari Overdue"];
+  const lines = [header.map(cell).join(",")];
+  for (const row of rows.results ?? []) {
+    lines.push([row.nomor, row.judul, row.nama_pt, row.pic_nama, row.tindakan, row.jenis,
+      row.target_tanggal, row.status_ap, row.status_temuan, row.hari_overdue].map(cell).join(","));
+  }
+  return new Response("\uFEFF" + lines.join("\r\n"), {
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="action-plan${overdueOnly ? "-overdue" : ""}-${new Date().toISOString().slice(0, 10)}.csv"`,
       "Cache-Control": "private, no-store",
     },
   });
@@ -224,8 +352,8 @@ app.get("/:id", async (c) => {
     `SELECT ap.*, u.nama AS pic_nama FROM action_plans ap JOIN users u ON u.id = ap.pic_id
      WHERE ap.finding_id = ? AND ap.archived_at IS NULL${planScope}`, binds).all();
   const evidence = await runQuery(c.env.DB,
-    `SELECT ef.id, ef.file_name, ef.created_at, ef.action_plan_id
-     FROM evidence_files ef JOIN action_plans ap ON ap.id = ef.action_plan_id
+    `SELECT ef.id, ef.file_name, ef.created_at, ef.action_plan_id, ef.size_bytes, ef.content_type, u.nama AS uploaded_by_nama
+     FROM evidence_files ef JOIN action_plans ap ON ap.id = ef.action_plan_id JOIN users u ON u.id = ef.uploaded_by
      WHERE ef.finding_id = ? AND ap.archived_at IS NULL${user.role === "PIC" ? " AND ap.pic_id = ?" : ""}`,
     user.role === "PIC" ? [id, user.id] : [id]).all();
   const activities = await runQuery(c.env.DB,
@@ -260,8 +388,23 @@ app.get("/", async (c) => {
   const filter = buildFindingFilters((key) => c.req.query(key), user);
   if (filter.error) return c.json({ message: filter.error }, 400);
   const totalRow = await runQuery(c.env.DB, `SELECT COUNT(*) AS n FROM findings f ${filter.whereSql}`, filter.binds).first<{ n: number }>();
+  // Pengurutan daftar: hanya kolom whitelist yang diizinkan (interpolasi aman
+  // karena nilai berasal dari peta konstanta, bukan input bebas).
+  const SORT_COLUMNS: Record<string, string> = {
+    created_at: "f.created_at",
+    nilai_temuan: "f.nilai_temuan",
+    judul: "f.judul",
+    no_laporan: "f.no_laporan",
+  };
+  const rawSort = c.req.query("sort") || "";
+  const rawDir = c.req.query("dir") || "";
+  if ((rawSort && !SORT_COLUMNS[rawSort]) || (rawDir && !["asc", "desc"].includes(rawDir))) {
+    return c.json({ message: "Parameter urutan tidak valid" }, 400);
+  }
+  const sortColumn = SORT_COLUMNS[rawSort] || "f.created_at";
+  const sortDir = rawDir === "asc" ? "ASC" : "DESC";
   const rows = await runQuery(c.env.DB,
-    `SELECT f.* FROM findings f ${filter.whereSql} ORDER BY f.created_at DESC LIMIT ? OFFSET ?`,
+    `SELECT f.* FROM findings f ${filter.whereSql} ORDER BY ${sortColumn} ${sortDir} LIMIT ? OFFSET ?`,
     [...filter.binds, limit, (page - 1) * limit]).all<any>();
   const list = (rows.results ?? []) as any[];
 
@@ -695,6 +838,70 @@ app.patch("/:id/versions/:versionId/restore", async (c) => {
 });
 
 
+// Tambah Action Plan baru pada temuan yang ada (Auditor/Admin).
+// Satu temuan boleh memiliki lebih dari satu Action Plan.
+app.post("/:id/action-plans", async (c) => {
+  const user = c.get("user");
+  if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
+  const findingId = c.req.param("id");
+  const finding = await c.env.DB.prepare("SELECT id, status, archived_at, judul, nomor FROM findings WHERE id = ?")
+    .bind(findingId).first<{ id: string; status: string; archived_at: string | null; judul: string; nomor: string }>();
+  if (!finding || finding.archived_at) return c.json({ message: "Temuan tidak ditemukan atau sudah diarsipkan" }, 404);
+  if (isFindingLockedForPlanMutation(finding.status)) {
+    return c.json({ message: "Temuan sudah ditutup; Action Plan baru tidak dapat ditambahkan" }, 409);
+  }
+  const body = await c.req.json<any>().catch(() => ({}));
+  const tindakan = String(body.tindakan || "").trim();
+  if (!tindakan || tindakan.length > 10000) return c.json({ message: "Tindakan wajib diisi (maksimal 10.000 karakter)" }, 400);
+  const jenis = String(body.jenis || "Korektif");
+  if (!["Korektif", "Preventif"].includes(jenis)) return c.json({ message: "Jenis tindakan tidak valid" }, 400);
+  const picId = String(body.pic_id || "");
+  if (!picId) return c.json({ message: "PIC wajib dipilih" }, 400);
+  const pic = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1").bind(picId).first();
+  if (!pic) return c.json({ message: "PIC tidak ditemukan atau tidak aktif" }, 400);
+  const targetTanggal = String(body.target_tanggal || "");
+  if (!isValidDate(targetTanggal)) return c.json({ message: "Tanggal target tidak valid" }, 400);
+
+  const now = new Date().toISOString();
+  const planId = crypto.randomUUID();
+  await c.env.DB.batch([
+    c.env.DB.prepare(`INSERT INTO action_plans (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'Belum Jalan', ?, ?)`).bind(planId, findingId, tindakan, jenis, picId, targetTanggal, now, now),
+    c.env.DB.prepare(`INSERT INTO action_plan_activities (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
+      VALUES (?, ?, ?, ?, 'PLAN_CREATED', ?, 'Belum Jalan', ?)`).bind(crypto.randomUUID(), planId, user.id, user.role, `Action Plan dibuat: ${tindakan.slice(0, 120)}`, now),
+  ]);
+  await createNotification(c.env.DB, {
+    userId: picId, findingId, actionPlanId: planId, type: "PLAN_ASSIGNED",
+    title: "Action Plan baru",
+    message: `${finding.judul} (${finding.nomor}) — target ${targetTanggal}.`,
+  });
+  const ref = await getFindingRef(c.env.DB, findingId);
+  await writeLog(c.env.DB, user, "PLAN_CREATED", `${findingAuditLabel(ref)} — Action Plan baru: ${tindakan.slice(0, 120)}`, findingId);
+  return c.json({ message: "Action Plan berhasil ditambahkan", data: { id: planId } }, 201);
+});
+
+// Arsipkan Action Plan (Admin). Plan yang sudah terverifikasi tidak dapat dihapus
+// agar rekam bukti verifikasi tetap utuh; pengarsipan bersifat lunak (archived_at).
+app.delete("/:id/action-plans/:planId", async (c) => {
+  const user = c.get("user");
+  if (user.role !== "Admin") return c.json({ message: "Akses ditolak" }, 403);
+  const findingId = c.req.param("id");
+  const planId = c.req.param("planId");
+  const finding = await c.env.DB.prepare("SELECT id, archived_at FROM findings WHERE id = ?")
+    .bind(findingId).first<{ id: string; archived_at: string | null }>();
+  if (!finding || finding.archived_at) return c.json({ message: "Temuan tidak ditemukan atau sudah diarsipkan" }, 404);
+  const plan = await c.env.DB.prepare("SELECT id, status, tindakan FROM action_plans WHERE id = ? AND finding_id = ? AND archived_at IS NULL")
+    .bind(planId, findingId).first<{ id: string; status: string; tindakan: string }>();
+  if (!plan) return c.json({ message: "Action Plan tidak ditemukan" }, 404);
+  if (plan.status === "Terverifikasi") return c.json({ message: "Action Plan yang sudah terverifikasi tidak dapat dihapus" }, 409);
+  const now = new Date().toISOString();
+  await c.env.DB.prepare("UPDATE action_plans SET archived_at = ?, updated_at = ? WHERE id = ? AND finding_id = ? AND archived_at IS NULL")
+    .bind(now, now, planId, findingId).run();
+  const ref = await getFindingRef(c.env.DB, findingId);
+  await writeLog(c.env.DB, user, "PLAN_ARCHIVED", `${findingAuditLabel(ref)} — Action Plan diarsipkan: ${plan.tindakan.slice(0, 120)}`, findingId);
+  return c.json({ message: "Action Plan berhasil dihapus" });
+});
+
 app.patch("/:id/action-plans/:planId", async (c) => {
   const user = c.get("user");
   const findingId = c.req.param("id");
@@ -709,6 +916,56 @@ app.patch("/:id/action-plans/:planId", async (c) => {
   const plan = await c.env.DB.prepare("SELECT id, pic_id, status FROM action_plans WHERE id = ? AND finding_id = ? AND archived_at IS NULL")
     .bind(planId, findingId).first<{ id: string; pic_id: string; status: string }>();
   if (!plan) return c.json({ message: "Action Plan tidak ditemukan" }, 404);
+
+  // Mode edit data penugasan (tindakan/jenis/PIC/target) oleh Auditor/Admin —
+  // terpisah dari transisi status agar aturan workflow di bawah tidak berubah.
+  const editKeys = ["tindakan", "jenis", "pic_id", "target_tanggal"].filter((key) => body[key] !== undefined);
+  if (editKeys.length > 0) {
+    if (body.status) return c.json({ message: "Perubahan status dan data Action Plan harus dikirim secara terpisah" }, 400);
+    if (user.role === "PIC") return c.json({ message: "PIC tidak dapat mengubah data penugasan Action Plan" }, 403);
+    if (plan.status === "Terverifikasi") return c.json({ message: "Action Plan yang sudah diverifikasi tidak dapat diubah" }, 409);
+    const updates: string[] = [];
+    const values: unknown[] = [];
+    let newPicId: string | null = null;
+    if (body.tindakan !== undefined) {
+      const tindakan = String(body.tindakan).trim();
+      if (!tindakan || tindakan.length > 10000) return c.json({ message: "Tindakan wajib diisi (maksimal 10.000 karakter)" }, 400);
+      updates.push("tindakan = ?"); values.push(tindakan);
+    }
+    if (body.jenis !== undefined) {
+      if (!["Korektif", "Preventif"].includes(String(body.jenis))) return c.json({ message: "Jenis tindakan tidak valid" }, 400);
+      updates.push("jenis = ?"); values.push(String(body.jenis));
+    }
+    if (body.pic_id !== undefined) {
+      newPicId = String(body.pic_id || "");
+      const pic = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1").bind(newPicId).first();
+      if (!pic) return c.json({ message: "PIC tidak ditemukan atau tidak aktif" }, 400);
+      updates.push("pic_id = ?"); values.push(newPicId);
+    }
+    if (body.target_tanggal !== undefined) {
+      const target = String(body.target_tanggal || "");
+      if (!isValidDate(target)) return c.json({ message: "Tanggal target tidak valid" }, 400);
+      updates.push("target_tanggal = ?"); values.push(target);
+    }
+    const nowEdit = new Date().toISOString();
+    await c.env.DB.batch([
+      c.env.DB.prepare(`UPDATE action_plans SET ${updates.join(", ")}, updated_at = ? WHERE id = ? AND finding_id = ? AND archived_at IS NULL`)
+        .bind(...values, nowEdit, planId, findingId),
+      c.env.DB.prepare(`INSERT INTO action_plan_activities (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
+        VALUES (?, ?, ?, ?, 'PLAN_UPDATED', ?, ?, ?)`).bind(crypto.randomUUID(), planId, user.id, user.role, "Data Action Plan diperbarui", plan.status, nowEdit),
+    ]);
+    const editRef = await getFindingRef(c.env.DB, findingId);
+    if (newPicId && newPicId !== plan.pic_id) {
+      await createNotification(c.env.DB, {
+        userId: newPicId, findingId, actionPlanId: planId, type: "PLAN_ASSIGNED",
+        title: "Action Plan ditugaskan kepada Anda",
+        message: `${editRef?.judul || "Temuan"} (${editRef?.no_laporan || "-"}) — silakan periksa tindak lanjut Anda.`,
+      });
+    }
+    await writeLog(c.env.DB, user, "PLAN_UPDATED", `${findingAuditLabel(editRef)} — Data Action Plan diperbarui`, findingId);
+    return c.json({ message: "Action Plan berhasil diperbarui" });
+  }
+
   const nextStatus = String(body.status || "");
   const note = typeof body.verification_note === "string" ? body.verification_note.trim().slice(0, 2000) : "";
 
