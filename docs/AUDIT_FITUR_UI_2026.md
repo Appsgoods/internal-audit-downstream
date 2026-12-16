@@ -30,6 +30,18 @@ ke-15 halaman. Semua alur uji di atas **lulus**. Tidak ditemukan bug kritis
 atau crash — masalah yang ada adalah kelas kecil (konsistensi, target
 sentuh, kode mati, payload mubazir) plus sejumlah fitur yang belum lengkap.
 
+> **Catatan infrastruktur (di luar UI):** GitHub Actions CI untuk repo ini
+> **tidak pernah berhasil berjalan** — semua run sejak 2026-12-10 gagal dalam
+> ±3 detik pada job `verify` dengan nol langkah dan log tidak tersedia
+> (pola khas runner Actions tidak bisa dimulai dari sisi akun/billing,
+> bukan kegagalan kode). Akibatnya job backup/migrate/release tidak pernah
+> jalan. Deployment frontend selama ini berjalan lewat integrasi GitHub →
+> Cloudflare Pages, sedangkan deploy Worker harus manual (wrangler +
+> token). Perlu pemeriksaan pemilik repo di Settings → Actions (status
+> Actions akun, metode pembayaran/limit) — perbaikan payload dashboard di
+> dokumen ini aman ditayangkan bertahap karena frontend tidak lagi membaca
+> field yang dihapus, jadi perilaku lama Worker tetap kompatibel.
+
 ## Bug yang DIPERBAIKI pada audit ini
 
 | # | Masalah | Bukti | Perbaikan |
