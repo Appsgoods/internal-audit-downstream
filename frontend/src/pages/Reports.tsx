@@ -64,6 +64,68 @@ export default function Reports({ user }: { user: User }) {
     }
   }
 
+  async function downloadPptx() {
+    if (!data || busy) return;
+    setBusy("pptx");
+    try {
+      const { default: PptxGenJS } = await import("pptxgenjs");
+      const pptx = new PptxGenJS();
+      pptx.defineLayout({ name: "WIDE", width: 13.333, height: 7.5 });
+      pptx.layout = "WIDE";
+      pptx.author = "IA-DS";
+      pptx.title = "Ringkasan Eksekutif Audit IA-DS";
+      const NAVY = "0E1A2B";
+      const TEAL = "2DD4BF";
+      const WHITE = "FFFFFF";
+      const MUTED = "94A3B8";
+      const PANEL = "13263F";
+      const dateText = new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+
+      const s1 = pptx.addSlide();
+      s1.background = { color: NAVY };
+      s1.addText("IA-DS", { x: 0.7, y: 2.1, w: 11.9, h: 1, fontSize: 48, bold: true, color: TEAL, fontFace: "Calibri" });
+      s1.addText("Ringkasan Eksekutif Internal Audit Downstream", { x: 0.7, y: 3.15, w: 11.9, h: 0.6, fontSize: 26, color: WHITE, fontFace: "Calibri" });
+      s1.addText(`${dateText}  ·  ${data.total_findings} temuan aktif  ·  ${data.closed_count} closed (${data.progress_percent}%)  ·  ${data.overdue_count} action plan overdue`, { x: 0.7, y: 4.1, w: 11.9, h: 0.5, fontSize: 16, color: MUTED, fontFace: "Calibri" });
+
+      const addTableSlide = (title: string, headers: string[], rows: string[][]) => {
+        const s = pptx.addSlide();
+        s.background = { color: NAVY };
+        s.addText(title, { x: 0.7, y: 0.45, w: 11.9, h: 0.6, fontSize: 30, bold: true, color: WHITE, fontFace: "Calibri" });
+        s.addTable([
+          headers.map((h) => ({ text: h, options: { bold: true, color: NAVY, fill: { color: TEAL }, fontFace: "Calibri" } })),
+          ...rows.map((r) => r.map((c) => ({ text: c, options: { color: WHITE, fill: { color: PANEL }, fontFace: "Calibri" } }))),
+        ], { x: 0.7, y: 1.5, w: 11.93, fontSize: 14, border: { type: "none" }, colW: headers.map(() => 11.93 / headers.length) });
+      };
+
+      addTableSlide("Indikator Utama", ["Indikator", "Jumlah"], [
+        ["Total temuan aktif", String(data.total_findings)],
+        ["Temuan closed", `${data.closed_count} (${data.progress_percent}%)`],
+        ["Belum closed", String(data.total_findings - data.closed_count)],
+        ["Menunggu verifikasi (temuan)", String(data.findings["Menunggu Verifikasi"] || 0)],
+        ["Action plan terverifikasi", String(data.action_plans["Terverifikasi"] || 0)],
+        ["Action plan dalam proses (Jalan)", String(data.action_plans["Jalan"] || 0)],
+        ["Action plan overdue", String(data.overdue_count)],
+      ]);
+
+      if (data.monthly_cutoff?.length) {
+        addTableSlide("Tren Monthly Cut-off", ["Bulan", "Total AP", "Sudah Follow-up", "Belum", "Dalam Proses", "Terverifikasi", "% Terverifikasi"], [...data.monthly_cutoff].sort((a, b) => a.bulan.localeCompare(b.bulan)).map((m) => [m.bulan, String(m.total), String(m.followed_up), String(m.not_followed_up), String(m.on_progress), String(m.verified), `${m.total > 0 ? Math.round((m.verified / m.total) * 100) : 0}%`]));
+      }
+      if (data.top_pic?.length) {
+        addTableSlide("Kinerja PIC", ["PIC", "Total AP", "Terverifikasi", "Overdue", "% Terverifikasi"], (data.top_pic ?? []).map((p) => [p.nama, String(p.total), String(p.verified), String(p.overdue), `${p.total > 0 ? Math.round((p.verified / p.total) * 100) : 0}%`]));
+      }
+      if (data.per_area?.length) {
+        addTableSlide("Temuan per Area (PT)", ["Area (PT)", "Jumlah Temuan"], (data.per_area ?? []).map((a) => [a.label, String(a.n)]));
+      }
+
+      await pptx.writeFile({ fileName: `ringkasan-eksekutif-ia-ds-${stamp}.pptx` });
+      notify.success("PPT ringkasan eksekutif berhasil diunduh");
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal membuat PPT");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   const stamp = new Date().toISOString().slice(0, 10);
   const totalPlans = data ? Object.values(data.action_plans).reduce((s, n) => s + n, 0) : 0;
 
@@ -180,6 +242,12 @@ export default function Reports({ user }: { user: User }) {
         Unduh laporan sesuai kebutuhan monitoring. Seluruh angka berasal dari data aktual
         {user.role === "PIC" ? " milik Anda" : ""}; format CSV dapat dibuka di Excel.
       </p>
+      <div className="flex flex-wrap gap-2 print:hidden">
+        <button type="button" onClick={() => window.print()} className="btn-secondary px-4">Cetak Halaman</button>
+        <button type="button" disabled={!data || busy !== null} onClick={() => void downloadPptx()} className="btn-primary px-4">
+          <AppIcon name="folder" className="h-4 w-4" /> {busy === "pptx" ? "Membuat PPT..." : "Unduh PPT Eksekutif"}
+        </button>
+      </div>
 
       {error && (
         <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm text-red-200">

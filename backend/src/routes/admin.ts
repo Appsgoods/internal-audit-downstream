@@ -204,4 +204,31 @@ app.get("/evidence-files", async (c) => {
   return c.json({ data: files });
 });
 
+// POST /api/admin/findings/archive-all — arsipkan seluruh temuan aktif sekaligus.
+// Sengaja berupa pengarsipan lunak (archived_at), bukan DELETE permanen: temuan
+// tetap dapat dipulihkan satu per satu oleh Admin dari daftar arsip, dan bukti
+// di R2 tidak ikut terhapus. Wajib konfirmasi ketik "HAPUS SEMUA" dari UI.
+app.post("/findings/archive-all", async (c) => {
+  const user = c.get("user");
+  if (user.role !== "Admin") return c.json({ message: "Akses ditolak" }, 403);
+  const body = await c.req.json<any>().catch(() => ({}));
+  if (body.confirm !== "HAPUS SEMUA") {
+    return c.json({ message: "Konfirmasi tidak valid. Ketik HAPUS SEMUA untuk melanjutkan." }, 400);
+  }
+  const countRow = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM findings WHERE archived_at IS NULL").first<{ n: number }>();
+  const archived = countRow?.n ?? 0;
+  if (archived === 0) return c.json({ message: "Tidak ada temuan aktif untuk diarsipkan", archived: 0 });
+
+  const now = new Date().toISOString();
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE action_plans SET archived_at = ?, updated_at = ?
+       WHERE archived_at IS NULL AND finding_id IN (SELECT id FROM findings WHERE archived_at IS NULL)`
+    ).bind(now, now),
+    c.env.DB.prepare("UPDATE findings SET archived_at = ?, updated_at = ? WHERE archived_at IS NULL").bind(now, now),
+  ]);
+  await writeLog(c.env.DB, user, "ARCHIVE_ALL_FINDINGS", `Mengarsipkan semua temuan aktif (${archived} temuan beserta action plan-nya)`);
+  return c.json({ message: `Berhasil mengarsipkan ${archived} temuan aktif`, archived });
+});
+
 export default app;

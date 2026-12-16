@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import * as XLSX from "xlsx";
 import type { Env } from "../middleware/auth";
 import { writeLog } from "../lib/audit";
+import { createNotification } from "../lib/notifications";
 import { MAX_UPLOAD_BYTES } from "../lib/validation";
 import {
   buildColumnMap,
@@ -24,6 +25,23 @@ import {
 } from "../lib/findings-import";
 
 const app = new Hono<Env>();
+
+/** Isi sel kosong di dalam rentang merged dari nilai pojok kiri atasnya,
+ *  sehingga judul/no. laporan yang tergabung terbaca di setiap baris kelompoknya. */
+function applyMergedCells(aoa: RawCell[][], merges: XLSX.Range[] | undefined): RawCell[][] {
+  if (!merges || merges.length === 0) return aoa;
+  for (const range of merges) {
+    const topLeft = aoa[range.s.r]?.[range.s.c];
+    if (topLeft === null || topLeft === undefined || topLeft === "") continue;
+    for (let r = range.s.r; r <= range.e.r; r++) {
+      if (!aoa[r]) aoa[r] = [];
+      for (let c = range.s.c; c <= range.e.c; c++) {
+        if (aoa[r][c] === null || aoa[r][c] === undefined || aoa[r][c] === "") aoa[r][c] = topLeft;
+      }
+    }
+  }
+  return aoa;
+}
 
 // POST /api/findings/import — import massal temuan dari .xlsx/.csv (Langkah 2, backend).
 // Hanya Auditor dan Super Admin. Di sistem yang ada Super Admin adalah role "Admin"
@@ -168,7 +186,7 @@ app.post("/", async (c) => {
     for (const name of workbook.SheetNames) {
       const sheet = workbook.Sheets[name];
       if (!sheet) continue;
-      const aoa = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: null, raw: true }) as RawCell[][];
+      const aoa = applyMergedCells(XLSX.utils.sheet_to_json(sheet, { header: 1, defval: null, raw: true }) as RawCell[][], sheet["!merges"]);
       const markerIndex = findHeaderRow(aoa);
       if (markerIndex < 0) continue;
 
@@ -235,7 +253,6 @@ app.post("/", async (c) => {
   for (const key of ambiguousPicNames) picByName.delete(key);
 
   const parsedRows: ParsedRow[] = [];
-  const seenKeys = new Map<string, number>();
   let totalRows = 0;
 
   for (let i = 0; i < dataRows.length; i++) {
@@ -332,16 +349,9 @@ app.post("/", async (c) => {
     const riskTypeRaw = cellText(cellAt(row, columnMap, "tipe_risiko"));
     const riskType = mapRiskType(riskTypeRaw);
 
-    // Duplikat kunci dedup di dalam file yang sama ditolak agar hasilnya deterministik.
-    const key = dedupKey(reportNumber, order, title);
-    if (reportNumber && title) {
-      const firstRow = seenKeys.get(key);
-      if (firstRow !== undefined) {
-        rowErrors.push({ row: rowNumber, field: "dedup", reason: `Duplikat dalam file yang sama dengan baris ${firstRow} (No. Laporan + Urutan + Judul)` });
-      } else {
-        seenKeys.set(key, rowNumber);
-      }
-    }
+    // Baris berkunci dedup sama (judul tergabung/merged dalam satu kelompok)
+    // TIDAK ditolak: mereka dikelompokkan menjadi satu temuan dengan banyak
+    // action plan pada tahap penulisan batch di bawah.
 
     errors.push(...rowErrors);
 
@@ -416,8 +426,29 @@ app.post("/", async (c) => {
 
   let created = 0;
   let updated = 0;
+  let plansCreated = 0;
+  type PendingNotification = { picId: string; findingId: string; planId: string; title: string; message: string };
+  const pendingNotifications: PendingNotification[] = [];
+  const planSignature = (tindakan: string, picId: string, dueDate: string) =>
+    `${tindakan.trim().toLowerCase()}|${picId}|${dueDate}`;
 
+  // Kelompokkan baris berdasarkan kunci dedup: baris-baris dengan judul sama
+  // (termasuk dari sel tergabung/merged yang sudah di-fill-down) menjadi SATU
+  // temuan dengan BANYAK action plan — satu plan per baris, PIC & target
+  // mengikuti barisnya masing-masing.
+  const groups = new Map<string, ParsedRow[]>();
   for (const r of parsedRows) {
+    const key = dedupKey(r.reportNumber, r.order, r.title);
+    const arr = groups.get(key) ?? [];
+    arr.push(r);
+    groups.set(key, arr);
+  }
+
+  for (const group of groups.values()) {
+    const first = group[0];
+    const last = group[group.length - 1];
+    const anyDone = group.some((r) => r.isDone);
+    const rowNumbers = group.map((r) => r.rowNumber).join(", ");
     const existing = await db.prepare(
       `SELECT id FROM findings
        WHERE archived_at IS NULL
@@ -426,16 +457,15 @@ app.post("/", async (c) => {
          AND lower(trim(judul)) = ?
        LIMIT 1`
     ).bind(
-      normalizeDedupPart(r.reportNumber),
-      normalizeDedupPart(r.order),
-      normalizeDedupPart(r.title)
+      normalizeDedupPart(first.reportNumber),
+      normalizeDedupPart(first.order),
+      normalizeDedupPart(first.title)
     ).first<{ id: string }>();
 
     if (existing) {
-      // Sudah ada: perbarui field follow-up saja, jangan duplikat, jangan timpa data inti.
-      // Pengecualian status (sesuai aturan import): IA Follow Up Done menutup
-      // temuan (Closed + action plan aktif Terverifikasi); Progress tidak
-      // mengubah status sama sekali (temuan tetap terbuka untuk verifikasi normal).
+      // Sudah ada: perbarui field follow-up dari baris terakhir kelompok,
+      // jangan timpa data inti. Baris kelompok yang belum memiliki action plan
+      // setara (tindakan+PIC+target) dibuatkan plan baru masing-masing.
       const updateSets = [
         "follow_up_status = COALESCE(NULLIF(?, ''), follow_up_status)",
         "management_response = COALESCE(NULLIF(?, ''), management_response)",
@@ -444,13 +474,13 @@ app.post("/", async (c) => {
         "pic_name = COALESCE(NULLIF(?, ''), pic_name)",
       ];
       const updateBinds: unknown[] = [
-        r.followUpStatusRaw,
-        r.managementResponse,
-        r.doneDate ?? "",
-        r.department,
-        r.picName,
+        last.followUpStatusRaw,
+        last.managementResponse,
+        last.doneDate ?? "",
+        last.department,
+        last.picName,
       ];
-      if (r.isDone) {
+      if (anyDone) {
         updateSets.push(
           "status = 'Closed'",
           "closed_by = ?",
@@ -465,7 +495,28 @@ app.post("/", async (c) => {
       statements.push(db.prepare(
         `UPDATE findings SET ${updateSets.join(", ")} WHERE id = ? AND archived_at IS NULL`
       ).bind(...updateBinds));
-      if (r.isDone) {
+
+      const existingPlans = await db.prepare(
+        "SELECT tindakan, pic_id, target_tanggal FROM action_plans WHERE finding_id = ? AND archived_at IS NULL"
+      ).bind(existing.id).all<{ tindakan: string; pic_id: string; target_tanggal: string }>();
+      const sigs = new Set((existingPlans.results ?? []).map((pl) => planSignature(pl.tindakan, pl.pic_id, pl.target_tanggal)));
+      for (const r of group) {
+        const sig = planSignature(r.recommendation || r.title, r.picId, r.dueDate);
+        if (sigs.has(sig)) continue;
+        sigs.add(sig);
+        const newPlanId = crypto.randomUUID();
+        statements.push(db.prepare(
+          `INSERT INTO action_plans (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, created_at, updated_at)
+           VALUES (?, ?, ?, 'Korektif', ?, ?, 'Belum Jalan', ?, ?)`
+        ).bind(newPlanId, existing.id, r.recommendation || r.title, r.picId, r.dueDate, now, now));
+        statements.push(db.prepare(
+          `INSERT INTO action_plan_activities (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
+           VALUES (?, ?, ?, ?, 'PLAN_CREATED', ?, 'Belum Jalan', ?)`
+        ).bind(crypto.randomUUID(), newPlanId, user.id, user.role, `Action Plan dibuat melalui import massal (${fileName}, baris ${r.rowNumber})`, now));
+        plansCreated++;
+        pendingNotifications.push({ picId: r.picId, findingId: existing.id, planId: newPlanId, title: "Action Plan baru", message: `${r.title} (${r.reportNumber}) — target ${r.dueDate}.` });
+      }
+      if (anyDone) {
         statements.push(db.prepare(
           `UPDATE action_plans
            SET status = 'Terverifikasi', verified_by = COALESCE(verified_by, ?),
@@ -476,10 +527,10 @@ app.post("/", async (c) => {
       statements.push(db.prepare(
         `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
          VALUES (?, ?, ?, ?, 'FINDING_IMPORT_UPDATE', ?, ?, ?)`
-      ).bind(crypto.randomUUID(), existing.id, user.id, user.role, `Follow-up diperbarui melalui import massal (${fileName}, baris ${r.rowNumber})${r.isDone ? "; status ditutup (Done)" : ""}`, r.isDone ? "Closed" : null, now));
+      ).bind(crypto.randomUUID(), existing.id, user.id, user.role, `Follow-up diperbarui melalui import massal (${fileName}, baris ${rowNumbers})${anyDone ? "; status ditutup (Done)" : ""}`, anyDone ? "Closed" : null, now));
       statements.push(logStatement(
         "IMPORT_FINDING_UPDATED",
-        `Import massal memperbarui follow-up temuan: ${r.reportNumber} — ${r.title} (file ${fileName}, baris ${r.rowNumber})`,
+        `Import massal memperbarui follow-up temuan: ${last.reportNumber} — ${last.title} (file ${fileName}, baris ${rowNumbers})`,
         existing.id
       ));
       updated++;
@@ -487,13 +538,11 @@ app.post("/", async (c) => {
     }
 
     const findingId = crypto.randomUUID();
-    const planId = crypto.randomUUID();
     const nomor = `IA-IMP-${now.slice(0, 10).replace(/-/g, "")}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-    // Aturan status import: Done -> Closed (plan Terverifikasi); selain itu
-    // Open dengan plan Belum Jalan, menunggu tindak lanjut & verifikasi normal.
-    const findingStatus = r.isDone ? "Closed" : "Open";
-    const planStatus = r.isDone ? "Terverifikasi" : "Belum Jalan";
-    const periode = r.auditDate ? r.auditDate.slice(0, 7) : now.slice(0, 7);
+    // Done pada salah satu baris kelompok menutup temuan (semua plan Terverifikasi);
+    // selain itu temuan Open dengan plan Belum Jalan, menunggu verifikasi normal.
+    const findingStatus = anyDone ? "Closed" : "Open";
+    const periode = first.auditDate ? first.auditDate.slice(0, 7) : now.slice(0, 7);
 
     statements.push(db.prepare(
       `INSERT INTO findings
@@ -505,46 +554,60 @@ app.post("/", async (c) => {
     ).bind(
       findingId,
       nomor,
-      r.reportNumber,
-      r.order,
+      first.reportNumber,
+      first.order,
       periode,
-      r.entity,
-      r.title,
-      r.cause || r.title,
-      r.cause || null,
-      r.impact || null,
-      r.recommendation || null,
-      r.recommendation || null,
-      priorityFromRisk(r.riskLevel),
-      r.riskLevel,
-      r.riskType,
-      r.amount,
+      first.entity,
+      first.title,
+      first.cause || first.title,
+      first.cause || null,
+      first.impact || null,
+      first.recommendation || null,
+      first.recommendation || null,
+      priorityFromRisk(first.riskLevel),
+      first.riskLevel,
+      first.riskType,
+      first.amount,
       findingStatus,
-      r.followUpStatus,
-      r.managementResponse || null,
-      r.department || null,
-      r.picName || user.nama,
-      r.doneDate,
-      r.auditDate,
+      last.followUpStatus,
+      last.managementResponse || null,
+      last.department || null,
+      last.picName || user.nama,
+      last.doneDate,
+      first.auditDate,
       user.id,
       now,
       now,
-      r.isDone ? user.id : null,
-      r.isDone ? now : null,
-      r.isDone ? user.id : null,
-      r.isDone ? now : null
+      anyDone ? user.id : null,
+      anyDone ? now : null,
+      anyDone ? user.id : null,
+      anyDone ? now : null
     ));
-    statements.push(db.prepare(
-      `INSERT INTO action_plans (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, verified_by, verified_at, created_at, updated_at)
-       VALUES (?, ?, ?, 'Korektif', ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(planId, findingId, r.recommendation || r.title, r.picId, r.dueDate, planStatus, r.isDone ? user.id : null, r.isDone ? now : null, now, now));
+    const sigs = new Set<string>();
+    const notifiedPics = new Set<string>();
+    for (const r of group) {
+      const sig = planSignature(r.recommendation || r.title, r.picId, r.dueDate);
+      if (sigs.has(sig)) continue;
+      sigs.add(sig);
+      const planId = crypto.randomUUID();
+      const planStatus = anyDone ? "Terverifikasi" : "Belum Jalan";
+      statements.push(db.prepare(
+        `INSERT INTO action_plans (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, verified_by, verified_at, created_at, updated_at)
+         VALUES (?, ?, ?, 'Korektif', ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(planId, findingId, r.recommendation || r.title, r.picId, r.dueDate, planStatus, anyDone ? user.id : null, anyDone ? now : null, now, now));
+      plansCreated++;
+      if (!notifiedPics.has(r.picId)) {
+        notifiedPics.add(r.picId);
+        pendingNotifications.push({ picId: r.picId, findingId, planId, title: "Temuan baru ditugaskan", message: `${first.title} (${nomor})` });
+      }
+    }
     statements.push(db.prepare(
       `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
        VALUES (?, ?, ?, ?, 'FINDING_CREATE', ?, ?, ?)`
-    ).bind(crypto.randomUUID(), findingId, user.id, user.role, `Temuan dibuat melalui import massal (${fileName}, baris ${r.rowNumber})`, findingStatus, now));
+    ).bind(crypto.randomUUID(), findingId, user.id, user.role, `Temuan dibuat melalui import massal (${fileName}, baris ${rowNumbers})`, findingStatus, now));
     statements.push(logStatement(
       "IMPORT_FINDING_CREATED",
-      `Import massal membuat temuan baru: ${r.reportNumber} — ${r.title} (file ${fileName}, baris ${r.rowNumber})`,
+      `Import massal membuat temuan baru: ${first.reportNumber} — ${first.title} (file ${fileName}, baris ${rowNumbers})`,
       findingId
     ));
     created++;
@@ -552,7 +615,7 @@ app.post("/", async (c) => {
 
   statements.push(logStatement(
     "IMPORT_FINDINGS",
-    `Import massal temuan ${fileName}: ${created} dibuat, ${updated} diperbarui dari ${totalRows} baris data (sheet "${sheetName}", baris header ${headerRowNumber})`,
+    `Import massal temuan ${fileName}: ${created} dibuat, ${updated} diperbarui, ${plansCreated} action plan dibuat dari ${totalRows} baris data (sheet "${sheetName}", baris header ${headerRowNumber})`,
     null
   ));
 
@@ -576,10 +639,18 @@ app.post("/", async (c) => {
     return c.json({ message: "Import gagal; tidak ada data yang disimpan (transaksi di-rollback). Periksa kembali file lalu coba lagi." }, 500);
   }
 
+  for (const n of pendingNotifications) {
+    await createNotification(db, {
+      userId: n.picId, findingId: n.findingId, actionPlanId: n.planId,
+      type: "ASSIGNMENT", title: n.title, message: n.message,
+    });
+  }
+
   return c.json({
     message: "Import massal selesai",
     created,
     updated,
+    plans_created: plansCreated,
     total_rows: totalRows,
     header_row: headerRowNumber,
     sheet: sheetName,

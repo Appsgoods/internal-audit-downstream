@@ -216,6 +216,23 @@ function headerTextAt(rows: RawCell[][], markerIndex: number, effectiveIndex: nu
   return cellText((rows[markerIndex] ?? [])[col] ?? null);
 }
 
+/** Isi sel kosong di dalam rentang merged dari nilai pojok kiri atasnya,
+ *  sama seperti parser backend, agar judul tergabung terbaca di semua baris kelompoknya. */
+function applyMergedCells(aoa: RawCell[][], merges: XLSX.Range[] | undefined): RawCell[][] {
+  if (!merges || merges.length === 0) return aoa;
+  for (const range of merges) {
+    const topLeft = aoa[range.s.r]?.[range.s.c];
+    if (topLeft === null || topLeft === undefined || topLeft === "") continue;
+    for (let r = range.s.r; r <= range.e.r; r++) {
+      if (!aoa[r]) aoa[r] = [];
+      for (let c = range.s.c; c <= range.e.c; c++) {
+        if (aoa[r][c] === null || aoa[r][c] === undefined || aoa[r][c] === "") aoa[r][c] = topLeft;
+      }
+    }
+  }
+  return aoa;
+}
+
 /** Baca workbook dari byte file lalu deteksi sheet/header/mapping untuk preview. */
 export function parseImportWorkbook(bytes: Uint8Array): ParsedImport {
   const workbook = XLSX.read(bytes, { type: "array", cellDates: true });
@@ -225,7 +242,7 @@ export function parseImportWorkbook(bytes: Uint8Array): ParsedImport {
   for (const sheetName of workbook.SheetNames) {
     const sheet = workbook.Sheets[sheetName];
     if (!sheet) continue;
-    const aoa = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: null, raw: true }) as RawCell[][];
+    const aoa = applyMergedCells(XLSX.utils.sheet_to_json(sheet, { header: 1, defval: null, raw: true }) as RawCell[][], sheet["!merges"]);
     const markerIndex = findHeaderRow(aoa);
     if (markerIndex < 0) continue;
 
@@ -384,8 +401,8 @@ export function downloadImportTemplate() {
     ["Kolom Excel", "Kolom Database", "Wajib?", "Keterangan"],
     ...IMPORT_FIELD_DEFS.map((d) => [d.excelLabel, d.dbColumn, d.required ? "Ya" : "Tidak", ""]),
     [],
-    ["Kunci dedup (cegah duplikat): No. Laporan + Urutan + Judul (trim + lowercase)."],
-    ["Sudah ada -> hanya follow-up yang diperbarui. Belum ada -> temuan baru + 1 action plan."],
+    ["Kunci temuan: No. Laporan + Urutan + Judul (trim + lowercase). Baris berjudul sama dalam satu file (termasuk sel Excel yang tergabung/merged) menjadi 1 temuan dengan banyak action plan."],
+    ["Setiap baris menjadi satu action plan dengan PIC dan targetnya sendiri; baris yang sudah ada plan setaranya dilewati agar import ulang tidak menduplikasi."],
     ["Satu file = satu transaksi: bila ada baris tidak valid, seluruh file ditolak dan daftar kesalahannya tampil di halaman import."],
     ["Maksimum ukuran file 10 MB. Format: .xlsx / .csv."],
     ["PIC diisi nama pengguna PIC aktif; nama yang tidak ditemukan tetap disimpan, action plan ditugaskan sementara ke pengimpor (ada peringatan di hasil)."],

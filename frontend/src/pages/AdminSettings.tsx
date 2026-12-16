@@ -61,6 +61,9 @@ export default function AdminSettings({ user }: { user: User }) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [showDeleteAll, setShowDeleteAll] = useState(false);
+  const [deleteAllText, setDeleteAllText] = useState("");
+  const [deleteAllBusy, setDeleteAllBusy] = useState(false);
 
   const eligibleIds = evidence.filter((row) => downloadedIds.has(row.id)).map((row) => row.id);
   const allEligibleSelected = eligibleIds.length > 0 && eligibleIds.every((id) => selectedIds.has(id));
@@ -84,6 +87,24 @@ export default function AdminSettings({ user }: { user: User }) {
 
   function safeZipName(name: string) {
     return name.replace(/[\\/:*?"<>|\r\n]/g, "_").trim() || "evidence";
+  }
+
+  async function submitDeleteAll(e: FormEvent) {
+    e.preventDefault();
+    if (deleteAllBusy || deleteAllText.trim() !== "HAPUS SEMUA") return;
+    setDeleteAllBusy(true);
+    try {
+      const res = await api<{ message: string; archived: number }>("/api/admin/findings/archive-all", {
+        method: "POST",
+        body: JSON.stringify({ confirm: "HAPUS SEMUA" }),
+      });
+      notify.success(res.message);
+      setShowDeleteAll(false);
+    } catch (err) {
+      notify.error(err instanceof Error ? err.message : "Gagal mengarsipkan temuan");
+    } finally {
+      setDeleteAllBusy(false);
+    }
   }
 
   async function downloadBackup() {
@@ -608,6 +629,63 @@ export default function AdminSettings({ user }: { user: User }) {
           </>
         )}
       </section>
+
+      {/* Zona Berbahaya — hapus semua temuan (arsip massal) */}
+      <section className="rounded-2xl border border-red-500/40 bg-red-500/[0.04] p-5" aria-label="Zona berbahaya">
+        <h3 className="font-bold text-red-300">Zona Berbahaya — Hapus Semua Temuan</h3>
+        <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-300">
+          Mengarsipkan <strong className="text-white">seluruh temuan aktif beserta semua action plan-nya</strong> sekaligus.
+          Temuan tidak terhapus permanen dan tetap dapat dipulihkan satu per satu oleh Admin dari Daftar Temuan (tampilan arsip).
+          Bukti di penyimpanan tidak ikut terhapus. Unduh Backup ZIP terlebih dahulu sebelum melanjutkan.
+        </p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button type="button" onClick={downloadBackup} disabled={backupBusy} className="btn-secondary px-4">
+            {backupBusy ? "Menyiapkan backup…" : "Unduh Backup ZIP Dulu"}
+          </button>
+          <button
+            type="button"
+            onClick={() => { setDeleteAllText(""); setShowDeleteAll(true); }}
+            className="btn-danger px-4"
+          >
+            Hapus Semua Temuan…
+          </button>
+        </div>
+      </section>
+
+      {showDeleteAll && (
+        <div className="fixed inset-0 z-[120] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Hapus semua temuan">
+          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!deleteAllBusy) setShowDeleteAll(false); }} />
+          <div className="flex min-h-full items-center justify-center p-4">
+            <form
+              onSubmit={submitDeleteAll}
+              className="relative w-full max-w-md rounded-2xl border border-red-500/40 bg-surface p-6 shadow-pop"
+            >
+              <h3 className="text-lg font-bold text-red-300">Hapus Semua Temuan?</h3>
+              <p className="mt-2 text-sm leading-relaxed text-slate-300">
+                Seluruh temuan aktif beserta action plan-nya akan diarsipkan dan tidak lagi tampil di daftar utama.
+                Tindakan ini tercatat di audit trail. Temuan masih dapat dipulihkan satu per satu dari tampilan arsip oleh Admin.
+              </p>
+              <label htmlFor="delete-all-confirm" className="field-label mt-4">
+                Ketik <strong className="text-red-300">HAPUS SEMUA</strong> untuk konfirmasi
+              </label>
+              <input
+                id="delete-all-confirm"
+                className="field"
+                autoComplete="off"
+                placeholder="HAPUS SEMUA"
+                value={deleteAllText}
+                onChange={(e) => setDeleteAllText(e.target.value)}
+              />
+              <div className="mt-5 flex justify-end gap-2">
+                <button type="button" disabled={deleteAllBusy} onClick={() => setShowDeleteAll(false)} className="btn-secondary px-5">Batal</button>
+                <button type="submit" disabled={deleteAllText.trim() !== "HAPUS SEMUA" || deleteAllBusy} className="btn-danger px-5">
+                  {deleteAllBusy ? "Mengarsipkan…" : "Ya, Arsipkan Semua"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       <ConfirmDialog
         open={toggleTarget !== null}

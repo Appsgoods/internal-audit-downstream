@@ -25,6 +25,7 @@ interface BackendImportBody {
   message?: string;
   created?: number;
   updated?: number;
+  plans_created?: number;
   total_rows?: number;
   header_row?: number;
   sheet?: string;
@@ -35,6 +36,7 @@ interface BackendImportBody {
 interface ImportResult {
   created: number;
   updated: number;
+  plansCreated: number;
   failed: number;
   totalRows: number | null;
   errors: ImportErrorRow[];
@@ -157,16 +159,18 @@ export default function FindingsImport({ user }: { user: User }) {
       if (res.ok && body) {
         const created = body.created ?? 0;
         const updated = body.updated ?? 0;
+        const plansCreated = body.plans_created ?? 0;
         setResult({
           created,
           updated,
+          plansCreated,
           failed: failedRows,
           totalRows: body.total_rows ?? null,
           errors,
           warnings: body.warnings ?? [],
           message: body.message || "Import massal selesai",
         });
-        notify.success(`Import selesai: ${created} temuan baru, ${updated} di-update.`);
+        notify.success(`Import selesai: ${created} temuan baru, ${updated} di-update, ${plansCreated} action plan dibuat.`);
         if ((body.warnings ?? []).length > 0) {
           notify.info(`${body.warnings?.length} peringatan (mis. PIC tidak ditemukan) — lihat detail di bawah hasil.`);
         }
@@ -175,6 +179,7 @@ export default function FindingsImport({ user }: { user: User }) {
         setResult({
           created: 0,
           updated: 0,
+          plansCreated: 0,
           failed: failedRows,
           totalRows: body.total_rows ?? null,
           errors,
@@ -418,7 +423,7 @@ export default function FindingsImport({ user }: { user: User }) {
           <div className="glass-panel rounded-2xl p-5">
             <h3 className="text-white font-bold">Hasil Import</h3>
             {result.message && <p className="text-xs text-slate-300 mt-1">{result.message}</p>}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
+            <div className="grid grid-cols-2 gap-3 mt-4 lg:grid-cols-4">
               <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-center">
                 <div className="text-3xl font-bold text-emerald-300">{result.created}</div>
                 <div className="text-xs font-bold uppercase tracking-wide text-emerald-200 mt-1">Baru</div>
@@ -426,6 +431,10 @@ export default function FindingsImport({ user }: { user: User }) {
               <div className="rounded-xl border border-teal-500/30 bg-teal-500/10 p-4 text-center">
                 <div className="text-3xl font-bold text-teal-300">{result.updated}</div>
                 <div className="text-xs font-bold uppercase tracking-wide text-teal-200 mt-1">Di-update</div>
+              </div>
+              <div className="rounded-xl border border-violet-500/30 bg-violet-500/10 p-4 text-center">
+                <div className="text-3xl font-bold text-violet-300">{result.plansCreated}</div>
+                <div className="text-xs font-bold uppercase tracking-wide text-violet-200 mt-1">Action Plan Dibuat</div>
               </div>
               <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-center">
                 <div className="text-3xl font-bold text-red-300">{result.failed}</div>
