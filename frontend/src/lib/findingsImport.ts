@@ -40,12 +40,12 @@ export const IMPORT_FIELD_DEFS: ImportFieldDef[] = [
 
 export type ColumnMap = Record<string, number>;
 
-export function normalizeHeaderKey(value: RawCell): string {
+function normalizeHeaderKey(value: RawCell): string {
   if (value == null || value instanceof Date) return "";
   return String(value).toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
-export function normalizeLooseText(value: RawCell): string {
+function normalizeLooseText(value: RawCell): string {
   if (value == null || value instanceof Date) return "";
   return String(value)
     .toLowerCase()
@@ -54,7 +54,7 @@ export function normalizeLooseText(value: RawCell): string {
     .trim();
 }
 
-export function cellText(value: RawCell): string {
+function cellText(value: RawCell): string {
   if (value == null) return "";
   if (value instanceof Date) {
     const year = value.getUTCFullYear();
@@ -70,7 +70,7 @@ export function cellText(value: RawCell): string {
   return String(value).trim();
 }
 
-export function findHeaderRow(rows: RawCell[][]): number {
+function findHeaderRow(rows: RawCell[][]): number {
   for (let i = 0; i < rows.length; i++) {
     for (const cell of rows[i] ?? []) {
       if (normalizeLooseText(cell).includes("judul temuan audit")) return i;
@@ -158,7 +158,7 @@ const CLAIM_ORDER = [
   "title",
 ];
 
-export function buildColumnMap(headerRows: RawCell[][]): ColumnMap {
+function buildColumnMap(headerRows: RawCell[][]): ColumnMap {
   const keyed = headerRows.map((row) =>
     (row ?? []).map((cell, index) => ({ index, key: normalizeHeaderKey(cell), loose: normalizeLooseText(cell) }))
   );
@@ -316,7 +316,7 @@ export function rowValuesAt(parsed: ParsedImport, sheetRowNumber: number): Recor
 // Header persis file asli (27 kolom). Kolom No, Team Leader, Pembuat Issue, Bulan,
 // Tahun, Quartal, Urutan 2, Melebihi Due Date(hari), dan Kategori Risiko diabaikan
 // server; Today dipakai sebagai fallback bila Due Date kosong.
-export const TEMPLATE_HEADERS = [
+const TEMPLATE_HEADERS = [
   "No",
   "Team Leader",
   "Pembuat Issue",

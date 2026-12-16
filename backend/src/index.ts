@@ -234,7 +234,7 @@ const worker = {
   fetch: app.fetch,
   async scheduled(controller: ScheduledController, env: Env["Bindings"], ctx: ExecutionContext) {
     const scheduledAt = new Date(controller.scheduledTime);
-    const { year, month, day } = getJakartaDateParts(scheduledAt);
+    const { year, month } = getJakartaDateParts(scheduledAt);
     if (!year || !month) return;
 
     const targetPeriod = previousPeriod(year, month);

@@ -62,53 +62,6 @@ app.get("/pics", async (c) => {
   return c.json({ data: rows.results });
 });
 
-// Daftar seluruh Action Plan lintas temuan untuk halaman monitoring khusus.
-// PIC selalu dibatasi ke action plan miliknya sendiri.
-app.get("/action-plans", async (c) => {
-  const user = c.get("user");
-  const rawPage = Number(c.req.query("page") || 1);
-  const page = Number.isFinite(rawPage) ? Math.min(100000, Math.max(1, Math.floor(rawPage))) : 1;
-  const limit = 20;
-  const status = c.req.query("status") || "";
-  if (status && !PLAN_STATUSES.includes(status)) return c.json({ message: "Filter status action plan tidak valid" }, 400);
-  const picId = c.req.query("pic_id") || "";
-  const q = (c.req.query("q") || "").trim().slice(0, 150);
-  const overdueOnly = c.req.query("overdue") === "1";
-  const dateParts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
-  }).formatToParts(new Date());
-  const part = (type: string) => dateParts.find((item) => item.type === type)?.value || "";
-  const today = `${part("year")}-${part("month")}-${part("day")}`;
-
-  const where = ["ap.archived_at IS NULL", "f.archived_at IS NULL"];
-  const binds: unknown[] = [];
-  if (status) { where.push("ap.status = ?"); binds.push(status); }
-  if (picId) { where.push("ap.pic_id = ?"); binds.push(picId); }
-  if (q) {
-    where.push("(f.judul LIKE ? OR f.nomor LIKE ? OR ap.tindakan LIKE ?)");
-    binds.push(`%${q}%`, `%${q}%`, `%${q}%`);
-  }
-  if (overdueOnly) { where.push("ap.status != 'Terverifikasi' AND ap.target_tanggal < ?"); binds.push(today); }
-  if (user.role === "PIC") { where.push("ap.pic_id = ?"); binds.push(user.id); }
-  const whereSql = `WHERE ${where.join(" AND ")}`;
-
-  const totalRow = await runQuery(c.env.DB,
-    `SELECT COUNT(*) AS n FROM action_plans ap JOIN findings f ON f.id = ap.finding_id ${whereSql}`, binds)
-    .first<{ n: number }>();
-  const rows = await runQuery(c.env.DB,
-    `SELECT ap.*, u.nama AS pic_nama, f.nomor, f.judul, f.prioritas, f.status AS finding_status, f.nama_pt,
-            CAST(julianday(?) - julianday(ap.target_tanggal) AS INTEGER) AS days_overdue
-       FROM action_plans ap
-       JOIN users u ON u.id = ap.pic_id
-       JOIN findings f ON f.id = ap.finding_id
-       ${whereSql}
-       ORDER BY (ap.target_tanggal < ?) DESC, ap.target_tanggal ASC, ap.created_at DESC
-       LIMIT ? OFFSET ?`,
-    [today, ...binds, today, limit, (page - 1) * limit]).all<any>();
-  const total = totalRow?.n ?? 0;
-  return c.json({ data: rows.results ?? [], page, total, total_pages: Math.max(1, Math.ceil(total / limit)) });
-});
-
 function buildFindingFilters(
   getQuery: (key: string) => string | undefined,
   user: { id: string; role: string }

@@ -1,22 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode, type FormEvent } from "react";
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import { api, setToken } from "../lib/api";
-import { fmtDateTime, waktuRelatif } from "../lib/format";
 import { useFocusTrap } from "../lib/focusTrap";
 import { notify } from "../lib/toast";
 import AppIcon, { type IconName } from "./icons";
 import OnboardingGuide, { hasSeenOnboarding, markOnboardingSeen } from "./OnboardingGuide";
 import type { User } from "../types";
-
-type Notification = {
-  id: string;
-  finding_id: string | null;
-  type: string;
-  title: string;
-  message: string;
-  is_read: number;
-  created_at: string;
-};
 
 const NAV_GROUPS = ["Ringkasan", "Sistem"] as const;
 type NavGroup = (typeof NAV_GROUPS)[number];
@@ -43,8 +32,6 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
   const [collapsed, setCollapsed] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [logoError, setLogoError] = useState(false);
-  const [globalQ, setGlobalQ] = useState("");
-  const navigateGlobal = useNavigate();
   // Panduan first-open: tampil otomatis sekali per pengguna, bisa dibuka ulang dari header.
   const [showGuide, setShowGuide] = useState(() => !hasSeenOnboarding(user));
   const location = useLocation();
@@ -172,28 +159,6 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-            <form
-              role="search"
-              className="hidden items-center gap-2 md:flex"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const keyword = globalQ.trim();
-                if (keyword) navigateGlobal(`/findings?q=${encodeURIComponent(keyword)}`);
-              }}
-            >
-              <label htmlFor="global-search" className="sr-only">Cari temuan</label>
-              <input
-                id="global-search"
-                type="search"
-                value={globalQ}
-                onChange={(e) => setGlobalQ(e.target.value)}
-                placeholder="Cari No. Laporan / judul / PT…"
-                className="field w-[220px] xl:w-[300px]"
-              />
-              <button type="submit" className="btn-secondary px-3" aria-label="Cari temuan">
-                <AppIcon name="search" className="h-5 w-5" />
-              </button>
-            </form>
             {(user.role === "Admin" || user.role === "Auditor") && (
               <Link
                 to="/findings?new=1"
@@ -203,9 +168,6 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
                 Temuan Baru
               </Link>
             )}
-            <Link to="/findings" className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-200 transition-colors hover:bg-white/10 md:hidden" aria-label="Cari temuan">
-              <AppIcon name="search" className="h-5 w-5" />
-            </Link>
             <button
               type="button"
               onClick={() => setShowGuide(true)}
@@ -238,23 +200,14 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
   );
 }
 
+// Lonceng hanya menampilkan badge jumlah belum dibaca dan menautkan ke
+// halaman Pusat Notifikasi (/notifications) — daftar & tandai-baca tidak lagi
+// diduplikasi sebagai dropdown di header.
 function NotificationsBell() {
-  const [open, setOpen] = useState(false);
-  const [items, setItems] = useState<Notification[]>([]);
   const [unread, setUnread] = useState(0);
-  const navigate = useNavigate();
-
-  async function loadList() {
-    try {
-      const res = await api<{ data: Notification[]; unread: number }>("/api/notifications");
-      setItems(res.data || []);
-      setUnread(res.unread || 0);
-    } catch { /* abaikan */ }
-  }
 
   // Polling hemat kuota gratis: hanya hitung unread (1 query COUNT kecil),
-  // tiap 60 detik, dan hanya saat tab terlihat. Daftar lengkap diambil
-  // saat lonceng dibuka.
+  // tiap 60 detik, dan hanya saat tab terlihat.
   async function loadCount() {
     if (document.visibilityState !== "visible") return;
     try {
@@ -277,79 +230,19 @@ function NotificationsBell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    if (!open) return;
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") setOpen(false);
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open]);
-
-  async function markAll() {
-    try {
-      await api("/api/notifications/read-all", { method: "PATCH" });
-      setUnread(0);
-      setItems((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
-    } catch { /* abaikan */ }
-  }
-
   return (
-    <div className="relative">
-      <button onClick={() => { setOpen(!open); if (!open) loadList(); }} className="relative w-11 h-11 rounded-xl bg-white/5 border border-white/10 text-slate-200 hover:bg-white/10 transition-colors flex items-center justify-center" aria-label="Notifikasi" aria-expanded={open} aria-haspopup="true">
-        <AppIcon name="bell" className="h-5 w-5" />
-        {unread > 0 && (
-          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-xs font-bold flex items-center justify-center">
-            {unread > 99 ? "99+" : unread}
-          </span>
-        )}
-      </button>
-      {open && (
-        <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 mt-2 w-[min(88vw,20rem)] max-h-[70vh] overflow-y-auto rounded-xl border border-white/10 bg-surface shadow-pop z-50">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
-              <span className="text-sm font-bold text-white">Notifikasi</span>
-              <button onClick={markAll} className="text-xs text-teal-300 hover:text-teal-200 font-semibold">Tandai semua</button>
-            </div>
-            {items.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-400">Belum ada notifikasi.</div>
-            ) : (
-              <div className="divide-y divide-white/5">
-                {items.map((n) => (
-                  <button
-                    key={n.id}
-                    onClick={async () => {
-                      try {
-                        await api(`/api/notifications/${n.id}/read`, { method: "PATCH" });
-                      } catch { /* ignore */ }
-                      setItems((prev) => prev.map((x) => x.id === n.id ? { ...x, is_read: 1 } : x));
-                      setUnread((u) => Math.max(0, u - (n.is_read ? 0 : 1)));
-                      setOpen(false);
-                      if (n.finding_id) navigate(`/findings?open=${encodeURIComponent(n.finding_id)}`);
-                    }}
-                    className={`block w-full text-left px-4 py-3 hover:bg-white/5 ${n.is_read ? "" : "bg-teal-500/5"}`}
-                  >
-                    <div className="text-sm font-bold text-slate-100">{n.title}</div>
-                    <div className="text-sm text-slate-300 mt-0.5 break-words leading-snug">{n.message}</div>
-                    <div className="text-xs text-slate-400 mt-1" title={fmtDateTime(n.created_at)}>{waktuRelatif(n.created_at)}</div>
-                  </button>
-                ))}
-              </div>
-            )}
-            <div className="border-t border-white/10 p-2">
-              <Link
-                to="/notifications"
-                onClick={() => setOpen(false)}
-                className="flex min-h-[44px] items-center justify-center rounded-lg text-sm font-bold text-teal-300 transition-colors hover:bg-white/5"
-              >
-                Lihat semua notifikasi
-              </Link>
-            </div>
-          </div>
-        </>
+    <Link
+      to="/notifications"
+      className="relative flex h-11 w-11 items-center justify-center rounded-xl bg-white/5 border border-white/10 text-slate-200 hover:bg-white/10 transition-colors"
+      aria-label={unread > 0 ? `Notifikasi, ${unread} belum dibaca` : "Notifikasi"}
+    >
+      <AppIcon name="bell" className="h-5 w-5" />
+      {unread > 0 && (
+        <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-xs font-bold flex items-center justify-center">
+          {unread > 99 ? "99+" : unread}
+        </span>
       )}
-    </div>
+    </Link>
   );
 }
 

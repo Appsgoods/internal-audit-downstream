@@ -1,5 +1,5 @@
 const RAW_API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? "";
-export const API_BASE = RAW_API_URL.trim().replace(/\/+$/, "");
+const API_BASE = RAW_API_URL.trim().replace(/\/+$/, "");
 export const isApiConfigured = import.meta.env.DEV || API_BASE.length > 0;
 const TOKEN_KEY = "ia_ds_token";
 

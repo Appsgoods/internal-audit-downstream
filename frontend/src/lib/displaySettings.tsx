@@ -9,7 +9,7 @@ export type DisplaySettings = {
   findings_columns: Record<FindingsColumnKey, boolean>;
 };
 
-export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
+const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   dashboard_sections: { banner: true, kpi: true, worklist: true, cutoff: true, analysis: true },
   findings_columns: { prioritas: true, nilai: true, diskusi: true },
 };
