@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import AppIcon, { type IconName } from "../components/icons";
@@ -80,7 +80,12 @@ export default function Dashboard({ user }: { user: User }) {
             Ringkasan kondisi tindak lanjut audit. Klik kartu atau baris untuk langsung membuka data terkait.
           </p>
         </div>
-        <div className="w-full max-w-xs rounded-2xl border border-white/[0.07] bg-surface p-4">
+        <button
+          type="button"
+          onClick={() => navigate("/findings?status=Closed")}
+          title="Lihat temuan Closed"
+          className="w-full max-w-xs rounded-2xl border border-white/[0.07] bg-surface p-4 text-left transition-colors hover:border-teal-300/30"
+        >
           <div className="flex items-baseline justify-between gap-3">
             <span className="text-xs font-bold uppercase tracking-[0.14em] text-slate-300">Tingkat Penyelesaian</span>
             <span className="text-xl font-bold tabular-nums text-teal-300">{data.progress_percent}%</span>
@@ -91,7 +96,7 @@ export default function Dashboard({ user }: { user: User }) {
           <p className="mt-2 text-xs text-slate-400">
             {data.closed_count} dari {data.total_findings} temuan sudah closed.
           </p>
-        </div>
+        </button>
       </section>
 
       {/* OVERDUE ALERT */}
@@ -102,7 +107,7 @@ export default function Dashboard({ user }: { user: User }) {
             <strong className="text-amber-200 font-bold">{data.overdue_count} action plan</strong> melewati target tanggal dan belum terverifikasi.
           </div>
           <button
-            onClick={() => navigate("/findings?status=overdue")}
+            onClick={() => navigate("/findings?due=overdue")}
             className="flex items-center gap-1 text-amber-200 font-bold hover:text-amber-100 hover:underline text-xs uppercase tracking-wider whitespace-nowrap transition-colors"
           >
             Lihat <AppIcon name="arrowRight" className="h-4 w-4" />
@@ -144,9 +149,9 @@ export default function Dashboard({ user }: { user: User }) {
           {(() => {
             const total = aging.overdue + aging.due_soon + aging.on_track;
             const rows = [
-              { label: "Overdue", value: aging.overdue, dot: "bg-red-400", bar: "bg-red-400", text: "text-red-300" },
-              { label: "Jatuh tempo 7 hari", value: aging.due_soon, dot: "bg-amber-400", bar: "bg-amber-400", text: "text-amber-300" },
-              { label: "On track", value: aging.on_track, dot: "bg-emerald-400", bar: "bg-emerald-400", text: "text-emerald-300" },
+              { label: "Overdue", value: aging.overdue, due: "overdue", dot: "bg-red-400", bar: "bg-red-400", text: "text-red-300" },
+              { label: "Jatuh tempo 7 hari", value: aging.due_soon, due: "soon", dot: "bg-amber-400", bar: "bg-amber-400", text: "text-amber-300" },
+              { label: "On track", value: aging.on_track, due: "track", dot: "bg-emerald-400", bar: "bg-emerald-400", text: "text-emerald-300" },
             ];
             if (total === 0) {
               return <div className="py-6 text-center text-sm text-slate-400">Tidak ada action plan aktif.</div>;
@@ -162,24 +167,26 @@ export default function Dashboard({ user }: { user: User }) {
                     />
                   ))}
                 </div>
-                <div className="mt-5 space-y-3">
+                <div className="mt-4 space-y-1">
                   {rows.map((r) => (
-                    <div key={r.label} className="flex items-center gap-3 text-sm">
+                    <button
+                      key={r.label}
+                      type="button"
+                      onClick={() => navigate(`/findings?due=${r.due}`)}
+                      title={`Lihat temuan: ${r.label}`}
+                      className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-white/[0.04]"
+                    >
                       <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${r.dot}`} />
                       <span className="flex-1 text-slate-200">{r.label}</span>
                       <span className="text-xs tabular-nums text-slate-400">
                         {Math.round((r.value / total) * 100)}%
                       </span>
                       <strong className={`min-w-8 text-right text-base font-bold tabular-nums ${r.text}`}>{r.value}</strong>
-                    </div>
+                      <AppIcon name="arrowRight" className="h-4 w-4 shrink-0 text-slate-500" />
+                    </button>
                   ))}
                 </div>
-                <button
-                  onClick={() => navigate("/findings?status=overdue")}
-                  className="mt-5 inline-flex min-h-[40px] items-center gap-1.5 text-sm font-bold text-teal-300 transition-colors hover:text-teal-200"
-                >
-                  Lihat yang overdue <AppIcon name="arrowRight" className="h-4 w-4" />
-                </button>
+                <p className="mt-3 text-xs text-slate-400">Klik baris untuk membuka daftar temuan pada kelompok jatuh tempo tersebut.</p>
               </div>
             );
           })()}
@@ -198,27 +205,26 @@ export default function Dashboard({ user }: { user: User }) {
           </button>
           {guideOpen && (
             <div className="animate-fadeIn space-y-3 border-t border-white/10 px-5 py-4 text-sm">
-              <div className="flex items-start gap-3 rounded-xl border border-red-500/20 bg-red-500/10 p-3">
-                <span className="mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full bg-red-400" />
-                <div>
-                  <div className="font-bold text-red-200">Tinggi</div>
-                  <p className="text-xs text-red-100/80">Perlu tindak lanjut segera, berisiko signifikan terhadap operasional/kepatuhan.</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-3 rounded-xl border border-amber-500/20 bg-amber-500/10 p-3">
-                <span className="mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full bg-amber-400" />
-                <div>
-                  <div className="font-bold text-amber-200">Sedang</div>
-                  <p className="text-xs text-amber-100/80">Prioritas normal, ditindaklanjuti sesuai target yang disepakati.</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-3 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3">
-                <span className="mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full bg-emerald-400" />
-                <div>
-                  <div className="font-bold text-emerald-200">Rendah</div>
-                  <p className="text-xs text-emerald-100/80">Dapat dijadwalkan pada siklus perbaikan berikutnya.</p>
-                </div>
-              </div>
+              {[
+                { label: "Tinggi", cls: "border-red-500/20 bg-red-500/10", dot: "bg-red-400", titleCls: "text-red-200", descCls: "text-red-100/80", desc: "Perlu tindak lanjut segera, berisiko signifikan terhadap operasional/kepatuhan." },
+                { label: "Sedang", cls: "border-amber-500/20 bg-amber-500/10", dot: "bg-amber-400", titleCls: "text-amber-200", descCls: "text-amber-100/80", desc: "Prioritas normal, ditindaklanjuti sesuai target yang disepakati." },
+                { label: "Rendah", cls: "border-emerald-500/20 bg-emerald-500/10", dot: "bg-emerald-400", titleCls: "text-emerald-200", descCls: "text-emerald-100/80", desc: "Dapat dijadwalkan pada siklus perbaikan berikutnya." },
+              ].map((g) => (
+                <button
+                  key={g.label}
+                  type="button"
+                  onClick={() => navigate(`/findings?prioritas=${encodeURIComponent(g.label)}`)}
+                  title={`Lihat temuan prioritas ${g.label}`}
+                  className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition-colors hover:border-teal-300/40 ${g.cls}`}
+                >
+                  <span className={`mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full ${g.dot}`} />
+                  <span className="min-w-0 flex-1">
+                    <span className={`block font-bold ${g.titleCls}`}>{g.label}</span>
+                    <span className={`block text-xs leading-relaxed ${g.descCls}`}>{g.desc}</span>
+                  </span>
+                  <AppIcon name="arrowRight" className="mt-1 h-4 w-4 shrink-0 text-slate-400" />
+                </button>
+              ))}
             </div>
           )}
         </section>
@@ -267,6 +273,7 @@ export default function Dashboard({ user }: { user: User }) {
         <Panel title="Distribusi Prioritas">
           <DistributionBars
             total={data.total_findings}
+            onSelect={(label) => navigate(`/findings?prioritas=${encodeURIComponent(label)}`)}
             items={[
               { label: "Tinggi", value: data.prioritas.Tinggi || 0, color: "bg-red-500" },
               { label: "Sedang", value: data.prioritas.Sedang || 0, color: "bg-amber-500" },
@@ -278,6 +285,7 @@ export default function Dashboard({ user }: { user: User }) {
         <Panel title="Distribusi Status Temuan">
           <DistributionBars
             total={data.total_findings}
+            onSelect={(label) => navigate(`/findings?status=${encodeURIComponent(label)}`)}
             items={[
               { label: "Open", value: data.findings.Open || 0, color: "bg-blue-500" },
               { label: "In Progress", value: data.findings["In Progress"] || 0, color: "bg-cyan-500" },
@@ -289,8 +297,30 @@ export default function Dashboard({ user }: { user: User }) {
         </Panel>
       </div>
 
+      {/* RISK MATRIX */}
+      <Panel
+        title="Matriks Risiko (Likelihood × Impact)"
+        action={
+          <Link to="/findings" className="text-xs text-teal-400 hover:text-teal-300 hover:underline font-semibold transition-colors">
+            Lihat semua
+          </Link>
+        }
+      >
+        <RiskMatrix
+          matrix={data.risk_matrix || []}
+          onSelect={(l, i) => navigate(`/findings?likelihood=${l}&impact=${i}`)}
+        />
+      </Panel>
+
       {/* MONTHLY CUT-OFF PANEL */}
-      <Panel title="Snapshot Cut-off Bulanan (Status Action Plan)">
+      <Panel
+        title="Snapshot Cut-off Bulanan (Status Action Plan)"
+        action={
+          <Link to="/findings" className="text-xs text-teal-400 hover:text-teal-300 hover:underline font-semibold transition-colors">
+            Lihat temuan
+          </Link>
+        }
+      >
         {monthlyCutoff.length === 0 ? (
           <div className="text-center py-6 text-slate-400 text-sm">Belum ada snapshot cut-off. Data pertama akan terbentuk otomatis pada awal bulan berikutnya.</div>
         ) : (
@@ -330,12 +360,18 @@ export default function Dashboard({ user }: { user: User }) {
         >
           <div className="grid grid-cols-2 gap-3">
             {Object.entries(data.action_plans).map(([status, count]) => (
-              <div key={status} className="rounded-xl border border-white/5 p-4 bg-white/5 hover:bg-white/10 transition-colors">
+              <button
+                key={status}
+                type="button"
+                onClick={() => navigate(`/findings?plan_status=${encodeURIComponent(status)}`)}
+                title={`Lihat temuan dengan action plan berstatus ${status}`}
+                className="rounded-xl border border-white/[0.06] bg-white/[0.03] p-4 text-left transition-colors hover:border-teal-300/30 hover:bg-white/[0.06]"
+              >
                 <div className="text-xs uppercase tracking-wider text-slate-300 font-bold">
                   {status}
                 </div>
-                <div className="text-2xl font-bold text-white mt-1">{count}</div>
-              </div>
+                <div className="mt-1 text-2xl font-bold tabular-nums text-white">{count}</div>
+              </button>
             ))}
           </div>
         </Panel>
@@ -401,17 +437,19 @@ function Panel({
 function DistributionBars({
   items,
   total,
+  onSelect,
 }: {
   items: { label: string; value: number; color: string }[];
   total: number;
+  onSelect?: (label: string) => void;
 }) {
   return (
-    <div className="space-y-4">
+    <div className="space-y-1">
       {items.map((item) => {
         const pct = total > 0 ? Math.round((item.value / total) * 100) : 0;
-        return (
-          <div key={item.label}>
-            <div className="flex items-center justify-between text-xs mb-1.5">
+        const bar = (
+          <>
+            <div className="mb-1.5 flex items-center justify-between text-xs">
               <span className="text-slate-200 font-semibold">{item.label}</span>
               <span className="text-slate-300">
                 <strong className="text-white">{item.value}</strong>{" "}
@@ -424,9 +462,68 @@ function DistributionBars({
                 style={{ width: `${pct}%` }}
               ></div>
             </div>
-          </div>
+          </>
+        );
+        return onSelect ? (
+          <button
+            key={item.label}
+            type="button"
+            onClick={() => onSelect(item.label)}
+            title={`Lihat temuan: ${item.label}`}
+            className="-mx-2 w-[calc(100%+1rem)] rounded-lg px-2 py-2 text-left transition-colors hover:bg-white/[0.04]"
+          >
+            {bar}
+          </button>
+        ) : (
+          <div key={item.label} className="px-2 py-2">{bar}</div>
         );
       })}
+    </div>
+  );
+}
+
+function RiskMatrix({ matrix, onSelect }: { matrix: { likelihood: number; impact: number; n: number }[]; onSelect: (likelihood: number, impact: number) => void }) {
+  const byKey = new Map(matrix.map((m) => [`${m.likelihood}|${m.impact}`, m.n]));
+  const axis = [5, 4, 3, 2, 1];
+  function cellClass(l: number, i: number, n: number) {
+    if (n === 0) return "border-white/[0.06] bg-white/[0.02] text-slate-500";
+    const score = l * i;
+    if (score >= 15) return "border-red-400/40 bg-red-400/15 text-red-200 hover:bg-red-400/25";
+    if (score >= 8) return "border-amber-400/40 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25";
+    if (score >= 4) return "border-teal-400/30 bg-teal-400/10 text-teal-200 hover:bg-teal-400/20";
+    return "border-white/10 bg-white/[0.05] text-slate-200 hover:bg-white/10";
+  }
+  return (
+    <div className="overflow-x-auto">
+      <div className="min-w-[340px]">
+        <div className="grid grid-cols-[2rem_repeat(5,minmax(3.5rem,1fr))] gap-1.5">
+          <span />
+          {[1, 2, 3, 4, 5].map((i) => (
+            <span key={i} className="pb-1 text-center text-xs font-bold text-slate-400">Dampak {i}</span>
+          ))}
+          {axis.map((l) => (
+            <Fragment key={l}>
+              <span className="flex items-center justify-center text-xs font-bold text-slate-400">L{l}</span>
+              {[1, 2, 3, 4, 5].map((i) => {
+                const n = byKey.get(`${l}|${i}`) || 0;
+                return (
+                  <button
+                    key={`${l}-${i}`}
+                    type="button"
+                    disabled={n === 0}
+                    onClick={() => onSelect(l, i)}
+                    title={n > 0 ? `Lihat ${n} temuan — Likelihood ${l}, Impact ${i}` : `Likelihood ${l}, Impact ${i}: tidak ada temuan`}
+                    className={`min-h-[44px] rounded-lg border text-sm font-bold tabular-nums transition-colors ${cellClass(l, i, n)} ${n === 0 ? "cursor-default" : ""}`}
+                  >
+                    {n}
+                  </button>
+                );
+              })}
+            </Fragment>
+          ))}
+        </div>
+        <p className="mt-3 text-xs text-slate-400">Klik sel berisi angka untuk membuka daftar temuan pada kombinasi risiko tersebut. Warna mengikuti skor Likelihood × Impact.</p>
+      </div>
     </div>
   );
 }

@@ -8,6 +8,7 @@ import { deriveFindingStatus, getActionPlanNotificationKind, isFindingLockedForP
 const app = new Hono<Env>();
 const STATUSES = ["Open", "In Progress", "Menunggu Verifikasi", "Perlu Perbaikan", "Closed"];
 const PRIORITIES = ["Tinggi", "Sedang", "Rendah"];
+const PLAN_STATUSES = ["Belum Jalan", "Jalan", "Selesai", "Terverifikasi", "Perlu Perbaikan"];
 const RISK_TYPES = ["Risiko Kepatuhan", "Risiko Keuangan", "Risiko Legal", "Risiko Operasional", "Operasional"];
 
 function runQuery(db: D1Database, sql: string, binds: unknown[]) {
@@ -100,6 +101,52 @@ function buildFindingFilters(
     where.push("f.prioritas = ?");
     binds.push(priority);
   }
+
+  // Filter turunan dari dashboard: status action plan, kelompok jatuh tempo,
+  // dan sel matriks risiko. Untuk PIC selalu dibatasi action plan miliknya.
+  const planStatus = getQuery("plan_status") || "";
+  if (planStatus) {
+    if (!PLAN_STATUSES.includes(planStatus)) return { error: "Filter status action plan tidak valid", whereSql: "", binds: [] };
+    where.push(`EXISTS (
+      SELECT 1 FROM action_plans ap4 WHERE ap4.finding_id = f.id AND ap4.archived_at IS NULL
+      AND ap4.status = ?${user.role === "PIC" ? " AND ap4.pic_id = ?" : ""}
+    )`);
+    binds.push(planStatus);
+    if (user.role === "PIC") binds.push(user.id);
+  }
+
+  const due = getQuery("due") || "";
+  if (due) {
+    if (!["overdue", "soon", "track"].includes(due)) return { error: "Filter jatuh tempo tidak valid", whereSql: "", binds: [] };
+    const dateParts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
+    }).formatToParts(new Date());
+    const part = (type: string) => dateParts.find((item) => item.type === type)?.value || "";
+    const today = `${part("year")}-${part("month")}-${part("day")}`;
+    const dueCondition = due === "overdue"
+      ? "ap5.target_tanggal < ?"
+      : due === "soon"
+        ? "ap5.target_tanggal >= ? AND ap5.target_tanggal <= date(?, '+7 day')"
+        : "ap5.target_tanggal > date(?, '+7 day')";
+    where.push(`EXISTS (
+      SELECT 1 FROM action_plans ap5 WHERE ap5.finding_id = f.id AND ap5.archived_at IS NULL
+      AND ap5.status != 'Terverifikasi' AND ${dueCondition}${user.role === "PIC" ? " AND ap5.pic_id = ?" : ""}
+    )`);
+    if (due === "overdue") binds.push(today);
+    else if (due === "soon") binds.push(today, today);
+    else binds.push(today);
+    if (user.role === "PIC") binds.push(user.id);
+  }
+
+  for (const [param, column] of [["likelihood", "f.likelihood"], ["impact", "f.impact"]] as const) {
+    const raw = getQuery(param) || "";
+    if (!raw) continue;
+    const value = Number(raw);
+    if (!Number.isInteger(value) || value < 1 || value > 5) return { error: `Filter ${param} tidak valid`, whereSql: "", binds: [] };
+    where.push(`${column} = ?`);
+    binds.push(value);
+  }
+
   if (user.role === "PIC") {
     where.push("EXISTS (SELECT 1 FROM action_plans ap2 WHERE ap2.finding_id = f.id AND ap2.pic_id = ? AND ap2.archived_at IS NULL)");
     binds.push(user.id);

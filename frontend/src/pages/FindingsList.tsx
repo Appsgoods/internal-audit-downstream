@@ -17,6 +17,12 @@ export default function FindingsList({ user }: { user: User }) {
   const canDelete = user.role === "Admin";
   const [searchParams, setSearchParams] = useSearchParams();
   const urlStatus = searchParams.get("status") || "";
+  // Filter turunan dashboard (prioritas, status action plan, jatuh tempo, matriks risiko)
+  const urlPrioritas = searchParams.get("prioritas") || "";
+  const urlPlanStatus = searchParams.get("plan_status") || "";
+  const urlDue = searchParams.get("due") || "";
+  const urlLikelihood = searchParams.get("likelihood") || "";
+  const urlImpact = searchParams.get("impact") || "";
 
   const [items, setItems] = useState<Finding[]>([]);
   const [page, setPage] = useState(1);
@@ -26,6 +32,11 @@ export default function FindingsList({ user }: { user: User }) {
   const [q, setQ] = useState(() => searchParams.get("q") || "");
   const [appliedQ, setAppliedQ] = useState(() => searchParams.get("q") || "");
   const [status, setStatus] = useState(urlStatus);
+  const [prioritas, setPrioritas] = useState(urlPrioritas);
+  const [planStatus, setPlanStatus] = useState(urlPlanStatus);
+  const [due, setDue] = useState(urlDue);
+  const [likelihood, setLikelihood] = useState(urlLikelihood);
+  const [impact, setImpact] = useState(urlImpact);
   
   const [showArchived, setShowArchived] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -53,6 +64,11 @@ export default function FindingsList({ user }: { user: User }) {
       params.set("page", String(page));
       if (appliedQ) params.set("q", appliedQ);
       if (status) params.set("status", status);
+      if (prioritas) params.set("prioritas", prioritas);
+      if (planStatus) params.set("plan_status", planStatus);
+      if (due) params.set("due", due);
+      if (likelihood) params.set("likelihood", likelihood);
+      if (impact) params.set("impact", impact);
       if (showArchived) params.set("archived", "1");
       
       const res = await api<ListResponse>(`/api/findings?${params.toString()}`);
@@ -68,7 +84,7 @@ export default function FindingsList({ user }: { user: User }) {
     }
   }
 
-  useEffect(() => { load(); }, [page, status, appliedQ, showArchived]);
+  useEffect(() => { load(); }, [page, status, prioritas, planStatus, due, likelihood, impact, appliedQ, showArchived]);
   useEffect(() => {
     const open = searchParams.get("open");
     if (open) setSelectedId(open);
@@ -85,6 +101,15 @@ export default function FindingsList({ user }: { user: User }) {
     setAppliedQ(urlQuery);
     setPage(1);
   }, [urlQuery]);
+
+  useEffect(() => {
+    setPrioritas(urlPrioritas);
+    setPlanStatus(urlPlanStatus);
+    setDue(urlDue);
+    setLikelihood(urlLikelihood);
+    setImpact(urlImpact);
+    setPage(1);
+  }, [urlPrioritas, urlPlanStatus, urlDue, urlLikelihood, urlImpact]);
 
   // Tomb "Temuan Baru" di topbar membuka form tambah (sekali pakai, lalu parameter dibersihkan)
   useEffect(() => {
@@ -154,6 +179,11 @@ export default function FindingsList({ user }: { user: User }) {
       const params = new URLSearchParams();
       if (appliedQ) params.set("q", appliedQ);
       if (status) params.set("status", status);
+      if (prioritas) params.set("prioritas", prioritas);
+      if (planStatus) params.set("plan_status", planStatus);
+      if (due) params.set("due", due);
+      if (likelihood) params.set("likelihood", likelihood);
+      if (impact) params.set("impact", impact);
       if (showArchived) params.set("archived", "1");
       const query = params.toString();
       await apiDownload(
@@ -174,6 +204,20 @@ export default function FindingsList({ user }: { user: User }) {
       : user.role === "Auditor"
         ? "Akses Auditor: melihat semua temuan aktif, menambah/mengedit, memberi verifikasi/perbaikan pada Action Plan, dan export data. Tidak dapat mengarsipkan/memulihkan temuan."
         : "Akses PIC: melihat hanya temuan yang ditugaskan kepada Anda, memperbarui status Action Plan dan mengunggah bukti, serta export data milik Anda. Tidak dapat menambah/mengedit/arsip temuan.";
+
+  // Chip filter aktif (terutama dari drill-down dashboard) — klik × untuk menghapus satu filter.
+  function clearParams(keys: string[]) {
+    const next = new URLSearchParams(searchParams);
+    keys.forEach((k) => next.delete(k));
+    setSearchParams(next, { replace: true });
+  }
+  const activeChips: { key: string; label: string; keys: string[] }[] = [
+    ...(status ? [{ key: "status", label: `Status: ${status === "open" ? "Belum Closed" : status === "overdue" ? "Overdue" : status}`, keys: ["status"] }] : []),
+    ...(prioritas ? [{ key: "prioritas", label: `Prioritas: ${prioritas}`, keys: ["prioritas"] }] : []),
+    ...(planStatus ? [{ key: "plan_status", label: `Action Plan: ${planStatus}`, keys: ["plan_status"] }] : []),
+    ...(due ? [{ key: "due", label: `Jatuh tempo: ${due === "overdue" ? "Overdue" : due === "soon" ? "≤ 7 hari" : "On track"}`, keys: ["due"] }] : []),
+    ...(likelihood || impact ? [{ key: "risk", label: `Risiko L×I: ${likelihood || "–"}×${impact || "–"}`, keys: ["likelihood", "impact"] }] : []),
+  ];
 
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -282,6 +326,31 @@ export default function FindingsList({ user }: { user: User }) {
           Cari
         </button>
       </form>
+
+      {activeChips.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2" aria-label="Filter aktif">
+          <span className="text-xs font-semibold text-slate-400">Filter aktif:</span>
+          {activeChips.map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              onClick={() => clearParams(chip.keys)}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-teal-400/40 bg-teal-400/10 px-3 text-xs font-semibold text-teal-200 transition-colors hover:bg-teal-400/20"
+              title={`Hapus filter ${chip.label}`}
+            >
+              {chip.label}
+              <AppIcon name="x" className="h-3.5 w-3.5" />
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => clearParams(["status", "prioritas", "plan_status", "due", "likelihood", "impact"])}
+            className="inline-flex min-h-[36px] items-center px-2 text-xs font-semibold text-slate-300 transition-colors hover:text-white"
+          >
+            Hapus semua
+          </button>
+        </div>
+      )}
 
       {/* Tabel Data */}
       {loadError && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">{loadError} <button type="button" onClick={load} className="ml-2 underline font-bold">Coba lagi</button></div>}
