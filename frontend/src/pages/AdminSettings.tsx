@@ -663,6 +663,38 @@ export default function AdminSettings({ user }: { user: User }) {
         )}
       </section>
 
+      {/* Penetapan PIC Massal */}
+      <section className="glass-panel rounded-2xl p-5" aria-label="Penetapan PIC massal">
+        <h3 className="font-bold text-white">Penetapan PIC Massal</h3>
+        <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-400">
+          Action plan hasil import yang nama PIC-nya tidak cocok dengan pengguna aktif ditugaskan ke akun{" "}
+          <strong className="text-slate-200">PIC Belum Ditentukan</strong>. Pilih PIC aktif untuk menetapkan semua
+          action plan tersebut sekaligus — nama asli dari Excel tetap tersimpan pada temuannya.
+        </p>
+        <div className="mt-4 flex flex-wrap items-end gap-3">
+          <div className="min-w-[220px] flex-1">
+            <label htmlFor="reassign-pic" className="field-label">Tugaskan ke PIC</label>
+            <select id="reassign-pic" className="field select-chevron" value={assignPicId} onChange={(e) => setAssignPicId(e.target.value)}>
+              <option value="">Pilih PIC aktif...</option>
+              {users.filter((u) => u.role === "PIC" && u.is_active === 1).map((u) => (
+                <option key={u.id} value={u.id}>{u.nama}</option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            disabled={!assignPicId || !unassignedCount}
+            onClick={() => setAssignConfirmOpen(true)}
+            className="btn-primary px-4"
+          >
+            Tetapkan Massal…
+          </button>
+        </div>
+        <p className="mt-3 text-xs text-slate-400">
+          {unassignedCount === null ? "Memuat jumlah action plan…" : `${unassignedCount} action plan menunggu penetapan PIC`}
+        </p>
+      </section>
+
       {/* Zona Berbahaya — hapus semua temuan (arsip massal) */}
       <section className="rounded-2xl border border-red-500/40 bg-red-500/[0.04] p-5" aria-label="Zona berbahaya">
         <h3 className="font-bold text-red-300">Zona Berbahaya — Hapus Semua Temuan</h3>
