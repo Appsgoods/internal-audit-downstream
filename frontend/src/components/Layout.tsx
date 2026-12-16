@@ -57,7 +57,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
   const initials = user.nama.split(" ").map((s) => s[0]).slice(0, 2).join("").toUpperCase();
 
   return (
-    <div className="h-screen flex overflow-hidden bg-app">
+    <div className="app-shell">
       <a href="#konten-utama" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[130] focus:inline-flex focus:min-h-[44px] focus:items-center focus:rounded-xl focus:bg-teal-400 focus:px-4 focus:text-sm focus:font-bold focus:text-ink">
         Lewati ke konten utama
       </a>
@@ -138,12 +138,12 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
             <AppIcon name="logOut" className="h-4 w-4" />
             Keluar
           </button>
-          <p className="pt-3 text-center text-xs text-slate-500">IA-DS v1.0.0 · Edisi 2026</p>
+          <p className="pt-3 text-center text-xs text-slate-400">IA-DS v1.0.0 · Edisi 2026</p>
         </div>
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 relative z-10">
+      <div className="app-main-col flex-1 flex flex-col min-w-0 relative z-10">
         <header className="sticky top-0 z-30 flex min-h-[68px] items-center justify-between gap-3 border-b border-white/[0.06] bg-surface/95 px-4 py-2 print:hidden sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button onClick={() => setSidebarOpen(true)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-white lg:hidden" aria-label="Buka menu"><AppIcon name="menu" className="h-5 w-5" /></button>
@@ -373,8 +373,9 @@ function PasswordModal({ onClose, onChanged }: { onClose: () => void; onChanged:
   }
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 print:hidden" role="dialog" aria-modal="true" aria-label="Ganti Password">
-      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!saving) onClose(); }} />
+    <div className="fixed inset-0 z-[120] overflow-y-auto print:hidden" role="dialog" aria-modal="true" aria-label="Ganti Password">
+      <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!saving) onClose(); }} />
+      <div className="flex min-h-full items-center justify-center p-4">
       <form ref={modalRef} onSubmit={submit} className="relative w-full max-w-md rounded-2xl border border-white/10 bg-surface p-6 shadow-pop space-y-4">
         <h3 className="text-white font-bold text-lg">Ganti Password</h3>
         {error && <div role="alert" className="bg-red-400/10 border border-red-400/40 text-red-100 p-3 rounded-xl text-sm">{error}</div>}
@@ -393,6 +394,7 @@ function PasswordModal({ onClose, onChanged }: { onClose: () => void; onChanged:
           <button type="button" disabled={saving} onClick={onClose} className="btn-secondary px-6">Tutup</button>
         </div>
       </form>
+      </div>
     </div>
   );
 }

@@ -47,6 +47,11 @@
     }
     body { @apply bg-white; }
     main { overflow: visible !important; }
+    /* Shell aplikasi (Layout) dikunci setinggi layar dengan overflow tersembunyi;
+       tanpa ini laporan yang dicetak berhenti di layar pertama. */
+    html, body, #root { height: auto !important; }
+    .app-shell { display: block !important; height: auto !important; overflow: visible !important; }
+    .app-main-col { height: auto !important; overflow: visible !important; }
     /* Warna bar chart & progress dipertahankan di kertas (spesifisitas kelas mengalahkan aturan * di atas).
        Tanpa ini, batang komposisi cut-off dan bilah distribusi mencetak sebagai kotak kosong. */
     .bg-emerald-400 { background-color: #34d399 !important; }
@@ -87,6 +92,14 @@
    */
   .glass-panel {
     @apply bg-surface border border-white/[0.07] shadow-panel;
+  }
+
+  /* Shell aplikasi: tinggi viewport dinamis agar URL bar browser mobile
+     (yang mengubah 100vh) tidak memotong konten di tepi bawah layar. */
+  .app-shell {
+    @apply flex overflow-hidden bg-app;
+    height: 100vh;
+    height: 100dvh;
   }
 
   /* Tombol utama tunggal untuk seluruh aplikasi (kontras AA: teks tinta di atas teal-400) */

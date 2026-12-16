@@ -51,15 +51,16 @@ export default function ConfirmDialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[150] flex items-center justify-center p-4"
+      className="fixed inset-0 z-[150] overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
     >
       <div
-        className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+        className="fixed inset-0 bg-black/70 backdrop-blur-sm"
         onClick={() => { if (!busy) onCancel(); }}
       />
+      <div className="flex min-h-full items-center justify-center p-4">
       <div ref={dialogRef} className="relative w-full max-w-md rounded-2xl border border-white/10 bg-surface p-6 shadow-pop animate-fadeIn">
         <h3 id="confirm-dialog-title" className="text-lg font-bold text-white">
           {title}
@@ -83,6 +84,7 @@ export default function ConfirmDialog({
             {busy ? "Memproses..." : confirmLabel}
           </button>
         </div>
+      </div>
       </div>
     </div>,
     document.body

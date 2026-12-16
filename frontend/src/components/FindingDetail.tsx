@@ -845,8 +845,9 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
       {/* Modal kembalikan Action Plan */}
       {returnPlanId && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Kembalikan Action Plan">
-          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!planBusy) setReturnPlanId(null); }} />
+        <div className="fixed inset-0 z-[120] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Kembalikan Action Plan">
+          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!planBusy) setReturnPlanId(null); }} />
+          <div className="flex min-h-full items-center justify-center p-4">
           <div ref={returnModalRef} className="relative w-full max-w-lg rounded-xl border border-white/10 bg-surface p-6">
             <h3 className="text-lg font-bold text-white">Kembalikan Action Plan</h3>
             <p className="mt-1 text-xs text-slate-300">Tuliskan catatan perbaikan untuk PIC agar tindak lanjut dapat segera disesuaikan.</p>
@@ -878,13 +879,15 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
               </button>
             </div>
           </div>
+          </div>
         </div>
       )}
 
       {/* Modal minta revisi */}
       {revisionOpen && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Minta Revisi Temuan">
-          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!workflowBusy) setRevisionOpen(false); }} />
+        <div className="fixed inset-0 z-[120] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Minta Revisi Temuan">
+          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!workflowBusy) setRevisionOpen(false); }} />
+          <div className="flex min-h-full items-center justify-center p-4">
           <div ref={revisionModalRef} className="relative w-full max-w-lg rounded-xl border border-white/10 bg-surface p-6">
             <h3 className="text-lg font-bold text-white">Minta Revisi Temuan</h3>
             <p className="mt-1 text-xs text-slate-300">Catatan ini akan dikirim ke PIC dan pembuat temuan, serta Action Plan yang menunggu akan dikembalikan.</p>
@@ -908,6 +911,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                 {workflowBusy === "request_revision" ? "Mengirim..." : "Kirim Permintaan Revisi"}
               </button>
             </div>
+          </div>
           </div>
         </div>
       )}

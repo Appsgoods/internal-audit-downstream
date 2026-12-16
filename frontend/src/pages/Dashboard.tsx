@@ -358,7 +358,9 @@ export default function Dashboard({ user }: { user: User }) {
                     <div className="text-sm font-semibold text-slate-200 truncate">{f.judul}</div>
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
-                    <StatusPill text={f.prioritas} kind="prioritas" />
+                    <span className="hidden sm:inline-flex">
+                      <StatusPill text={f.prioritas} kind="prioritas" />
+                    </span>
                     <StatusPill text={f.status} />
                   </div>
                 </Link>
@@ -384,7 +386,7 @@ function Panel({
 }) {
   return (
     <div className="glass-panel flex flex-col overflow-hidden rounded-2xl">
-      <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-white/[0.06] px-5 py-4">
         <h3 className="text-sm font-bold text-white">{title}</h3>
         {action}
       </div>
@@ -551,7 +553,7 @@ function CutoffReport({
               <g key={p.m.bulan}>
                 <circle cx={p.x} cy={p.y} r="5" fill="#0E1A2B" stroke="#2DD4BF" strokeWidth="2.5" />
                 {sorted.length <= 12 && (
-                  <text x={p.x} y={p.y - 12} textAnchor="middle" fontSize="12" fontWeight="700" fill="#5EEAD4">{p.p}%</text>
+                  <text x={p.x} y={Math.max(14, p.y - 12)} textAnchor="middle" fontSize="12" fontWeight="700" fill="#5EEAD4">{p.p}%</text>
                 )}
                 {i % labelStride === 0 && (
                   <text x={p.x} y={BASE + 24} textAnchor="middle" fontSize="11" fill="#94A3B8">{formatBulanSingkat(p.m.bulan)}</text>

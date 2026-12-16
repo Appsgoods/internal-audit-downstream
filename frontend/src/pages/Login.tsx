@@ -106,14 +106,14 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
   return (
     <div className="min-h-screen bg-app lg:grid lg:grid-cols-[54%_46%]">
       {/* Panel brand — hanya desktop; di mobile brand tampil ringkas di atas form */}
-      <aside className="relative hidden overflow-hidden lg:block">
+      <aside className="relative hidden overflow-x-hidden overflow-y-auto lg:block">
         <img
           src="/assets/bg-factory.jpg"
           alt=""
           className="absolute inset-0 h-full w-full object-cover"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-deep via-deep/80 to-deep/60" />
-        <div className="relative z-10 flex min-h-screen flex-col justify-between p-10 xl:p-14">
+        <div className="relative z-10 flex min-h-full flex-col justify-between p-10 xl:p-14">
           <div className="flex items-center justify-between gap-4">
             <BrandMark />
             <span className="rounded-full border border-white/20 bg-black/30 px-3 py-1 text-xs font-bold uppercase tracking-[0.18em] text-slate-100">

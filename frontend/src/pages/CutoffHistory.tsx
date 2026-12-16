@@ -112,11 +112,11 @@ export default function CutoffHistory({ user }: { user: User }) {
                           type="button"
                           onClick={() => navigate(`/findings?cutoff=${encodeURIComponent(m.bulan)}`)}
                           title={`Lihat sumber data cut-off ${formatBulan(m.bulan)}`}
-                          className="font-bold text-teal-300 hover:underline"
+                          className="inline-flex min-h-[44px] items-center font-bold text-teal-300 hover:underline"
                         >
                           {formatBulan(m.bulan)}
                         </button>
-                        <span className="block text-xs text-slate-500">{m.bulan}</span>
+                        <span className="block text-xs text-slate-400">{m.bulan}</span>
                       </td>
                       <td className="p-4 text-right tabular-nums text-white">{m.total}</td>
                       <td className="p-4 text-right tabular-nums text-slate-200">{m.followed_up}</td>
