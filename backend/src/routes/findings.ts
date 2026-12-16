@@ -600,13 +600,14 @@ app.patch("/:id", async (c) => {
         return c.json({ message: "Temuan memiliki lebih dari satu Action Plan. Ubah PIC dan target melalui pengelolaan masing-masing Action Plan agar penugasan lain tidak ikut berubah." }, 409);
       }
       plan = plans[0];
-      if (plan.status === "Terverifikasi") return c.json({ message: "Action Plan yang sudah diverifikasi tidak dapat diubah" }, 409);
+      // Super Admin (Admin) boleh mengubah penugasan plan Terverifikasi untuk koreksi.
+      if (plan.status === "Terverifikasi" && user.role !== "Admin") return c.json({ message: "Action Plan yang sudah diverifikasi tidak dapat diubah" }, 409);
     } else if (wantsPlanTextSync) {
       if (plans.length > 1) {
         return c.json({ message: "Temuan memiliki lebih dari satu Action Plan. Ubah uraian pada masing-masing Action Plan agar data tidak ambigu." }, 409);
       }
       if (plans.length === 1) {
-        if (plans[0].status === "Terverifikasi") {
+        if (plans[0].status === "Terverifikasi" && user.role !== "Admin") {
           return c.json({ message: "Action Plan yang sudah diverifikasi tidak dapat diubah" }, 409);
         }
         plan = plans[0];
@@ -706,10 +707,12 @@ app.post("/:id/workflow", async (c) => {
   const body = await c.req.json<any>().catch(() => ({}));
   const action = String(body.action || "");
   const note = typeof body.note === "string" ? body.note.trim().slice(0, 2000) : "";
-  if (!["verify", "request_revision", "close"].includes(action))
+  if (!["verify", "request_revision", "close", "reopen"].includes(action))
     return c.json({ message: "Aksi alur temuan tidak valid" }, 400);
   if (action === "close" && user.role !== "Admin")
     return c.json({ message: "Hanya Admin yang dapat menutup temuan secara manual" }, 403);
+  if (action === "reopen" && user.role !== "Admin")
+    return c.json({ message: "Hanya Super Admin yang dapat membuka kembali temuan" }, 403);
 
   const now = new Date().toISOString();
   const plans = await c.env.DB.prepare(
@@ -759,6 +762,33 @@ app.post("/:id/workflow", async (c) => {
     const closeRef = await getFindingRef(c.env.DB, id);
     await writeLog(c.env.DB, user, "CLOSE_FINDING", `Menutup temuan ${findingAuditLabel(closeRef)}`, id);
     return c.json({ message: "Temuan ditutup", status: "Closed" });
+  }
+
+  if (action === "reopen") {
+    if (finding.status !== "Closed") return c.json({ message: "Temuan belum berstatus Closed; tidak perlu dibuka kembali" }, 409);
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        `UPDATE findings SET status = 'In Progress', verified_by = NULL, verified_at = NULL,
+         closed_by = NULL, closed_at = NULL, revision_note = NULL, updated_at = ?
+         WHERE id = ? AND archived_at IS NULL`
+      ).bind(now, id),
+      c.env.DB.prepare(
+        `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
+         VALUES (?, ?, ?, ?, 'FINDING_REOPEN', ?, 'In Progress', ?)`
+      ).bind(crypto.randomUUID(), id, user.id, user.role, note || "Temuan dibuka kembali oleh Super Admin", now),
+    ]);
+    const reopenRef = await getFindingRef(c.env.DB, id);
+    await writeLog(c.env.DB, user, "REOPEN_FINDING", `Membuka kembali temuan ${findingAuditLabel(reopenRef)}`, id);
+    if (finding.created_by) {
+      await createNotification(c.env.DB, {
+        userId: finding.created_by,
+        findingId: id,
+        type: "FINDING_REOPENED",
+        title: "Temuan dibuka kembali",
+        message: note || "Temuan dibuka kembali oleh Super Admin untuk diperbaiki.",
+      });
+    }
+    return c.json({ message: "Temuan berhasil dibuka kembali", status: "In Progress" });
   }
 
   // request_revision
@@ -884,7 +914,8 @@ app.post("/:id/action-plans", async (c) => {
   const finding = await c.env.DB.prepare("SELECT id, status, archived_at, judul, nomor FROM findings WHERE id = ?")
     .bind(findingId).first<{ id: string; status: string; archived_at: string | null; judul: string; nomor: string }>();
   if (!finding || finding.archived_at) return c.json({ message: "Temuan tidak ditemukan atau sudah diarsipkan" }, 404);
-  if (isFindingLockedForPlanMutation(finding.status)) {
+  // Super Admin (Admin) boleh menambah Action Plan kapan pun, termasuk pada temuan Closed.
+  if (user.role !== "Admin" && isFindingLockedForPlanMutation(finding.status)) {
     return c.json({ message: "Temuan sudah ditutup; Action Plan baru tidak dapat ditambahkan" }, 409);
   }
   const body = await c.req.json<any>().catch(() => ({}));
@@ -930,7 +961,8 @@ app.delete("/:id/action-plans/:planId", async (c) => {
   const plan = await c.env.DB.prepare("SELECT id, status, tindakan FROM action_plans WHERE id = ? AND finding_id = ? AND archived_at IS NULL")
     .bind(planId, findingId).first<{ id: string; status: string; tindakan: string }>();
   if (!plan) return c.json({ message: "Action Plan tidak ditemukan" }, 404);
-  if (plan.status === "Terverifikasi") return c.json({ message: "Action Plan yang sudah terverifikasi tidak dapat dihapus" }, 409);
+  // Super Admin (route ini khusus Admin) boleh mengarsipkan plan Terverifikasi sekalipun untuk koreksi.
+  if (plan.status === "Terverifikasi" && user.role !== "Admin") return c.json({ message: "Action Plan yang sudah terverifikasi tidak dapat dihapus" }, 409);
   const now = new Date().toISOString();
   await c.env.DB.prepare("UPDATE action_plans SET archived_at = ?, updated_at = ? WHERE id = ? AND finding_id = ? AND archived_at IS NULL")
     .bind(now, now, planId, findingId).run();
@@ -947,7 +979,8 @@ app.patch("/:id/action-plans/:planId", async (c) => {
   const finding = await c.env.DB.prepare("SELECT id, status, archived_at FROM findings WHERE id = ?")
     .bind(findingId).first<{ id: string; status: string; archived_at: string | null }>();
   if (!finding || finding.archived_at) return c.json({ message: "Temuan tidak ditemukan atau sudah diarsipkan" }, 404);
-  if (isFindingLockedForPlanMutation(finding.status)) {
+  // Super Admin (Admin) boleh mengubah Action Plan kapan pun, termasuk pada temuan Closed.
+  if (user.role !== "Admin" && isFindingLockedForPlanMutation(finding.status)) {
     return c.json({ message: "Temuan sudah ditutup; buka kembali melalui Minta Revisi sebelum mengubah Action Plan" }, 409);
   }
   const plan = await c.env.DB.prepare("SELECT id, pic_id, status FROM action_plans WHERE id = ? AND finding_id = ? AND archived_at IS NULL")
@@ -960,7 +993,7 @@ app.patch("/:id/action-plans/:planId", async (c) => {
   if (editKeys.length > 0) {
     if (body.status) return c.json({ message: "Perubahan status dan data Action Plan harus dikirim secara terpisah" }, 400);
     if (user.role === "PIC") return c.json({ message: "PIC tidak dapat mengubah data penugasan Action Plan" }, 403);
-    if (plan.status === "Terverifikasi") return c.json({ message: "Action Plan yang sudah diverifikasi tidak dapat diubah" }, 409);
+    if (plan.status === "Terverifikasi" && user.role !== "Admin") return c.json({ message: "Action Plan yang sudah diverifikasi tidak dapat diubah" }, 409);
     const updates: string[] = [];
     const values: unknown[] = [];
     let newPicId: string | null = null;
@@ -1017,7 +1050,11 @@ app.patch("/:id/action-plans/:planId", async (c) => {
         .bind(planId).first<{ n: number }>();
       if ((evidence?.n ?? 0) < 1) return c.json({ message: "Unggah minimal satu bukti sebelum mengirim tindak lanjut untuk verifikasi" }, 409);
     }
-  } else if (user.role === "Auditor" || user.role === "Admin") {
+  } else if (user.role === "Admin") {
+    // Super Admin: bebas menetapkan status plan apa pun dari status apa pun
+    // (termasuk dari Terverifikasi, dan pada temuan Closed yang sudah diloloskan di atas).
+    if (!PLAN_STATUSES.includes(nextStatus)) return c.json({ message: "Status Action Plan tidak valid" }, 400);
+  } else if (user.role === "Auditor") {
     if (!["Terverifikasi", "Perlu Perbaikan"].includes(nextStatus)) return c.json({ message: "Auditor hanya dapat memverifikasi atau mengembalikan Action Plan" }, 400);
     if (nextStatus === "Perlu Perbaikan" && !note) return c.json({ message: "Catatan perbaikan wajib diisi" }, 400);
     if (plan.pic_id === user.id) return c.json({ message: "Pemisahan tugas: pengguna yang menjadi PIC tidak boleh memverifikasi Action Plan miliknya sendiri." }, 403);
@@ -1032,7 +1069,7 @@ app.patch("/:id/action-plans/:planId", async (c) => {
   const verifiedBy = nextStatus === "Terverifikasi" ? user.id : null;
   const activityType = isPic
     ? (nextStatus === "Selesai" ? "PIC_SUBMIT" : "PIC_PROGRESS")
-    : nextStatus === "Terverifikasi" ? "AUDITOR_VERIFY" : "AUDITOR_RETURN";
+    : nextStatus === "Terverifikasi" ? "AUDITOR_VERIFY" : nextStatus === "Perlu Perbaikan" ? "AUDITOR_RETURN" : "AUDITOR_EDIT";
   const detail = !isPic && note ? note : `Status diubah dari ${plan.status} menjadi ${nextStatus}`;
   const update = isPic
     ? c.env.DB.prepare(`UPDATE action_plans
@@ -1061,7 +1098,10 @@ app.patch("/:id/action-plans/:planId", async (c) => {
     SUM(CASE WHEN status = 'Jalan' THEN 1 ELSE 0 END) AS in_progress
     FROM action_plans WHERE finding_id = ? AND archived_at IS NULL`)
     .bind(findingId).first<{ total: number; verified: number | null; returned: number | null; waiting: number | null; in_progress: number | null }>();
-  const findingStatus = deriveFindingStatus(counts, finding.status);
+  // Perubahan status plan oleh Super Admin pada temuan Closed tidak boleh diam-diam
+  // membuka/menutup kembali temuan — status Closed dipertahankan; pembukaan kembali
+  // hanya lewat aksi workflow "reopen" yang eksplisit.
+  const findingStatus = user.role === "Admin" && finding.status === "Closed" ? "Closed" : deriveFindingStatus(counts, finding.status);
   await c.env.DB.prepare("UPDATE findings SET status = ?, updated_at = ? WHERE id = ?")
     .bind(findingStatus, now, findingId).run();
 

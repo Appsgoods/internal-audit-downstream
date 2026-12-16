@@ -102,7 +102,7 @@ export default function App() {
           <Route path="/admin" element={<AdminSettings user={user} />} />
         )}
         {user.role !== "PIC" && (
-          <Route path="/audit-logs" element={<AuditLogs />} />
+          <Route path="/audit-logs" element={<AuditLogs user={user} />} />
         )}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

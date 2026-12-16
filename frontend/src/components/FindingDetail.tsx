@@ -127,8 +127,8 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   const [workflowBusy, setWorkflowBusy] = useState<string | null>(null);
   const [planBusy, setPlanBusy] = useState<string | null>(null);
   const [returnPlanId, setReturnPlanId] = useState<string | null>(null);
-  const [planModal, setPlanModal] = useState<null | { mode: "create" } | { mode: "edit"; planId: string }>(null);
-  const [planForm, setPlanForm] = useState({ tindakan: "", jenis: "Korektif", pic_id: "", target_tanggal: "" });
+  const [planModal, setPlanModal] = useState<null | { mode: "create" } | { mode: "edit"; planId: string; planStatus: string }>(null);
+  const [planForm, setPlanForm] = useState({ tindakan: "", jenis: "Korektif", pic_id: "", target_tanggal: "", status: "" });
   const [planPics, setPlanPics] = useState<{ id: string; nama: string }[]>([]);
   const [planFormBusy, setPlanFormBusy] = useState(false);
   const [splitPlan, setSplitPlan] = useState<ActionPlan | null>(null);
@@ -260,13 +260,13 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     } catch { /* daftar PIC dimuat ulang saat modal dibuka berikutnya */ }
   }
   function openCreatePlan() {
-    setPlanForm({ tindakan: "", jenis: "Korektif", pic_id: "", target_tanggal: "" });
+    setPlanForm({ tindakan: "", jenis: "Korektif", pic_id: "", target_tanggal: "", status: "" });
     setPlanModal({ mode: "create" });
     void ensurePlanPics();
   }
   function openEditPlan(ap: ActionPlan) {
-    setPlanForm({ tindakan: ap.tindakan, jenis: ap.jenis || "Korektif", pic_id: ap.pic_id, target_tanggal: ap.target_tanggal });
-    setPlanModal({ mode: "edit", planId: ap.id });
+    setPlanForm({ tindakan: ap.tindakan, jenis: ap.jenis || "Korektif", pic_id: ap.pic_id, target_tanggal: ap.target_tanggal, status: ap.status });
+    setPlanModal({ mode: "edit", planId: ap.id, planStatus: ap.status });
     void ensurePlanPics();
   }
   async function submitPlanForm(e: FormEvent) {
@@ -278,7 +278,12 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
         await api(`/api/findings/${findingId}/action-plans`, { method: "POST", body: JSON.stringify(planForm) });
         notify.success("Action Plan ditambahkan");
       } else {
-        await api(`/api/findings/${findingId}/action-plans/${planModal.planId}`, { method: "PATCH", body: JSON.stringify(planForm) });
+        const editPayload = { tindakan: planForm.tindakan, jenis: planForm.jenis, pic_id: planForm.pic_id, target_tanggal: planForm.target_tanggal };
+        await api(`/api/findings/${findingId}/action-plans/${planModal.planId}`, { method: "PATCH", body: JSON.stringify(editPayload) });
+        // Super Admin: perubahan status dikirim sebagai PATCH terpisah (backend menolak status+edit sekaligus).
+        if (user.role === "Admin" && planForm.status && planForm.status !== planModal.planStatus) {
+          await api(`/api/findings/${findingId}/action-plans/${planModal.planId}`, { method: "PATCH", body: JSON.stringify({ status: planForm.status }) });
+        }
         notify.success("Action Plan diperbarui");
       }
       setPlanModal(null);
@@ -354,7 +359,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     }
   }
 
-  async function runWorkflow(action: "verify" | "request_revision" | "close", note?: string) {
+  async function runWorkflow(action: "verify" | "request_revision" | "close" | "reopen", note?: string) {
     setWorkflowBusy(action);
     try {
       const res = await api<{ message: string }>(`/api/findings/${findingId}/workflow`, {
@@ -650,6 +655,22 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                             {workflowBusy === "close" ? "Memproses..." : "Tutup Manual"}
                           </button>
                         )}
+                        {user.role === "Admin" && finding.status === "Closed" && (
+                          <button
+                            type="button"
+                            disabled={workflowBusy !== null}
+                            onClick={() => setConfirmState({
+                              title: "Buka Kembali Temuan",
+                              message: "Buka kembali temuan Closed ini? Status berubah menjadi In Progress dan temuan dapat diedit kembali. Tindakan ini tercatat di riwayat aktivitas.",
+                              confirmLabel: "Buka Kembali",
+                              tone: "warning",
+                              onConfirm: () => runWorkflow("reopen"),
+                            })}
+                            className="btn-secondary px-4"
+                          >
+                            {workflowBusy === "reopen" ? "Memproses..." : "Buka Kembali"}
+                          </button>
+                        )}
                       </div>
                       {!allVerified && finding.status !== "Closed" && (
                         <p className="mt-2 text-xs text-amber-300/80">
@@ -668,7 +689,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                   <section id="detail-actionplan" className="scroll-mt-4 rounded-xl border border-white/10 bg-white/[0.03] p-5">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-sm font-bold text-white">PIC, Tindak Lanjut & Bukti</h3>
-                      {user.role !== "PIC" && finding.status !== "Closed" && (
+                      {(user.role === "Admin" || (user.role !== "PIC" && finding.status !== "Closed")) && (
                         <button type="button" onClick={openCreatePlan} className="btn-secondary px-3.5 print:hidden">
                           <AppIcon name="plus" className="h-4 w-4" /> Tambah Action Plan
                         </button>
@@ -739,7 +760,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                     </button>
                                   </>
                                 )}
-                                {finding.status !== "Closed" && ap.status !== "Terverifikasi" && (user.role !== "PIC" || ap.pic_id === user.id) && (
+                                {(user.role === "Admin" || (finding.status !== "Closed" && ap.status !== "Terverifikasi" && (user.role !== "PIC" || ap.pic_id === user.id))) && (
                                   <button
                                     onClick={() => triggerUpload(ap.id)}
                                     disabled={uploading === ap.id}
@@ -758,17 +779,17 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                     {planBusy === ap.id ? "Memproses..." : "Kirim Verifikasi"}
                                   </button>
                                 )}
-                                {user.role !== "PIC" && finding.status !== "Closed" && ap.status !== "Terverifikasi" && (
+                                {(user.role === "Admin" || (user.role !== "PIC" && finding.status !== "Closed" && ap.status !== "Terverifikasi")) && (
                                   <button type="button" onClick={() => openEditPlan(ap)} className="btn-secondary px-3.5">
                                     Ubah
                                   </button>
                                 )}
-                                {user.role !== "PIC" && finding.status !== "Closed" && ap.status !== "Terverifikasi" && (
+                                {(user.role === "Admin" || (user.role !== "PIC" && finding.status !== "Closed" && ap.status !== "Terverifikasi")) && (
                                   <button type="button" onClick={() => openSplitPlan(ap)} className="btn-secondary px-3.5">
                                     Pecah
                                   </button>
                                 )}
-                                {user.role === "Admin" && finding.status !== "Closed" && ap.status !== "Terverifikasi" && (
+                                {user.role === "Admin" && (
                                   <button
                                     type="button"
                                     onClick={() => setConfirmState({
@@ -812,7 +833,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                       </span>
                                       <div className="flex items-center gap-2">
                                         <button onClick={() => downloadEvidence(ev.id, ev.file_name)} className="btn-primary px-4">Buka</button>
-                                        {canReview && finding.status !== "Closed" && ap.status !== "Terverifikasi" && ap.status !== "Selesai" && (
+                                        {(user.role === "Admin" || (canReview && finding.status !== "Closed" && ap.status !== "Terverifikasi" && ap.status !== "Selesai")) && (
                                           <button
                                             onClick={() => deleteEvidence(ev.id, ev.file_name)}
                                             disabled={evidenceBusy === ev.id}
@@ -1096,7 +1117,9 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
               <p className="mt-1 text-xs text-slate-300">
                 {planModal.mode === "create"
                   ? "Action plan baru untuk temuan ini. PIC akan menerima notifikasi penugasan."
-                  : "Perubahan data penugasan tidak mengubah status tindak lanjut yang berjalan."}
+                  : user.role === "Admin"
+                    ? "Ubah data penugasan; Super Admin juga dapat menetapkan status action plan."
+                    : "Perubahan data penugasan tidak mengubah status tindak lanjut yang berjalan."}
               </p>
               <div className="mt-4 space-y-4">
                 <div>
@@ -1150,6 +1173,20 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                       <option>Preventif</option>
                     </select>
                   </div>
+                  {user.role === "Admin" && planModal.mode === "edit" && (
+                    <div>
+                      <label htmlFor="plan-status" className="field-label">Status Action Plan (Super Admin)</label>
+                      <select
+                        id="plan-status"
+                        className="field select-chevron"
+                        value={planForm.status}
+                        onChange={(e) => setPlanForm((f) => ({ ...f, status: e.target.value }))}
+                      >
+                        {["Belum Jalan", "Jalan", "Selesai", "Perlu Perbaikan", "Terverifikasi"].map((s) => <option key={s} value={s}>{s}</option>)}
+                      </select>
+                      <p className="mt-1 text-xs text-slate-400">Khusus Super Admin: status boleh ditetapkan apa pun. Perubahan status dikirim terpisah setelah data penugasan disimpan.</p>
+                    </div>
+                  )}
                 </div>
               </div>
               <div className="mt-5 flex justify-end gap-2">

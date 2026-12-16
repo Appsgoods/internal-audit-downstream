@@ -142,7 +142,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
             </div>
             <div className={`min-w-0 flex-1 ${collapsed ? "lg:hidden" : ""}`}>
               <div className="truncate text-sm font-bold text-white">{user.nama}</div>
-              <div className="truncate text-xs font-semibold uppercase tracking-widest text-teal-300">{user.role}{user.departemen ? ` · ${user.departemen}` : ""}</div>
+              <div className="truncate text-xs font-semibold uppercase tracking-widest text-teal-300">{user.role === "Admin" ? "Super Admin" : user.role}{user.departemen ? ` · ${user.departemen}` : ""}</div>
             </div>
           </div>
           <button onClick={() => setShowPassword(true)} className="btn-secondary mb-2 w-full" title="Ganti Password">

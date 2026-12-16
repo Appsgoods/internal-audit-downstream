@@ -30,10 +30,11 @@ app.post("/upload", async (c) => {
     .bind(actionPlanId, findingId).first<{ id: string; pic_id: string; status: string; finding_status: string }>();
   if (!plan) return c.json({ message: "Action plan atau temuan tidak ditemukan" }, 404);
   if (user.role === "PIC" && plan.pic_id !== user.id) return c.json({ message: "Akses ditolak" }, 403);
-  if (isFindingLockedForPlanMutation(plan.finding_status)) {
+  // Super Admin (Admin) boleh menambah bukti kapan pun, termasuk pada plan Terverifikasi/temuan Closed.
+  if (user.role !== "Admin" && isFindingLockedForPlanMutation(plan.finding_status)) {
     return c.json({ message: "Temuan sudah ditutup; bukti tidak dapat diubah" }, 409);
   }
-  if (plan.status === "Terverifikasi") return c.json({ message: "Action Plan sudah diverifikasi; bukti tidak dapat diubah" }, 409);
+  if (user.role !== "Admin" && plan.status === "Terverifikasi") return c.json({ message: "Action Plan sudah diverifikasi; bukti tidak dapat diubah" }, 409);
 
   const ext = getSafeUploadExtension(file.type, file.name);
   const r2Key = `evidence/${findingId}/${actionPlanId}/${crypto.randomUUID()}.${ext}`;

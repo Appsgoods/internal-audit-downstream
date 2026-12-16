@@ -61,8 +61,9 @@ export function canDeleteEvidence(
     planStatus: string;
   }
 ): { ok: true } | { ok: false; status: 404 | 409; message: string } {
+  // Super Admin (role Admin) boleh menghapus bukti kapan pun untuk koreksi/pembersihan.
+  if (userRole === "Admin") return { ok: true };
   if (opts.isArchived) {
-    if (userRole === "Admin") return { ok: true };
     return { ok: false, status: 404, message: "File tidak ditemukan" };
   }
   if (opts.findingStatus !== "Closed" && (opts.planStatus === "Terverifikasi" || opts.planStatus === "Selesai")) {

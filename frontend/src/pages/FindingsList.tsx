@@ -52,6 +52,20 @@ export default function FindingsList({ user }: { user: User }) {
   const [filterPics, setFilterPics] = useState<PIC[]>([]);
   const [filterPts, setFilterPts] = useState<PT[]>([]);
   const [showFilters, setShowFilters] = useState(() => Boolean(urlPrioritas || urlPicId || urlTipeRisiko || urlNamaPt || urlRiskLevel));
+
+  // Kustomisasi kolom tabel khusus Super Admin (Admin), tersimpan per akun di browser ini.
+  const isSuperAdmin = user.role === "Admin";
+  const [showColPanel, setShowColPanel] = useState(false);
+  const [visibleCols, setVisibleCols] = useState(() => {
+    const defaults = { prioritas: true, nilai: true, diskusi: true };
+    try { return { ...defaults, ...(JSON.parse(localStorage.getItem(`ia_ds_findings_cols_${user.id}`) || "{}") as Partial<typeof defaults>) }; } catch { return defaults; }
+  });
+  function toggleCol(key: "prioritas" | "nilai" | "diskusi", value: boolean) {
+    const next = { ...visibleCols, [key]: value };
+    setVisibleCols(next);
+    try { localStorage.setItem(`ia_ds_findings_cols_${user.id}`, JSON.stringify(next)); } catch { /* abaikan */ }
+  }
+  const tableColSpan = 4 + (visibleCols.prioritas ? 1 : 0) + (visibleCols.nilai ? 1 : 0);
   
   const [showArchived, setShowArchived] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -374,6 +388,11 @@ export default function FindingsList({ user }: { user: User }) {
           >
             Unduh Overdue
           </button>
+          {isSuperAdmin && (
+            <button type="button" onClick={() => setShowColPanel((v) => !v)} aria-expanded={showColPanel} className="btn-secondary">
+              <AppIcon name="sliders" className="h-4 w-4" /> Atur Kolom
+            </button>
+          )}
           {canDelete && (
             <button
               onClick={() => {
@@ -413,6 +432,30 @@ export default function FindingsList({ user }: { user: User }) {
           )}
         </div>
       </div>
+
+      {isSuperAdmin && showColPanel && (
+        <section className="glass-panel rounded-2xl p-4" aria-label="Atur kolom tabel temuan">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-white">Atur Kolom Tabel (Super Admin)</h3>
+            <button
+              type="button"
+              onClick={() => { const all = { prioritas: true, nilai: true, diskusi: true }; setVisibleCols(all); try { localStorage.setItem(`ia_ds_findings_cols_${user.id}`, JSON.stringify(all)); } catch { /* abaikan */ } }}
+              className="text-xs font-bold text-teal-300 transition-colors hover:text-teal-200 hover:underline"
+            >
+              Tampilkan Semua
+            </button>
+          </div>
+          <p className="mt-1 text-xs leading-relaxed text-slate-400">Pilihan tersimpan di browser ini untuk akun Anda. Berlaku untuk tampilan tabel desktop; kartu mobile tetap lengkap.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {([["prioritas", "Prioritas"], ["nilai", "Nilai Temuan"], ["diskusi", "Diskusi"]] as const).map(([key, label]) => (
+              <label key={key} className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-white/10 bg-black/20 px-3 text-sm font-semibold text-slate-200">
+                <input type="checkbox" className="h-6 w-6 accent-teal-400" checked={visibleCols[key]} onChange={(e) => toggleCol(key, e.target.checked)} />
+                {label}
+              </label>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Form Tambah/Edit */}
       {(showForm || editData) && canCreate && (
@@ -644,16 +687,16 @@ export default function FindingsList({ user }: { user: User }) {
             <thead className="border-b border-white/[0.06] bg-white/[0.03]">
               <tr>
                 <th scope="col" className="th">No. Laporan</th>
-                <th scope="col" className="th">Judul / PT / Diskusi</th>
-                <th scope="col" className="th">Prioritas</th>
-                <th scope="col" className="th text-right">Nilai Temuan</th>
+                <th scope="col" className="th">{visibleCols.diskusi ? "Judul / PT / Diskusi" : "Judul / PT"}</th>
+                {visibleCols.prioritas && <th scope="col" className="th">Prioritas</th>}
+                {visibleCols.nilai && <th scope="col" className="th text-right">Nilai Temuan</th>}
                 <th scope="col" className="th">Status</th>
                 <th scope="col" className="th text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
               {loading ? (
-                <tr><td colSpan={6} className="p-10">
+                <tr><td colSpan={tableColSpan} className="p-10">
                     <div className="flex flex-col items-center gap-4">
                       <span className="flex items-center gap-2 text-sm font-medium text-slate-200"><Spinner className="h-5 w-5 text-teal-300" />Memuat data…</span>
                       <div className="w-full max-w-2xl space-y-2" aria-hidden="true">
@@ -664,7 +707,7 @@ export default function FindingsList({ user }: { user: User }) {
                     </div>
                   </td></tr>
               ) : items.length === 0 ? (
-                <tr><td colSpan={6} className="p-10"><div className="flex flex-col items-center gap-3 text-center text-slate-300"><AppIcon name="list" className="h-8 w-8 text-slate-400" />Tidak ada temuan yang ditemukan.{canCreate && !showArchived && (<div className="flex flex-wrap justify-center gap-2"><button type="button" onClick={() => { setShowForm(true); setEditData(null); scrollKeForm(); }} className="btn-primary px-4">Tambah Temuan</button><Link to="/findings/import" className="btn-secondary px-4">Import Temuan</Link></div>)}</div></td></tr>
+                <tr><td colSpan={tableColSpan} className="p-10"><div className="flex flex-col items-center gap-3 text-center text-slate-300"><AppIcon name="list" className="h-8 w-8 text-slate-400" />Tidak ada temuan yang ditemukan.{canCreate && !showArchived && (<div className="flex flex-wrap justify-center gap-2"><button type="button" onClick={() => { setShowForm(true); setEditData(null); scrollKeForm(); }} className="btn-primary px-4">Tambah Temuan</button><Link to="/findings/import" className="btn-secondary px-4">Import Temuan</Link></div>)}</div></td></tr>
               ) : (
                 items.map((f) => (
                   <tr key={f.id} className="hover:bg-white/5 transition-colors">
@@ -678,23 +721,27 @@ export default function FindingsList({ user }: { user: User }) {
                       {typeof f.plan_total === "number" && f.plan_total > 0 && (
                         <span className="mt-0.5 block text-xs text-teal-300/80">Action Plan: {f.plan_verified ?? 0}/{f.plan_total} terverifikasi</span>
                       )}
-                      {(f.comment_count ?? 0) > 0 && (
+                      {visibleCols.diskusi && (f.comment_count ?? 0) > 0 && (
                         <span className="mt-1 inline-flex items-center gap-1.5 text-xs text-slate-400" title={`${f.comment_count} komentar`}>
                           <AppIcon name="chat" className="h-3.5 w-3.5 text-teal-300" />
                           {f.comment_count} komentar
                         </span>
                       )}
                     </td>
-                    <td className="p-4">
-                      <StatusPill text={f.prioritas} kind="prioritas" />
-                    </td>
-                    <td className="p-4 text-right tabular-nums text-slate-200">
-                      {Number(f.nilai_temuan || 0) > 0 ? (
-                        <>Rp {Number(f.nilai_temuan).toLocaleString("id-ID")}</>
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      )}
-                    </td>
+                    {visibleCols.prioritas && (
+                      <td className="p-4">
+                        <StatusPill text={f.prioritas} kind="prioritas" />
+                      </td>
+                    )}
+                    {visibleCols.nilai && (
+                      <td className="p-4 text-right tabular-nums text-slate-200">
+                        {Number(f.nilai_temuan || 0) > 0 ? (
+                          <>Rp {Number(f.nilai_temuan).toLocaleString("id-ID")}</>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                    )}
                     <td className="p-4">
                       <StatusPill text={f.status} />
                     </td>

@@ -55,7 +55,7 @@ test("isFindingLockedForPlanMutation locks Closed findings", () => {
   assert.equal(isFindingLockedForPlanMutation("Menunggu Verifikasi"), false);
 });
 
-test("canDeleteEvidence protects active Selesai/Terverifikasi plans and lets Admin clean archived/Closed", () => {
+test("canDeleteEvidence: Super Admin bypasses all locks; Auditor stays protected on active Selesai/Terverifikasi plans", () => {
   assert.deepEqual(
     canDeleteEvidence("Admin", { isArchived: true, findingStatus: "Open", planStatus: "Terverifikasi" }),
     { ok: true }
@@ -66,6 +66,10 @@ test("canDeleteEvidence protects active Selesai/Terverifikasi plans and lets Adm
   );
   assert.equal(
     canDeleteEvidence("Admin", { isArchived: false, findingStatus: "In Progress", planStatus: "Selesai" }).ok,
+    true
+  );
+  assert.equal(
+    canDeleteEvidence("Auditor", { isArchived: false, findingStatus: "In Progress", planStatus: "Selesai" }).ok,
     false
   );
   assert.deepEqual(

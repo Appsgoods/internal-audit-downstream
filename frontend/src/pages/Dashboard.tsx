@@ -9,6 +9,15 @@ import type { DashboardData, User } from "../types";
 
 type ColorKey = "blue" | "red" | "amber" | "purple" | "green";
 
+type DashSection = "banner" | "kpi" | "worklist" | "cutoff" | "analysis";
+const SECTION_LABELS: Record<DashSection, string> = {
+  banner: "Banner Overdue",
+  kpi: "Kartu KPI",
+  worklist: "Worklist",
+  cutoff: "Laporan Cut-off",
+  analysis: "Analisis & Distribusi",
+};
+
 const COLOR_MAP: Record<ColorKey, { icon: string; chip: string }> = {
   blue: { icon: "text-blue-300", chip: "border-blue-400/25 bg-blue-400/10" },
   red: { icon: "text-red-300", chip: "border-red-400/25 bg-red-400/10" },
@@ -42,6 +51,27 @@ export default function Dashboard({ user }: { user: User }) {
   const [cutoffLimit, setCutoffLimit] = useState(6);
   const [pptxBusy, setPptxBusy] = useState(false);
   const navigate = useNavigate();
+
+  // Kustomisasi tampilan Dashboard khusus Super Admin (Admin): seksi yang ditampilkan
+  // tersimpan per akun di browser ini, bukan global untuk semua pengguna.
+  const isSuperAdmin = user.role === "Admin";
+  const [showCustomize, setShowCustomize] = useState(false);
+  const [dashSections, setDashSections] = useState<Record<DashSection, boolean>>(() => {
+    const defaults: Record<DashSection, boolean> = { banner: true, kpi: true, worklist: true, cutoff: true, analysis: true };
+    try {
+      const parsed = JSON.parse(localStorage.getItem(`ia_ds_dash_sections_${user.id}`) || "{}") as Partial<Record<DashSection, boolean>>;
+      return { ...defaults, ...parsed };
+    } catch {
+      return defaults;
+    }
+  });
+  function persistSections(next: Record<DashSection, boolean>) {
+    setDashSections(next);
+    try { localStorage.setItem(`ia_ds_dash_sections_${user.id}`, JSON.stringify(next)); } catch { /* penyimpanan tidak tersedia */ }
+  }
+  function toggleSection(key: DashSection, value: boolean) {
+    persistSections({ ...dashSections, [key]: value });
+  }
 
   const load = (limitOverride?: number) => {
     setLoading(true);
@@ -90,7 +120,22 @@ export default function Dashboard({ user }: { user: User }) {
       const pptx = new PptxGenJS();
       pptx.defineLayout({ name: "WIDE", width: 13.333, height: 7.5 });
       pptx.layout = "WIDE";
-      pptx.author = "IA-DS";
+      pptx.author = "Y7U";
+      (pptx as any).company = "Internal Audit — Downstream";
+      // Logo perusahaan (IA-DS) untuk sampul & kepala tiap slide; gagal muat tidak menggagalkan PPT.
+      let logoDataUri: string | null = null;
+      try {
+        const logoRes = await fetch("/assets/logo.png");
+        if (logoRes.ok) {
+          const logoBlob = await logoRes.blob();
+          logoDataUri = await new Promise<string | null>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(logoBlob);
+          });
+        }
+      } catch { logoDataUri = null; }
       pptx.title = "Ringkasan Eksekutif Audit IA-DS";
       const NAVY = "0E1A2B";
       const PANEL = "13263F";
@@ -114,19 +159,24 @@ export default function Dashboard({ user }: { user: User }) {
       const newSlide = (title: string) => {
         const slide = pptx.addSlide();
         slide.background = { color: NAVY };
-        slide.addText(title, { x: 0.7, y: 0.4, w: 11.9, h: 0.6, fontSize: 30, bold: true, color: WHITE, fontFace: FONT });
+        if (logoDataUri) slide.addImage({ data: logoDataUri, x: 12.35, y: 0.32, w: 0.55, h: 0.55 });
+        slide.addText(title, { x: 0.7, y: 0.4, w: 11.4, h: 0.6, fontSize: 30, bold: true, color: WHITE, fontFace: FONT });
         slide.addShape("rect", { x: 0.7, y: 1.1, w: 1.1, h: 0.06, fill: { color: TEAL }, line: { type: "none" } });
-        slide.addText(`IA-DS \u00b7 Internal Audit Downstream \u00b7 ${dateText}`, { x: 0.7, y: 7.08, w: 11.9, h: 0.3, fontSize: 11, color: MUTED, fontFace: FONT });
+        slide.addText(`IA-DS v1.0.0 \u00b7 Edisi 2026 \u00b7 Internal Audit Downstream \u00b7 ${dateText} \u00b7 Dibuat oleh Y7U`, { x: 0.7, y: 7.08, w: 11.9, h: 0.3, fontSize: 11, color: MUTED, fontFace: FONT });
         return slide;
       };
 
       // Slide 1 — Sampul
       const cover = pptx.addSlide();
       cover.background = { color: NAVY };
+      if (logoDataUri) cover.addImage({ data: logoDataUri, x: 0.7, y: 0.45, w: 1.05, h: 1.05 });
+      cover.addShape("roundRect", { x: 10.83, y: 0.55, w: 1.8, h: 0.42, fill: { color: PANEL }, line: { color: TEAL, width: 1 }, rectRadius: 0.08 });
+      cover.addText("RAHASIA \u2014 INTERNAL", { x: 10.83, y: 0.63, w: 1.8, h: 0.3, fontSize: 10, bold: true, color: TEAL, fontFace: FONT, align: "center" });
       cover.addShape("rect", { x: 0.7, y: 1.9, w: 1.4, h: 0.09, fill: { color: TEAL }, line: { type: "none" } });
       cover.addText("IA-DS", { x: 0.7, y: 2.15, w: 11.9, h: 1, fontSize: 54, bold: true, color: TEAL, fontFace: FONT });
       cover.addText("Ringkasan Eksekutif Internal Audit Downstream", { x: 0.7, y: 3.25, w: 11.9, h: 0.6, fontSize: 26, color: WHITE, fontFace: FONT });
       cover.addText(`${dateText}  \u00b7  ${num(d.total_findings)} temuan aktif  \u00b7  ${num(d.closed_count)} closed (${d.progress_percent}%)  \u00b7  ${num(d.overdue_count)} tindakan overdue`, { x: 0.7, y: 4.15, w: 11.9, h: 0.5, fontSize: 16, color: MUTED, fontFace: FONT });
+      cover.addText("Dibuat oleh Y7U", { x: 0.7, y: 6.32, w: 11.9, h: 0.35, fontSize: 13, bold: true, color: TEAL, fontFace: FONT });
       cover.addText("Dokumen internal untuk rapat Komite Audit. Seluruh angka berasal dari data sistem IA-DS per tanggal di atas.", { x: 0.7, y: 6.7, w: 11.9, h: 0.35, fontSize: 12, color: MUTED, fontFace: FONT });
 
       // Slide 2 — Kartu KPI + pembacaan eksekutif
@@ -248,6 +298,19 @@ export default function Dashboard({ user }: { user: User }) {
         `Pantau capaian berikutnya pada snapshot cut-off ${nextMonth} untuk menilai perbaikan secara historis dan konsisten.`,
       ]);
 
+      // Slide penutup — informasi versi & dokumen (nama pembuat dicantumkan di bagian versi).
+      const s9 = newSlide("Informasi Versi & Dokumen");
+      s9.addShape("roundRect", { x: 0.7, y: 1.55, w: 11.93, h: 3.6, fill: { color: PANEL }, line: { type: "none" }, rectRadius: 0.08 });
+      s9.addText([
+        "Aplikasi       : IA-DS v1.0.0 \u2014 Edisi 2026",
+        "Fungsi         : Internal Audit \u2014 Downstream",
+        "Dokumen        : Ringkasan Eksekutif Audit (PPT)",
+        "Dibuat oleh    : Y7U",
+        `Tanggal terbit : ${dateText}`,
+        "Klasifikasi    : RAHASIA \u2014 Internal",
+        "Sumber data    : Sistem IA-DS per tanggal terbit di atas",
+      ].join("\n"), { x: 1.1, y: 1.95, w: 11.1, h: 2.8, fontSize: 15, color: BODY, fontFace: FONT, lineSpacing: 26 });
+
       await pptx.writeFile({ fileName: `ringkasan-eksekutif-ia-ds-${new Date().toISOString().slice(0, 10)}.pptx` });
       notify.success("PPT ringkasan eksekutif berhasil diunduh");
     } catch (e) {
@@ -297,6 +360,11 @@ export default function Dashboard({ user }: { user: User }) {
         {/* Cetak ringkasan & PPT eksekutif adalah artefak rapat komite — hanya untuk Auditor/Admin */}
         {user.role !== "PIC" && (
           <div className="flex flex-wrap gap-2 print:hidden">
+            {isSuperAdmin && (
+              <button type="button" onClick={() => setShowCustomize((v) => !v)} aria-expanded={showCustomize} className="btn-secondary px-4">
+                <AppIcon name="sliders" className="h-4 w-4" /> Atur Tampilan
+              </button>
+            )}
             <button type="button" onClick={() => window.print()} className="btn-secondary px-4">
               Cetak Ringkasan
             </button>
@@ -307,8 +375,39 @@ export default function Dashboard({ user }: { user: User }) {
         )}
       </section>
 
+      {isSuperAdmin && showCustomize && (
+        <section className="glass-panel rounded-2xl p-5 print:hidden" aria-label="Atur tampilan dashboard">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-white">Atur Tampilan Dashboard (Super Admin)</h3>
+            <button
+              type="button"
+              onClick={() => persistSections({ banner: true, kpi: true, worklist: true, cutoff: true, analysis: true })}
+              className="text-xs font-bold text-teal-300 transition-colors hover:text-teal-200 hover:underline"
+            >
+              Tampilkan Semua
+            </button>
+          </div>
+          <p className="mt-1 text-xs leading-relaxed text-slate-400">
+            Pilih seksi yang tampil di dashboard Anda. Pilihan tersimpan di browser ini untuk akun Anda dan langsung terlihat perubahannya.
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+            {(Object.keys(SECTION_LABELS) as DashSection[]).map((key) => (
+              <label key={key} className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-white/10 bg-black/20 px-3 text-sm font-semibold text-slate-200">
+                <input
+                  type="checkbox"
+                  className="h-6 w-6 accent-teal-400"
+                  checked={dashSections[key]}
+                  onChange={(e) => toggleSection(key, e.target.checked)}
+                />
+                {SECTION_LABELS[key]}
+              </label>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* OVERDUE ALERT */}
-      {data.overdue_count > 0 && (
+      {dashSections.banner && data.overdue_count > 0 && (
         <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-5 py-4 flex items-center gap-3 text-sm">
           <AppIcon name="alert" className="h-6 w-6 shrink-0 text-amber-300" />
           <div className="flex-1 text-amber-100">
@@ -324,6 +423,7 @@ export default function Dashboard({ user }: { user: User }) {
       )}
 
       {/* KPI GRID */}
+      {dashSections.kpi && (
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5 lg:gap-4">
         {KPI_CARDS.map((kpi) => {
           const c = COLOR_MAP[kpi.color];
@@ -350,8 +450,10 @@ export default function Dashboard({ user }: { user: User }) {
           );
         })}
       </div>
+      )}
 
       {/* WORKLIST */}
+      {dashSections.worklist && (
       <Panel
         title={user.role === "PIC" ? "Worklist Saya (Prioritas)" : "Worklist Prioritas"}
         action={
@@ -391,8 +493,10 @@ export default function Dashboard({ user }: { user: User }) {
           </div>
         )}
       </Panel>
+      )}
 
       {/* LAPORAN SNAPSHOT CUT-OFF — KPI, chart tren & komposisi, tabel; klik bulan/angka untuk drill-down */}
+      {dashSections.cutoff && (
       <div id="print-cutoff">
       <Panel
         title="Laporan Snapshot Cut-off"
@@ -421,8 +525,10 @@ export default function Dashboard({ user }: { user: User }) {
         )}
       </Panel>
       </div>
+      )}
 
       {/* ANALISIS & DISTRIBUSI — accordion agar monitoring harian tetap di atas */}
+      {dashSections.analysis && (
       <section className="glass-panel rounded-2xl" aria-label="Analisis dan distribusi">
         <button
           type="button"
@@ -586,6 +692,7 @@ export default function Dashboard({ user }: { user: User }) {
           </div>
         )}
       </section>
+      )}
 
     </div>
   );

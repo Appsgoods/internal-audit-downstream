@@ -297,7 +297,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
 
           <div className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-5 text-xs text-slate-400">
             <span>Butuh bantuan masuk? Hubungi Admin TI.</span>
-            <span className="tabular-nums">IA-DS v1.0.0 · Edisi 2026</span>
+            <span className="tabular-nums">IA-DS v1.0.0 · Edisi 2026 · Dibuat oleh Y7U</span>
           </div>
         </div>
       </main>
