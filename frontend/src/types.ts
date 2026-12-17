@@ -76,6 +76,20 @@ export type FindingVersion = {
   created_at: string;
 };
 
+export type VersionChange = {
+  field: string;
+  label: string;
+  current: string;
+  version: string;
+};
+
+export type SavedView = {
+  id: string;
+  name: string;
+  params: Record<string, string>;
+  created_at: string;
+};
+
 export type Finding = {
   id: string;
   nomor: string;
@@ -92,8 +106,10 @@ export type Finding = {
   created_at: string;
   updated_at?: string | null;
   verified_by?: string | null;
+  verified_by_nama?: string | null;
   verified_at?: string | null;
   closed_by?: string | null;
+  closed_by_nama?: string | null;
   closed_at?: string | null;
   revision_note?: string | null;
   // Field hasil import massal (kolom 0009 / 0005) — boleh kosong untuk temuan manual

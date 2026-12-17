@@ -13,6 +13,7 @@ import commentsRoutes from "./routes/comments";
 import evidenceRoutes from "./routes/evidence";
 import notificationRoutes from "./routes/notifications";
 import settingsRoutes from "./routes/settings";
+import savedViewsRoutes from "./routes/saved-views";
 
 const app = new Hono<Env>();
 
@@ -66,6 +67,8 @@ app.use("/api/notifications", auth);
 app.use("/api/notifications/*", auth);
 app.use("/api/settings", auth);
 app.use("/api/settings/*", auth);
+app.use("/api/saved-views", auth);
+app.use("/api/saved-views/*", auth);
 // Import massal temuan: hanya Auditor dan Super Admin (role "Admin" pada model role yang ada).
 app.use("/api/findings/import", auth, allow("Auditor", "Admin"));
 
@@ -79,6 +82,7 @@ app.route("/api/comments", commentsRoutes);
 app.route("/api/evidence", evidenceRoutes);
 app.route("/api/notifications", notificationRoutes);
 app.route("/api/settings", settingsRoutes);
+app.route("/api/saved-views", savedViewsRoutes);
 
 app.notFound((c) => c.json({ message: "Endpoint tidak ditemukan" }, 404));
 app.onError((err, c) => {

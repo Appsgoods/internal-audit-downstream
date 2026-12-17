@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, apiDownload } from "../lib/api";
 import { notify } from "../lib/toast";
-import type { Finding, User } from "../types";
+import type { Finding, SavedView, User } from "../types";
 import FindingDetail from "../components/FindingDetail";
 import StatusPill from "../components/StatusPill";
 import AppIcon, { Spinner } from "../components/icons";
@@ -119,6 +119,9 @@ export default function FindingsList({ user }: { user: User }) {
   const [loading, setLoading] = useState(false);
   const loadSeqRef = useRef(0);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [savedViews, setSavedViews] = useState<SavedView[]>([]);
+  const [saveViewName, setSaveViewName] = useState("");
+  const [saveViewBusy, setSaveViewBusy] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(searchParams.get("open"));
   const [editData, setEditData] = useState<Finding | null>(null);
@@ -244,6 +247,13 @@ export default function FindingsList({ user }: { user: User }) {
     setDir(urlDir);
     setPage(1);
   }, [urlPrioritas, urlPlanStatus, urlDue, urlCutoff, urlCutoffGroup, urlPicId, urlTipeRisiko, urlNamaPt, urlRiskLevel, urlSort, urlDir]);
+
+  // Tampilan tersimpan milik pengguna yang sedang login.
+  useEffect(() => {
+    api<{ data: SavedView[] }>("/api/saved-views")
+      .then((r) => setSavedViews(r.data || []))
+      .catch(() => { /* abaikan — panel filter tetap berfungsi tanpa preset */ });
+  }, []);
 
   // Opsi filter PIC/area untuk bilah filter (PT tidak tersedia untuk role PIC).
   useEffect(() => {
@@ -383,6 +393,57 @@ export default function FindingsList({ user }: { user: User }) {
     const next = new URLSearchParams(searchParams);
     if (value) next.set(key, value); else next.delete(key);
     setSearchParams(next, { replace: true });
+  }
+
+  // Preset filter per pengguna (saved views): simpan parameter URL filter
+  // saat ini dengan nama, terapkan dengan satu klik, hapus bila tidak perlu.
+  function currentViewParams(): Record<string, string> {
+    const out: Record<string, string> = {};
+    if (appliedQ) out.q = appliedQ;
+    if (status) out.status = status;
+    if (prioritas) out.prioritas = prioritas;
+    if (planStatus) out.plan_status = planStatus;
+    if (due) out.due = due;
+    if (cutoff) out.cutoff = cutoff;
+    if (cutoff && cutoffGroup) out.cutoff_group = cutoffGroup;
+    if (picId) out.pic_id = picId;
+    if (tipeRisiko) out.tipe_risiko = tipeRisiko;
+    if (namaPt) out.nama_pt = namaPt;
+    if (riskLevel) out.risk_level = riskLevel;
+    if (sort) out.sort = sort;
+    if (dir) out.dir = dir;
+    return out;
+  }
+  async function saveCurrentView() {
+    const name = saveViewName.trim();
+    if (!name || saveViewBusy) return;
+    setSaveViewBusy(true);
+    try {
+      const res = await api<{ data: SavedView }>("/api/saved-views", {
+        method: "POST",
+        body: JSON.stringify({ name, params: currentViewParams() }),
+      });
+      setSavedViews((prev) => [res.data, ...prev]);
+      setSaveViewName("");
+      notify.success(`Tampilan "${name}" tersimpan`);
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal menyimpan tampilan");
+    } finally {
+      setSaveViewBusy(false);
+    }
+  }
+  function applySavedView(view: SavedView) {
+    setSearchParams(new URLSearchParams(view.params), { replace: true });
+    setPage(1);
+  }
+  async function deleteSavedView(view: SavedView) {
+    try {
+      await api(`/api/saved-views/${view.id}`, { method: "DELETE" });
+      setSavedViews((prev) => prev.filter((v) => v.id !== view.id));
+      notify.success(`Tampilan "${view.name}" dihapus`);
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal menghapus tampilan");
+    }
   }
   const activeChips: { key: string; label: string; keys: string[] }[] = [
     ...(appliedQ ? [{ key: "q", label: `Cari: ${appliedQ}`, keys: ["q"] }] : []),
@@ -688,6 +749,52 @@ export default function FindingsList({ user }: { user: User }) {
           </select>
         </div>
        </div>)}
+
+        <div className="mt-4 border-t border-white/[0.06] pt-4">
+          <span className="field-label">Tampilan tersimpan saya</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={saveViewName}
+              onChange={(e) => setSaveViewName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void saveCurrentView(); } }}
+              placeholder="Nama preset, mis. Tugas overdue saya"
+              maxLength={60}
+              aria-label="Nama tampilan tersimpan"
+              className="field min-w-[220px] flex-1"
+            />
+            <button
+              type="button"
+              onClick={() => void saveCurrentView()}
+              disabled={saveViewBusy || !saveViewName.trim()}
+              className="btn-secondary px-4"
+            >
+              {saveViewBusy ? "Menyimpan…" : "Simpan tampilan ini"}
+            </button>
+          </div>
+          {savedViews.length === 0 ? (
+            <p className="mt-2 text-xs text-slate-400">Belum ada tampilan tersimpan. Atur filter (atau kata kunci), beri nama, lalu simpan untuk dipakai lagi dengan satu klik.</p>
+          ) : (
+            <div className="mt-2 flex flex-wrap gap-2" aria-label="Daftar tampilan tersimpan">
+              {savedViews.map((view) => (
+                <span key={view.id} className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/20 py-1 pl-3 pr-1">
+                  <button type="button" onClick={() => applySavedView(view)} className="inline-flex min-h-[36px] items-center text-sm font-semibold text-slate-200 hover:text-teal-200">
+                    {view.name}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void deleteSavedView(view)}
+                    aria-label={`Hapus tampilan tersimpan ${view.name}`}
+                    title={`Hapus tampilan ${view.name}`}
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-white/10 hover:text-red-300"
+                  >
+                    <AppIcon name="x" className="h-4 w-4" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
       </form>
 
       {activeChips.length > 0 && (

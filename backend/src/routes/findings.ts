@@ -296,7 +296,11 @@ app.get("/:id", async (c) => {
   const user = c.get("user");
   const id = c.req.param("id");
   const finding = await c.env.DB.prepare(
-    "SELECT * FROM findings WHERE id = ? AND archived_at IS NULL"
+    `SELECT f.*, vu.nama AS verified_by_nama, cu.nama AS closed_by_nama
+     FROM findings f
+     LEFT JOIN users vu ON vu.id = f.verified_by
+     LEFT JOIN users cu ON cu.id = f.closed_by
+     WHERE f.id = ? AND f.archived_at IS NULL`
   ).bind(id).first<any>();
   if (!finding) return c.json({ message: "Temuan tidak ditemukan" }, 404);
 
@@ -813,6 +817,67 @@ app.get("/:id/versions", async (c) => {
      FROM finding_versions WHERE finding_id = ? ORDER BY created_at DESC LIMIT 100`
   ).bind(id).all();
   return c.json({ data: rows.results ?? [] });
+});
+
+// Field yang ikut dipulihkan saat restore (selaras handler restore di bawah).
+const VERSION_DIFF_FIELDS = [
+  ["judul", "Judul"],
+  ["deskripsi", "Deskripsi"],
+  ["action_plan", "Action Plan"],
+  ["no_laporan", "No. Laporan"],
+  ["periode", "Periode"],
+  ["nama_pt", "Nama PT"],
+  ["prioritas", "Prioritas"],
+  ["tipe_risiko", "Tipe Risiko"],
+  ["nilai_temuan", "Nilai Temuan"],
+] as const;
+
+function diffValue(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "(kosong)";
+  if (typeof value === "number") return value.toLocaleString("id-ID");
+  return String(value);
+}
+
+// Pratinjau perbedaan satu versi vs kondisi temuan saat ini, sebelum
+// Super Admin memutuskan memulihkan (Admin/Auditor dapat melihat).
+app.get("/:id/versions/:versionId", async (c) => {
+  const user = c.get("user");
+  if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
+  const id = c.req.param("id");
+  const versionId = c.req.param("versionId");
+  const fieldList = VERSION_DIFF_FIELDS.map(([key]) => key).join(", ");
+  const current = await c.env.DB.prepare(
+    `SELECT ${fieldList} FROM findings WHERE id = ?`
+  ).bind(id).first<Record<string, unknown>>();
+  if (!current) return c.json({ message: "Temuan tidak ditemukan" }, 404);
+  const version = await c.env.DB.prepare(
+    "SELECT snapshot, reason, changed_by_nama, created_at FROM finding_versions WHERE id = ? AND finding_id = ?"
+  ).bind(versionId, id).first<{ snapshot: string; reason: string | null; changed_by_nama: string | null; created_at: string }>();
+  if (!version) return c.json({ message: "Versi tidak ditemukan" }, 404);
+  let snapshot: any;
+  try {
+    snapshot = JSON.parse(version.snapshot);
+  } catch {
+    return c.json({ message: "Data versi tidak valid" }, 400);
+  }
+  const vf = snapshot.finding ?? {};
+  const changes = VERSION_DIFF_FIELDS
+    .filter(([key]) => diffValue(current[key]) !== diffValue(vf[key]))
+    .map(([key, label]) => ({
+      field: key,
+      label,
+      current: diffValue(current[key]),
+      version: diffValue(vf[key]),
+    }));
+  return c.json({
+    data: {
+      id: versionId,
+      reason: version.reason,
+      changed_by_nama: version.changed_by_nama,
+      created_at: version.created_at,
+      changes,
+    },
+  });
 });
 
 app.patch("/:id/versions/:versionId/restore", async (c) => {

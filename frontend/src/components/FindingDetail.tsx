@@ -4,7 +4,7 @@ import { api, apiDownload, apiFetchBlob, apiUpload } from "../lib/api";
 import { waktuRelatif } from "../lib/format";
 import { useFocusTrap } from "../lib/focusTrap";
 import { notify } from "../lib/toast";
-import type { ActionPlan, Comment, Finding, FindingVersion, User } from "../types";
+import type { ActionPlan, Comment, Finding, FindingVersion, User, VersionChange } from "../types";
 import ConfirmDialog from "./ConfirmDialog";
 import StatusPill from "./StatusPill";
 import AppIcon from "./icons";
@@ -163,6 +163,9 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   const [revisionOpen, setRevisionOpen] = useState(false);
   const [revisionNote, setRevisionNote] = useState("");
   const [versionBusy, setVersionBusy] = useState<string | null>(null);
+  const [expandedVersionId, setExpandedVersionId] = useState<string | null>(null);
+  const [versionDiffs, setVersionDiffs] = useState<Record<string, VersionChange[]>>({});
+  const [diffBusy, setDiffBusy] = useState<string | null>(null);
   const [confirmState, setConfirmState] = useState<{
     title: string;
     message: string;
@@ -471,6 +474,25 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     });
   }
 
+  async function toggleVersionDiff(versionId: string) {
+    if (expandedVersionId === versionId) {
+      setExpandedVersionId(null);
+      return;
+    }
+    setExpandedVersionId(versionId);
+    if (versionDiffs[versionId]) return;
+    setDiffBusy(versionId);
+    try {
+      const res = await api<{ data: { changes: VersionChange[] } }>(`/api/findings/${findingId}/versions/${versionId}`);
+      setVersionDiffs((prev) => ({ ...prev, [versionId]: res.data.changes || [] }));
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal memuat perubahan versi");
+      setExpandedVersionId(null);
+    } finally {
+      setDiffBusy(null);
+    }
+  }
+
   function restoreVersion(versionId: string) {
     setConfirmState({
       title: "Pulihkan Versi Temuan",
@@ -663,8 +685,8 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                       )}
                       {(finding.verified_at || finding.closed_at) && (
                         <p className="text-xs text-slate-500">
-                          {finding.verified_at ? `Diverifikasi: ${fmtDate(finding.verified_at)}` : ""}
-                          {finding.closed_at ? ` · Ditutup: ${fmtDate(finding.closed_at)}` : ""}
+                          {finding.verified_at ? `Diverifikasi: ${fmtDate(finding.verified_at)}${finding.verified_by_nama ? ` oleh ${finding.verified_by_nama}` : ""}` : ""}
+                          {finding.closed_at ? ` · Ditutup: ${fmtDate(finding.closed_at)}${finding.closed_by_nama ? ` oleh ${finding.closed_by_nama}` : ""}` : ""}
                         </p>
                       )}
                     </div>
@@ -973,19 +995,56 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                       ) : (
                         <div className="divide-y divide-slate-900/10">
                           {versions.map((v) => (
-                            <div key={v.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                              <div className="min-w-0">
-                                <div className="text-xs text-slate-700">{v.reason || "Perubahan temuan"}</div>
-                                <div className="text-xs text-slate-500">{fmtDate(v.created_at)} · oleh {v.changed_by_nama || "sistem"}</div>
+                            <div key={v.id} className="py-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="text-xs text-slate-900">{v.reason || "Perubahan temuan"}</div>
+                                  <div className="text-xs text-slate-500">{fmtDate(v.created_at)} · oleh {v.changed_by_nama || "sistem"}</div>
+                                </div>
+                                <div className="flex flex-wrap gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => void toggleVersionDiff(v.id)}
+                                    disabled={diffBusy === v.id}
+                                    aria-expanded={expandedVersionId === v.id}
+                                    className="btn-secondary px-4"
+                                  >
+                                    {diffBusy === v.id ? "Memuat…" : expandedVersionId === v.id ? "Tutup perubahan" : "Lihat perubahan"}
+                                  </button>
+                                  {user.role === "Admin" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => restoreVersion(v.id)}
+                                      disabled={versionBusy === v.id}
+                                      className="btn-secondary px-4"
+                                    >
+                                      {versionBusy === v.id ? "Memulihkan..." : "Pulihkan"}
+                                    </button>
+                                  )}
+                                </div>
                               </div>
-                              {user.role === "Admin" && (
-                                <button
-                                  onClick={() => restoreVersion(v.id)}
-                                  disabled={versionBusy === v.id}
-                                  className="btn-secondary px-4"
-                                >
-                                  {versionBusy === v.id ? "Memulihkan..." : "Pulihkan"}
-                                </button>
+                              {expandedVersionId === v.id && (
+                                <div className="mt-2 rounded-lg border border-slate-900/10 bg-slate-900/[0.03] p-3" aria-label="Perubahan versi ini">
+                                  {diffBusy === v.id ? (
+                                    <p className="text-xs text-slate-500">Memuat perubahan…</p>
+                                  ) : (versionDiffs[v.id]?.length ?? 0) === 0 ? (
+                                    <p className="text-xs text-slate-500">Tidak ada perbedaan pada field yang dapat dipulihkan.</p>
+                                  ) : (
+                                    <ul className="space-y-2">
+                                      {(versionDiffs[v.id] ?? []).map((chg) => (
+                                        <li key={chg.field} className="text-xs">
+                                          <span className="font-bold text-slate-900">{chg.label}</span>
+                                          <span className="mt-0.5 block text-slate-500">
+                                            Saat ini: <span className="text-slate-700 whitespace-pre-wrap break-words">{chg.current}</span>
+                                          </span>
+                                          <span className="mt-0.5 block text-slate-400">
+                                            Versi ini: <span className="text-teal-700 whitespace-pre-wrap break-words">{chg.version}</span>
+                                          </span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </div>
                               )}
                             </div>
                           ))}
