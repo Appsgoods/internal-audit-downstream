@@ -8,7 +8,7 @@ import { notify } from "../lib/toast";
 import type { DashboardData, User } from "../types";
 import { useDisplaySettings, type DashSection } from "../lib/displaySettings";
 
-type ColorKey = "blue" | "red" | "amber" | "purple" | "green";
+type ColorKey = "teal" | "blue" | "red" | "violet" | "emerald";
 const SECTION_LABELS: Record<DashSection, string> = {
   banner: "Banner Overdue",
   kpi: "Kartu KPI",
@@ -18,11 +18,11 @@ const SECTION_LABELS: Record<DashSection, string> = {
 };
 
 const COLOR_MAP: Record<ColorKey, { icon: string; chip: string }> = {
-  blue: { icon: "text-blue-700", chip: "border-blue-400/25 bg-blue-400/10" },
-  red: { icon: "text-red-700", chip: "border-red-400/25 bg-red-400/10" },
-  amber: { icon: "text-amber-700", chip: "border-amber-400/25 bg-amber-400/10" },
-  purple: { icon: "text-purple-700", chip: "border-purple-400/25 bg-purple-400/10" },
-  green: { icon: "text-emerald-700", chip: "border-emerald-400/25 bg-emerald-400/10" },
+  teal: { icon: "text-teal-700", chip: "border-teal-200 bg-teal-50" },
+  blue: { icon: "text-blue-700", chip: "border-blue-200 bg-blue-50" },
+  red: { icon: "text-red-700", chip: "border-red-200 bg-red-50" },
+  violet: { icon: "text-violet-700", chip: "border-violet-200 bg-violet-50" },
+  emerald: { icon: "text-emerald-700", chip: "border-emerald-200 bg-emerald-50" },
 };
 
 const KPI_CARDS: {
@@ -33,11 +33,11 @@ const KPI_CARDS: {
   hint: string;
   filter: string;
 }[] = [
-  { key: "total", label: "Total Temuan", icon: "layers", color: "blue", hint: "Semua temuan aktif", filter: "" },
-  { key: "open", label: "Belum Closed", icon: "clock", color: "red", hint: "Masih dalam proses", filter: "status=open" },
-  { key: "overdue", label: "Overdue", icon: "alert", color: "amber", hint: "Lewat target tanggal, belum terverifikasi", filter: "status=overdue" },
-  { key: "waiting", label: "Menunggu Verifikasi", icon: "eye", color: "purple", hint: "Menunggu auditor", filter: "status=Menunggu%20Verifikasi" },
-  { key: "closed", label: "Closed", icon: "check", color: "green", hint: "Selesai diverifikasi", filter: "status=Closed" },
+  { key: "total", label: "Total Temuan", icon: "layers", color: "teal", hint: "Semua temuan aktif", filter: "" },
+  { key: "open", label: "Belum Closed", icon: "clock", color: "blue", hint: "Masih dalam proses", filter: "status=open" },
+  { key: "overdue", label: "Overdue", icon: "alert", color: "red", hint: "Lewat target tanggal, belum terverifikasi", filter: "status=overdue" },
+  { key: "waiting", label: "Menunggu Verifikasi", icon: "eye", color: "violet", hint: "Menunggu auditor", filter: "status=Menunggu%20Verifikasi" },
+  { key: "closed", label: "Closed", icon: "check", color: "emerald", hint: "Selesai diverifikasi", filter: "status=Closed" },
 ];
 
 
@@ -185,7 +185,7 @@ export default function Dashboard({ user }: { user: User }) {
 
       {/* OVERDUE ALERT */}
       {dashSections.banner && data.overdue_count > 0 && (
-        <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-5 py-4 flex items-center gap-3 text-sm">
+        <div className="rounded-xl bg-amber-50 border border-amber-200 px-5 py-4 flex items-center gap-3 text-sm">
           <AppIcon name="alert" className="h-6 w-6 shrink-0 text-amber-700" />
           <div className="flex-1 text-amber-900">
             <strong className="text-amber-800 font-bold">{data.overdue_count} tindakan</strong> melewati target tanggal dan belum terverifikasi.
@@ -208,7 +208,7 @@ export default function Dashboard({ user }: { user: User }) {
             <button
               key={kpi.key}
               onClick={() => navigate(`/findings${kpi.filter ? `?${kpi.filter}` : ""}`)}
-              className="group relative rounded-xl border border-slate-900/[0.08] bg-surface p-3.5 text-left shadow-panel transition-all duration-200 hover:-translate-y-0.5 hover:border-teal-500/40 sm:p-4"
+              className="group relative rounded-xl border border-slate-900/[0.08] bg-surface p-3.5 text-left shadow-panel transition-all duration-200 hover:-translate-y-0.5 hover:border-teal-200 sm:p-4"
             >
               <div className={`mb-3 flex h-9 w-9 items-center justify-center rounded-lg border ${c.chip} ${c.icon}`}>
                 <AppIcon name={kpi.icon} className="h-5 w-5" />
@@ -259,7 +259,7 @@ export default function Dashboard({ user }: { user: User }) {
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
                   {w.days_overdue > 0 && (
-                    <span className="text-xs font-bold px-2 py-1 rounded-full bg-red-500/20 text-red-700 border border-red-500/30">
+                    <span className="text-xs font-bold px-2 py-1 rounded-full bg-red-50 text-red-700 border border-red-200">
                       +{w.days_overdue} hari
                     </span>
                   )}
@@ -309,7 +309,7 @@ export default function Dashboard({ user }: { user: User }) {
                 <span className="font-bold text-teal-700 tabular-nums">{lastCutoffPct}%</span>
               </div>
               <div className="h-2.5 overflow-hidden rounded-full bg-slate-900/10">
-                <div className="h-full rounded-full bg-teal-400" style={{ width: `${lastCutoffPct}%` }} />
+                <div className="h-full rounded-full bg-teal-600" style={{ width: `${lastCutoffPct}%` }} />
               </div>
               <p className="mt-2 text-xs text-slate-500">{lastCutoff.not_followed_up} action plan belum follow-up pada snapshot ini.</p>
             </div>
@@ -323,9 +323,9 @@ export default function Dashboard({ user }: { user: User }) {
         action={
           monthlyCutoff.length > 0 ? (
             <div className="flex flex-wrap gap-2 print:hidden">
-              <div className="flex overflow-hidden rounded-xl border border-slate-900/10" role="group" aria-label="Jumlah periode cut-off">
-                <button type="button" aria-pressed={cutoffLimit === 6} onClick={() => changeCutoffLimit(6)} className={`min-h-[44px] px-3.5 text-sm font-bold transition-colors ${cutoffLimit === 6 ? "bg-teal-400 text-ink" : "text-slate-600 hover:bg-slate-900/10"}`}>6 Terakhir</button>
-                <button type="button" aria-pressed={cutoffLimit === 60} onClick={() => changeCutoffLimit(60)} className={`min-h-[44px] px-3.5 text-sm font-bold transition-colors ${cutoffLimit === 60 ? "bg-teal-400 text-ink" : "text-slate-600 hover:bg-slate-900/10"}`}>Semua</button>
+              <div className="flex overflow-hidden rounded-lg border border-slate-900/10" role="group" aria-label="Jumlah periode cut-off">
+                <button type="button" aria-pressed={cutoffLimit === 6} onClick={() => changeCutoffLimit(6)} className={`min-h-[44px] px-3.5 text-sm font-bold transition-colors ${cutoffLimit === 6 ? "bg-teal-700 text-white" : "text-slate-600 hover:bg-slate-900/10"}`}>6 Terakhir</button>
+                <button type="button" aria-pressed={cutoffLimit === 60} onClick={() => changeCutoffLimit(60)} className={`min-h-[44px] px-3.5 text-sm font-bold transition-colors ${cutoffLimit === 60 ? "bg-teal-700 text-white" : "text-slate-600 hover:bg-slate-900/10"}`}>Semua</button>
               </div>
               <button type="button" onClick={exportCutoffCsv} className="btn-primary px-4">Unduh CSV</button>
             </div>
@@ -385,7 +385,7 @@ export default function Dashboard({ user }: { user: User }) {
             items={[
               { label: "Open", value: data.findings.Open || 0, color: "bg-blue-500" },
               { label: "In Progress", value: data.findings["In Progress"] || 0, color: "bg-cyan-500" },
-              { label: "Menunggu Verifikasi", value: data.findings["Menunggu Verifikasi"] || 0, color: "bg-purple-500" },
+              { label: "Menunggu Verifikasi", value: data.findings["Menunggu Verifikasi"] || 0, color: "bg-violet-500" },
               { label: "Perlu Perbaikan", value: data.findings["Perlu Perbaikan"] || 0, color: "bg-amber-500" },
               { label: "Closed", value: data.findings.Closed || 0, color: "bg-emerald-500" },
             ]}
@@ -487,11 +487,11 @@ export default function Dashboard({ user }: { user: User }) {
                     title={`Lihat temuan ${p.nama}`}
                     className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-slate-900/[0.04]"
                   >
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-teal-400/30 bg-teal-400/10 text-xs font-bold tabular-nums text-teal-800">{i + 1}</span>
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-teal-200 bg-teal-50 text-xs font-bold tabular-nums text-teal-800">{i + 1}</span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-semibold text-slate-700">{p.nama}</span>
                       <span className="mt-1 block h-2 overflow-hidden rounded-full bg-slate-900/10">
-                        <span className="block h-full rounded-full bg-teal-400 transition-all duration-500" style={{ width: `${pct}%` }} />
+                        <span className="block h-full rounded-full bg-teal-600 transition-all duration-500" style={{ width: `${pct}%` }} />
                       </span>
                     </span>
                     <span className="shrink-0 text-right">
@@ -698,7 +698,7 @@ function CutoffReport({
             <div key={p.m.bulan} className="flex items-center gap-3 text-xs">
               <span className="w-10 shrink-0 font-semibold text-slate-600">{formatBulanSingkat(p.m.bulan)}</span>
               <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-900/10">
-                <span className="block h-full rounded-full bg-teal-400" style={{ width: `${p.p}%` }} />
+                <span className="block h-full rounded-full bg-teal-600" style={{ width: `${p.p}%` }} />
               </span>
               <span className="w-10 shrink-0 text-right tabular-nums text-teal-800">{p.p}%</span>
             </div>
@@ -720,12 +720,12 @@ function CutoffReport({
               <>
                 <path
                   d={`M ${pts[0].x} ${BASE} ${pts.map((p) => `L ${p.x} ${p.y}`).join(" ")} L ${pts[pts.length - 1].x} ${BASE} Z`}
-                  fill="rgba(45,212,191,0.12)"
+                  fill="rgba(13,148,136,0.10)"
                 />
                 <polyline
                   points={pts.map((p) => `${p.x},${p.y}`).join(" ")}
                   fill="none"
-                  stroke="#2DD4BF"
+                  stroke="#0D9488"
                   strokeWidth="3"
                   strokeLinejoin="round"
                   strokeLinecap="round"
@@ -735,7 +735,7 @@ function CutoffReport({
             <line x1={LEFT} y1={BASE} x2={RIGHT} y2={BASE} stroke="rgba(15,23,42,0.18)" strokeWidth="1.5" />
             {pts.map((p, i) => (
               <g key={p.m.bulan}>
-                <circle cx={p.x} cy={p.y} r="5" fill="#FFFFFF" stroke="#2DD4BF" strokeWidth="2.5" />
+                <circle cx={p.x} cy={p.y} r="5" fill="#FFFFFF" stroke="#0D9488" strokeWidth="2.5" />
                 {sorted.length <= 12 && (
                   <text x={p.x} y={Math.max(14, p.y - 12)} textAnchor="middle" fontSize="12" fontWeight="700" fill="#0F766E">{p.p}%</text>
                 )}
@@ -905,7 +905,7 @@ function SkeletonDashboard() {
 
 function ErrorState({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <div className="glass-panel rounded-xl p-6 text-red-800 border-red-500/30 bg-red-500/10 flex items-center justify-between">
+    <div className="glass-panel rounded-xl p-6 text-red-800 border-red-200 bg-red-50 flex items-center justify-between">
       <div className="flex items-center gap-3">
         <AppIcon name="alert" className="h-6 w-6 shrink-0 text-red-700" />
         <span className="font-semibold">{message}</span>

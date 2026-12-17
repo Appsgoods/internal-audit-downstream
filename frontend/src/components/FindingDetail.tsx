@@ -87,19 +87,19 @@ function EvidencePreview({ evidenceId, fileName, contentType }: { evidenceId: st
 }
 
 function activityDotClass(type: string): string {
-  if (type.startsWith("PIC_")) return "border-cyan-400/60 bg-cyan-500/40";
-  if (type.startsWith("AUDITOR_")) return "border-violet-400/60 bg-violet-500/40";
-  if (type.startsWith("EVIDENCE_")) return "border-amber-400/60 bg-amber-500/40";
-  return "border-teal-400/60 bg-teal-500/40";
+  if (type.startsWith("PIC_")) return "border-cyan-200 bg-cyan-500";
+  if (type.startsWith("AUDITOR_")) return "border-violet-200 bg-violet-500";
+  if (type.startsWith("EVIDENCE_")) return "border-amber-200 bg-amber-500";
+  return "border-teal-200 bg-teal-500";
 }
 
 const AVATAR_COLORS = [
-  "border-teal-500/50 bg-teal-100 text-slate-900",
-  "border-violet-500/50 bg-violet-100 text-slate-900",
-  "border-blue-500/50 bg-blue-100 text-slate-900",
-  "border-rose-500/50 bg-rose-900 text-slate-900",
-  "border-emerald-500/50 bg-emerald-100 text-slate-900",
-  "border-amber-500/50 bg-amber-100 text-slate-900",
+  "border-teal-200 bg-teal-100 text-teal-800",
+  "border-violet-200 bg-violet-100 text-violet-800",
+  "border-blue-200 bg-blue-100 text-blue-800",
+  "border-rose-200 bg-rose-100 text-rose-800",
+  "border-emerald-200 bg-emerald-100 text-emerald-800",
+  "border-amber-200 bg-amber-100 text-amber-800",
 ];
 
 /** Warna avatar deterministik dari nama — pengguna berbeda mudah dibedakan sekilas di diskusi. */
@@ -575,7 +575,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                   <div className="h-40 animate-pulse rounded-xl border border-slate-900/10 bg-slate-900/5" />
                 </div>
               ) : error ? (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-red-800">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-red-800">
                   <span>{error}</span>
                   <button type="button" onClick={loadData} className="btn-secondary px-4">Coba lagi</button>
                 </div>
@@ -587,7 +587,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                       <StatusPill text={finding.prioritas} kind="prioritas" title={priority.desc} />
                       <StatusPill text={finding.status} title={STATUS_HELP[finding.status] ?? undefined} />
                       {finding.risk_level && (
-                        <span className="inline-flex items-center whitespace-nowrap rounded-full border border-teal-500/40 bg-teal-500/10 px-3 py-1 text-xs font-bold text-teal-800">
+                        <span className="inline-flex items-center whitespace-nowrap rounded-full border border-teal-200 bg-teal-50 px-3 py-1 text-xs font-bold text-teal-800">
                           Risiko: {finding.risk_level}
                         </span>
                       )}
@@ -657,7 +657,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                         <p className="mt-1 whitespace-pre-wrap break-words text-slate-700">{finding.action_plan}</p>
                       </div>
                       {finding.revision_note && (
-                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-900">
+                        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
                           <strong className="font-bold">Catatan revisi terakhir:</strong> {finding.revision_note}
                         </div>
                       )}
@@ -672,7 +672,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
                   {/* Panel alur kerja */}
                   {canReview && (
-                    <section id="detail-verifikasi" className="scroll-mt-4 rounded-xl border border-teal-500/20 bg-teal-500/[0.04] p-5">
+                    <section id="detail-verifikasi" className="scroll-mt-4 rounded-xl border border-teal-200 bg-teal-50 p-4">
                       <h3 className="text-sm font-bold text-slate-900">Verifikasi Temuan</h3>
                       <p className="mt-1 text-xs text-slate-600">
                         Gunakan panel ini untuk memverifikasi dan menutup temuan, meminta revisi, atau menutup secara manual (Admin).
@@ -752,7 +752,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                       )}
                     </div>
                     {user.role === "PIC" && finding.status !== "Closed" && plans.length > 0 && (
-                      <div className="mb-4 rounded-xl border border-teal-400/25 bg-teal-400/[0.06] p-3.5 text-sm leading-relaxed text-teal-900">
+                      <div className="mb-4 rounded-xl border border-teal-200 bg-teal-50 p-3.5 text-sm leading-relaxed text-teal-900">
                         <strong className="font-bold">Langkah Anda: </strong>
                         Mulai / Proses → Unggah Bukti (dokumen/gambar maks. 10 MB, video/audio maks. 100 MB) → Kirim Verifikasi. Setelah itu auditor memeriksa bukti Anda.
                       </div>
@@ -764,7 +764,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                           <span className="tabular-nums text-slate-500">{verifiedCount} dari {plans.length} action plan terverifikasi</span>
                         </div>
                         <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-slate-900/10" role="progressbar" aria-valuenow={verifiedPct} aria-valuemin={0} aria-valuemax={100} aria-label="Progress verifikasi action plan">
-                          <div className="h-full rounded-full bg-teal-400 transition-all duration-500" style={{ width: `${verifiedPct}%` }} />
+                          <div className="h-full rounded-full bg-teal-600 transition-all duration-500" style={{ width: `${verifiedPct}%` }} />
                         </div>
                       </div>
                     )}
@@ -920,7 +920,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                           aria-label="Filter jenis aktivitas"
                           value={activityFilter}
                           onChange={(e) => setActivityFilter(e.target.value)}
-                          className="min-h-[44px] rounded-lg border border-slate-900/15 bg-slate-900/[0.05] px-3 py-2 text-sm text-slate-700 focus:outline-none focus:border-teal-500"
+                          className="min-h-[44px] rounded-lg border border-slate-900/15 bg-slate-900/[0.05] px-3 py-2 text-sm text-slate-700 focus:outline-none focus:border-teal-600"
                         >
                           <option value="semua">Semua jenis</option>
                           {activityTypes.map((type) => (

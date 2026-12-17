@@ -252,9 +252,9 @@ export default function FindingsImport({ user }: { user: User }) {
                 aria-hidden="true"
                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-sm font-bold ${
                   done
-                    ? "border-teal-400 bg-teal-400 text-ink"
+                    ? "border-teal-700 bg-teal-700 text-white"
                     : current
-                      ? "border-teal-400 bg-teal-400/10 text-teal-700"
+                      ? "border-teal-400 bg-teal-50 text-teal-700"
                       : "border-slate-900/15 text-slate-500"
                 }`}
               >
@@ -272,7 +272,7 @@ export default function FindingsImport({ user }: { user: User }) {
         onDragLeave={() => setDragOver(false)}
         onDrop={onDrop}
         className={`glass-panel rounded-xl border-2 border-dashed p-8 text-center transition-colors print:hidden ${
-          dragOver ? "border-teal-400 bg-teal-500/10" : "border-slate-900/15"
+          dragOver ? "border-teal-400 bg-teal-50" : "border-slate-900/15"
         }`}
       >
         <div className="flex justify-center text-teal-700 mb-2"><AppIcon name="upload" className="h-10 w-10" /></div>
@@ -328,7 +328,7 @@ export default function FindingsImport({ user }: { user: User }) {
               <span className="text-slate-700">Baris data terbaca: <strong className="text-slate-900">{parsed.dataRowCount}</strong></span>
             </div>
             {requiredMissing.length > 0 && (
-              <p role="alert" className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800">
+              <p role="alert" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
                 Kolom wajib berikut tidak terdeteksi di file: {requiredMissing.join(", ")}. Server akan menolak file
                 ini — gunakan Unduh Template agar formatnya persis.
               </p>
@@ -353,7 +353,7 @@ export default function FindingsImport({ user }: { user: User }) {
                         <td className="p-3 font-mono text-teal-700 text-xs">{def.dbColumn}</td>
                         <td className="p-3">
                           {def.required ? (
-                            <span className="px-2 py-0.5 rounded border text-xs font-bold bg-red-500/15 text-red-700 border-red-500/30">Wajib</span>
+                            <span className="px-2 py-0.5 rounded border text-xs font-bold bg-red-100 text-red-700 border-red-200">Wajib</span>
                           ) : (
                             <span className="text-slate-500 text-xs">Opsional</span>
                           )}
@@ -424,19 +424,19 @@ export default function FindingsImport({ user }: { user: User }) {
             <h3 className="text-slate-900 font-bold">Hasil Import</h3>
             {result.message && <p className="text-xs text-slate-600 mt-1">{result.message}</p>}
             <div className="grid grid-cols-2 gap-3 mt-4 lg:grid-cols-4">
-              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-center">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-center">
                 <div className="text-3xl font-bold text-emerald-700">{result.created}</div>
                 <div className="text-xs font-bold uppercase tracking-wide text-emerald-800 mt-1">Baru</div>
               </div>
-              <div className="rounded-xl border border-teal-500/30 bg-teal-500/10 p-4 text-center">
+              <div className="rounded-xl border border-teal-200 bg-teal-50 p-4 text-center">
                 <div className="text-3xl font-bold text-teal-700">{result.updated}</div>
                 <div className="text-xs font-bold uppercase tracking-wide text-teal-800 mt-1">Di-update</div>
               </div>
-              <div className="rounded-xl border border-violet-500/30 bg-violet-500/10 p-4 text-center">
+              <div className="rounded-xl border border-violet-200 bg-violet-50 p-4 text-center">
                 <div className="text-3xl font-bold text-violet-700">{result.plansCreated}</div>
                 <div className="text-xs font-bold uppercase tracking-wide text-violet-800 mt-1">Action Plan Dibuat</div>
               </div>
-              <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-center">
+              <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-center">
                 <div className="text-3xl font-bold text-red-700">{result.failed}</div>
                 <div className="text-xs font-bold uppercase tracking-wide text-red-800 mt-1">Gagal</div>
               </div>
@@ -461,7 +461,7 @@ export default function FindingsImport({ user }: { user: User }) {
           </div>
 
           {result.warnings.length > 0 && (
-            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
               <h4 className="text-sm font-bold text-amber-800">Peringatan ({result.warnings.length})</h4>
               <ul className="mt-2 space-y-1 text-xs text-amber-900 list-disc pl-5">
                 {result.warnings.map((w, i) => (

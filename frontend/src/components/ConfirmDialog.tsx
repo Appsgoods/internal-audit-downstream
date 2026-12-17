@@ -15,12 +15,12 @@ type ConfirmDialogProps = {
 };
 
 const TONE_CLASS: Record<NonNullable<ConfirmDialogProps["tone"]>, string> = {
-  danger: "bg-red-400 hover:bg-red-300 text-red-950",
+  danger: "bg-red-600 hover:bg-red-700 text-white",
   warning: "bg-amber-400 hover:bg-amber-300 text-ink",
-  primary: "bg-teal-400 hover:bg-teal-300 text-ink",
+  primary: "bg-teal-700 hover:bg-teal-800 text-white",
 };
 
-/** Modal konfirmasi dark-mode dengan dukungan tombol Esc dan status loading. */
+/** Modal konfirmasi standar dengan dukungan tombol Esc dan status loading. */
 export default function ConfirmDialog({
   open,
   title,

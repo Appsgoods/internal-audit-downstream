@@ -33,16 +33,16 @@ const TYPE_LABELS: Record<string, string> = {
 // Ikon + warna per jenis notifikasi agar deretan daftar terbaca sekilas,
 // bukan baris teks polos yang kaku.
 const TYPE_STYLE: Record<string, { icon: IconName; cls: string }> = {
-  OVERDUE: { icon: "alert", cls: "border-red-400/30 bg-red-400/10 text-red-700" },
-  DUE_SOON: { icon: "clock", cls: "border-amber-400/30 bg-amber-400/10 text-amber-700" },
-  SUBMISSION: { icon: "eye", cls: "border-purple-400/30 bg-purple-400/10 text-purple-700" },
-  VERIFIED: { icon: "check", cls: "border-emerald-400/30 bg-emerald-400/10 text-emerald-700" },
-  RETURNED: { icon: "chat", cls: "border-amber-400/30 bg-amber-400/10 text-amber-700" },
-  PLAN_ASSIGNED: { icon: "list", cls: "border-teal-400/30 bg-teal-400/10 text-teal-700" },
-  ASSIGNMENT: { icon: "list", cls: "border-teal-400/30 bg-teal-400/10 text-teal-700" },
-  FINDING_CLOSED: { icon: "shieldCheck", cls: "border-teal-400/30 bg-teal-400/10 text-teal-700" },
-  FINDING_REVISION: { icon: "fileText", cls: "border-blue-400/30 bg-blue-400/10 text-blue-700" },
-  FINDING_REOPENED: { icon: "history", cls: "border-violet-400/30 bg-violet-400/10 text-violet-700" },
+  OVERDUE: { icon: "alert", cls: "border-red-200 bg-red-50 text-red-700" },
+  DUE_SOON: { icon: "clock", cls: "border-amber-200 bg-amber-50 text-amber-700" },
+  SUBMISSION: { icon: "eye", cls: "border-violet-200 bg-violet-50 text-violet-700" },
+  VERIFIED: { icon: "check", cls: "border-emerald-200 bg-emerald-50 text-emerald-700" },
+  RETURNED: { icon: "chat", cls: "border-amber-200 bg-amber-50 text-amber-700" },
+  PLAN_ASSIGNED: { icon: "list", cls: "border-teal-200 bg-teal-50 text-teal-700" },
+  ASSIGNMENT: { icon: "list", cls: "border-teal-200 bg-teal-50 text-teal-700" },
+  FINDING_CLOSED: { icon: "shieldCheck", cls: "border-teal-200 bg-teal-50 text-teal-700" },
+  FINDING_REVISION: { icon: "fileText", cls: "border-blue-200 bg-blue-50 text-blue-700" },
+  FINDING_REOPENED: { icon: "history", cls: "border-violet-200 bg-violet-50 text-violet-700" },
 };
 const TYPE_DEFAULT = { icon: "bell" as IconName, cls: "border-slate-900/10 bg-slate-900/[0.05] text-slate-600" };
 
@@ -116,7 +116,7 @@ export default function Notifications() {
       </div>
 
       {error && (
-        <div role="alert" className="glass-panel flex items-center justify-between gap-3 rounded-xl border-red-500/30 bg-red-500/10 p-4 text-red-800">
+        <div role="alert" className="glass-panel flex items-center justify-between gap-3 rounded-xl border-red-200 bg-red-50 p-4 text-red-800">
           <span className="text-sm font-semibold">{error}</span>
           <button type="button" onClick={load} className="btn-secondary px-4">Coba Lagi</button>
         </div>
@@ -141,7 +141,7 @@ export default function Notifications() {
                   type="button"
                   onClick={() => openItem(n)}
                   className={`flex w-full cursor-pointer gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-slate-900/[0.05] ${
-                    n.is_read ? "" : "bg-teal-500/[0.06] shadow-[inset_2px_0_0_#2dd4bf]"
+                    n.is_read ? "" : "bg-teal-50 shadow-unread"
                   }`}
                 >
                   <span
@@ -157,7 +157,7 @@ export default function Notifications() {
                         {TYPE_LABELS[n.type] ?? n.type.replace(/_/g, " ")}
                       </span>
                       {!n.is_read && (
-                        <span className="rounded-full bg-teal-400 px-2 py-0.5 text-2xs font-bold text-ink">Baru</span>
+                        <span className="rounded-full bg-teal-700 px-2 py-0.5 text-2xs font-bold text-white">Baru</span>
                       )}
                       <span
                         className="ml-auto flex shrink-0 items-center gap-1 text-xs text-slate-500"

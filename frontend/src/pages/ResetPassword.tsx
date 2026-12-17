@@ -53,9 +53,9 @@ export default function ResetPassword() {
           Bila tautan sudah kedaluwarsa, minta tautan baru kepada Admin TI.
         </p>
 
-        {error && <div role="alert" className="mt-4 rounded-xl border border-red-400/40 bg-red-400/10 p-3.5 text-sm leading-relaxed text-red-900">{error}</div>}
+        {error && <div role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm leading-relaxed text-red-900">{error}</div>}
         {success && (
-          <div role="status" className="mt-4 rounded-xl border border-emerald-400/40 bg-emerald-400/10 p-3.5 text-sm leading-relaxed text-emerald-900">
+          <div role="status" className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm leading-relaxed text-emerald-900">
             {success}
             <div className="mt-3">
               <Link to="/login" className="inline-flex min-h-[44px] items-center font-bold text-teal-800 hover:underline">Kembali ke halaman masuk</Link>

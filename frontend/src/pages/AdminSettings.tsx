@@ -413,7 +413,7 @@ export default function AdminSettings({ user }: { user: User }) {
       <h2 className="sr-only">Manajemen Pengguna</h2>
 
       {error && (
-        <div className="p-4 bg-red-500/10 border border-red-500/30 text-red-800 rounded-xl">
+        <div className="p-4 bg-red-50 border border-red-200 text-red-800 rounded-xl">
           {error}
         </div>
       )}
@@ -529,8 +529,8 @@ export default function AdminSettings({ user }: { user: User }) {
                         <td className="px-4 py-3">
                           <span className={`px-2.5 py-1 rounded-full text-xs font-bold border ${
                             u.is_active === 1
-                              ? 'bg-emerald-500/20 text-emerald-700 border-emerald-500/30'
-                              : 'bg-amber-500/20 text-amber-700 border-amber-500/30'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-amber-50 text-amber-700 border-amber-200'
                           }`}>
                             {u.is_active === 1 ? "Aktif" : "Pending (Belum Disetujui)"}
                           </span>
@@ -542,7 +542,7 @@ export default function AdminSettings({ user }: { user: User }) {
                               onClick={() => void makeResetLink(u)}
                               disabled={resetBusyId !== null || u.is_active !== 1}
                               title={u.is_active === 1 ? "Buat tautan reset password untuk pengguna ini" : "Akun belum aktif"}
-                              className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-teal-700 transition-colors hover:bg-teal-400/10 disabled:text-slate-500 lg:min-h-[32px]"
+                              className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-teal-700 transition-colors hover:bg-teal-50 disabled:text-slate-500 lg:min-h-[32px]"
                             >
                               {resetBusyId === u.id ? "Membuat…" : "Tautan Reset"}
                             </button>
@@ -551,8 +551,8 @@ export default function AdminSettings({ user }: { user: User }) {
                               disabled={u.id === user.id}
                               className={`inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold transition-colors disabled:text-slate-500 lg:min-h-[32px] ${
                                 u.is_active === 1
-                                  ? 'text-red-700 hover:bg-red-400/10 hover:text-red-700'
-                                  : 'text-teal-700 hover:bg-teal-400/10 hover:text-teal-700'
+                                  ? 'text-red-700 hover:bg-red-50 hover:text-red-700'
+                                  : 'text-teal-700 hover:bg-teal-50 hover:text-teal-700'
                               }`}
                             >
                               {u.is_active === 1 ? "Nonaktifkan" : "Aktifkan Akun"}
@@ -688,7 +688,7 @@ export default function AdminSettings({ user }: { user: User }) {
                           <button
                             onClick={() => setDeleteTarget(row)}
                             disabled={evidenceBusy === row.id}
-                            className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-red-700 transition-colors hover:bg-red-400/10 hover:text-red-700 disabled:opacity-50"
+                            className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-red-700 transition-colors hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
                           >
                             {evidenceBusy === row.id ? "…" : "Hapus"}
                           </button>
@@ -736,7 +736,7 @@ export default function AdminSettings({ user }: { user: User }) {
       </section>
 
       {/* Zona Berbahaya — hapus semua temuan (arsip massal) */}
-      <section className="rounded-xl border border-red-500/40 bg-red-500/[0.04] p-5" aria-label="Zona berbahaya">
+      <section className="rounded-xl border border-red-200 bg-red-500/[0.04] p-5" aria-label="Zona berbahaya">
         <h3 className="font-bold text-red-700">Zona Berbahaya — Hapus Semua Temuan</h3>
         <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-600">
           Mengarsipkan <strong className="text-slate-900">seluruh temuan aktif beserta semua action plan-nya</strong> sekaligus.
@@ -763,7 +763,7 @@ export default function AdminSettings({ user }: { user: User }) {
           <div className="flex min-h-full items-center justify-center p-4">
             <form
               onSubmit={submitDeleteAll}
-              className="relative w-full max-w-md rounded-xl border border-red-500/40 bg-surface p-6 shadow-pop"
+              className="relative w-full max-w-md rounded-xl border border-red-200 bg-surface p-6 shadow-pop"
             >
               <h3 className="text-lg font-bold text-red-700">Hapus Semua Temuan?</h3>
               <p className="mt-2 text-sm leading-relaxed text-slate-600">
@@ -796,7 +796,7 @@ export default function AdminSettings({ user }: { user: User }) {
         <div className="fixed inset-0 z-[120] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Tautan reset password">
           <div className="fixed inset-0 bg-slate-900/45 backdrop-blur-sm" onClick={() => setResetLink(null)} />
           <div className="flex min-h-full items-center justify-center p-4">
-            <div className="relative w-full max-w-md rounded-xl border border-teal-400/30 bg-surface p-6 shadow-pop">
+            <div className="relative w-full max-w-md rounded-xl border border-teal-200 bg-surface p-6 shadow-pop">
               <h3 className="text-lg font-bold text-slate-900">Tautan Reset Password — {resetLink.nama}</h3>
               <p className="mt-2 text-sm leading-relaxed text-slate-600">
                 Bagikan tautan ini lewat kanal tepercaya milik Anda. Tautan hanya berlaku satu kali sampai{" "}

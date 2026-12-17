@@ -101,7 +101,7 @@ export default function App() {
     return (
       <div className="min-h-screen bg-app flex flex-col items-center justify-center gap-4 text-slate-800">
         {logoError ? (
-          <div className="h-16 w-16 rounded-xl border border-teal-500/40 bg-teal-500/10 flex items-center justify-center text-xl font-bold text-teal-700 animate-pulse">
+          <div className="h-16 w-16 rounded-xl border border-teal-200 bg-teal-50 flex items-center justify-center text-xl font-bold text-teal-700 animate-pulse">
             IA
           </div>
         ) : (

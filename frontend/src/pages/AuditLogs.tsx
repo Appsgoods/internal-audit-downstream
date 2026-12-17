@@ -97,7 +97,7 @@ export default function AuditLogs() {
       </form>
 
       {error && (
-        <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-700 flex items-center justify-between gap-3">
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 flex items-center justify-between gap-3">
           <span>{error}</span>
           <button type="button" onClick={loadLogs} className="underline font-bold whitespace-nowrap">Coba lagi</button>
         </div>

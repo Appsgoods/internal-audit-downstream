@@ -66,7 +66,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
       <aside className={`fixed lg:relative inset-y-0 left-0 z-50 w-[240px] bg-surface border-r border-slate-900/[0.08] flex flex-col transition-transform duration-300 print:hidden ${sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
         <div className="flex items-center gap-2.5 border-b border-slate-900/[0.08] px-4 py-3.5">
           {logoError ? (
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-teal-400/10 border border-teal-400/30 text-sm font-bold text-teal-700">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-teal-50 border border-teal-200 text-sm font-bold text-teal-700">
               IA
             </div>
           ) : (
@@ -102,7 +102,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
                       className={({ isActive }) =>
                         `flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-semibold transition-all duration-200 ${
                           isActive
-                            ? "bg-teal-400/10 text-teal-900 shadow-[inset_2px_0_0_#2dd4bf]"
+                            ? "bg-teal-50 text-teal-900 shadow-unread"
                             : "text-slate-600 hover:bg-slate-900/[0.06] hover:text-slate-900 hover:translate-x-0.5"
                         }`
                       }
@@ -119,7 +119,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
 
         <div className="border-t border-slate-900/[0.08] bg-slate-900/[0.04] p-3">
           <div className={`mb-3 flex items-center gap-2.5 px-1`}>
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-teal-400/40 bg-teal-400/10 text-xs font-bold text-teal-800">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-teal-200 bg-teal-50 text-xs font-bold text-teal-800">
               {initials}
             </div>
             <div className={`min-w-0 flex-1`}>
@@ -134,7 +134,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
           <button
             onClick={onLogout}
             title="Keluar"
-            className="btn-secondary w-full !border-red-400/30 !text-red-700 hover:!bg-red-400/10"
+            className="btn-secondary w-full !border-red-200 !bg-red-50 !text-red-700 hover:!bg-red-100"
           >
             <AppIcon name="logOut" className="h-4 w-4" />
             <span>Keluar</span>
@@ -287,7 +287,7 @@ function NotificationsBell() {
               <div className="flex min-w-0 items-center gap-2">
                 <span className="text-sm font-bold text-slate-900">Notifikasi</span>
                 {unread > 0 && (
-                  <span className="rounded-full bg-teal-400/15 px-2 py-0.5 text-2xs font-bold text-teal-700">
+                  <span className="rounded-full bg-teal-100 px-2 py-0.5 text-2xs font-bold text-teal-700">
                     {unread} baru
                   </span>
                 )}
@@ -296,7 +296,7 @@ function NotificationsBell() {
                 <button
                   onClick={markAll}
                   disabled={unread === 0 || marking}
-                  className="rounded-lg px-2 py-1.5 text-xs font-semibold text-teal-700 transition-colors hover:bg-teal-400/10 hover:text-teal-800 disabled:pointer-events-none disabled:text-slate-500"
+                  className="rounded-lg px-2 py-1.5 text-xs font-semibold text-teal-700 transition-colors hover:bg-teal-50 hover:text-teal-800 disabled:pointer-events-none disabled:text-slate-500"
                 >
                   {marking ? "Menandai…" : "Tandai semua"}
                 </button>
@@ -327,7 +327,7 @@ function NotificationsBell() {
                       type="button"
                       onClick={() => openItem(n)}
                       className={`flex w-full cursor-pointer px-3 py-2 text-left transition-colors hover:bg-slate-900/[0.05] ${
-                        n.is_read ? "" : "bg-teal-500/[0.06] shadow-[inset_2px_0_0_#2dd4bf]"
+                        n.is_read ? "" : "bg-teal-50 shadow-unread"
                       }`}
                     >
                       <span className="min-w-0 flex-1">
@@ -407,7 +407,7 @@ function PasswordModal({ onClose, onChanged }: { onClose: () => void; onChanged:
       <div className="flex min-h-full items-center justify-center p-4">
       <form ref={modalRef} onSubmit={submit} className="relative w-full max-w-md rounded-xl border border-slate-900/10 bg-surface p-5 shadow-pop space-y-4">
         <h3 className="text-base font-bold text-slate-900">Ganti Password</h3>
-        {error && <div role="alert" className="bg-red-400/10 border border-red-400/40 text-red-900 p-3 rounded-xl text-sm">{error}</div>}
+        {error && <div role="alert" className="bg-red-50 border border-red-200 text-red-900 p-3 rounded-xl text-sm">{error}</div>}
         <div>
           <label htmlFor="pw-current" className="field-label">Password Saat Ini</label>
           <input id="pw-current" required type="password" value={current} onChange={(e) => setCurrent(e.target.value)} className="field" autoComplete="current-password" />
