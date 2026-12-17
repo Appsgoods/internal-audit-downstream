@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { fmtDateTime, waktuRelatif } from "../lib/format";
 import { notify } from "../lib/toast";
-import AppIcon, { Spinner } from "../components/icons";
+import AppIcon, { Spinner, type IconName } from "../components/icons";
 import EmptyState from "../components/EmptyState";
 
 type NotificationItem = {
@@ -29,6 +29,22 @@ const TYPE_LABELS: Record<string, string> = {
   FINDING_REVISION: "Revisi temuan",
   FINDING_REOPENED: "Dibuka kembali",
 };
+
+// Ikon + warna per jenis notifikasi agar deretan daftar terbaca sekilas,
+// bukan baris teks polos yang kaku.
+const TYPE_STYLE: Record<string, { icon: IconName; cls: string }> = {
+  OVERDUE: { icon: "alert", cls: "border-red-400/30 bg-red-400/10 text-red-300" },
+  DUE_SOON: { icon: "clock", cls: "border-amber-400/30 bg-amber-400/10 text-amber-300" },
+  SUBMISSION: { icon: "eye", cls: "border-purple-400/30 bg-purple-400/10 text-purple-300" },
+  VERIFIED: { icon: "check", cls: "border-emerald-400/30 bg-emerald-400/10 text-emerald-300" },
+  RETURNED: { icon: "chat", cls: "border-amber-400/30 bg-amber-400/10 text-amber-300" },
+  PLAN_ASSIGNED: { icon: "list", cls: "border-teal-400/30 bg-teal-400/10 text-teal-300" },
+  ASSIGNMENT: { icon: "list", cls: "border-teal-400/30 bg-teal-400/10 text-teal-300" },
+  FINDING_CLOSED: { icon: "shieldCheck", cls: "border-teal-400/30 bg-teal-400/10 text-teal-300" },
+  FINDING_REVISION: { icon: "fileText", cls: "border-blue-400/30 bg-blue-400/10 text-blue-300" },
+  FINDING_REOPENED: { icon: "history", cls: "border-violet-400/30 bg-violet-400/10 text-violet-300" },
+};
+const TYPE_DEFAULT = { icon: "bell" as IconName, cls: "border-white/10 bg-white/[0.05] text-slate-300" };
 
 export default function Notifications() {
   const [items, setItems] = useState<NotificationItem[]>([]);
@@ -109,26 +125,49 @@ export default function Notifications() {
             desc={unreadOnly ? "Semua notifikasi sudah Anda baca. Hilangkan centang filter untuk melihat semuanya." : "Notifikasi tugas, pengingat jatuh tempo, dan hasil verifikasi akan muncul di sini."}
           />
         ) : (
-          <div className="divide-y divide-white/5">
-            {shown.map((n) => (
-              <button
-                key={n.id}
-                type="button"
-                onClick={() => void openItem(n)}
-                className={`block w-full px-5 py-4 text-left transition-colors hover:bg-white/5 ${n.is_read ? "" : "bg-teal-500/[0.06]"}`}
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-bold text-white">{n.title}</span>
-                  <span className="rounded-full border border-white/10 bg-white/[0.06] px-2 py-0.5 text-[11px] font-bold text-slate-300">
-                    {TYPE_LABELS[n.type] ?? n.type.replace(/_/g, " ")}
+          <div className="divide-y divide-white/[0.06]">
+            {shown.map((n) => {
+              const s = TYPE_STYLE[n.type] ?? TYPE_DEFAULT;
+              return (
+                <button
+                  key={n.id}
+                  type="button"
+                  onClick={() => void openItem(n)}
+                  className={`flex w-full gap-4 px-5 py-4 text-left transition-colors hover:bg-white/[0.05] ${
+                    n.is_read ? "" : "bg-teal-500/[0.06] shadow-[inset_2px_0_0_#2dd4bf]"
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${s.cls}`}
+                  >
+                    <AppIcon name={s.icon} className="h-5 w-5" />
                   </span>
-                  {!n.is_read && <span className="rounded-full bg-teal-400 px-2 py-0.5 text-[11px] font-bold text-ink">Baru</span>}
-                  <span className="ml-auto text-xs text-slate-400" title={fmtDateTime(n.created_at)}>{waktuRelatif(n.created_at)}</span>
-                </div>
-                <p className="mt-1 break-words text-sm leading-relaxed text-slate-300">{n.message}</p>
-                <p className="mt-1 flex items-center gap-1 text-xs text-slate-500"><AppIcon name="clock" className="h-3.5 w-3.5" />{fmtDateTime(n.created_at)}</p>
-              </button>
-            ))}
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-white">{n.title}</span>
+                      <span className={`rounded-full border px-2 py-0.5 text-[11px] font-bold ${s.cls}`}>
+                        {TYPE_LABELS[n.type] ?? n.type.replace(/_/g, " ")}
+                      </span>
+                      {!n.is_read && (
+                        <span className="rounded-full bg-teal-400 px-2 py-0.5 text-[11px] font-bold text-ink">Baru</span>
+                      )}
+                      <span
+                        className="ml-auto flex items-center gap-1 text-xs text-slate-400"
+                        title={fmtDateTime(n.created_at)}
+                      >
+                        <AppIcon name="clock" className="h-3.5 w-3.5" />
+                        {waktuRelatif(n.created_at)}
+                      </span>
+                    </span>
+                    <span className="mt-1 block break-words text-sm leading-relaxed text-slate-300">{n.message}</span>
+                    <span className="mt-1 block text-xs text-slate-500" title={fmtDateTime(n.created_at)}>
+                      {fmtDateTime(n.created_at)}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
           </div>
         )}
       </div>

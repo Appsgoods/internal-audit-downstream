@@ -3,33 +3,74 @@ import { createPortal } from "react-dom";
 import { TOAST_EVENT, type ToastPayload } from "../lib/toast";
 import AppIcon, { type IconName } from "./icons";
 
-type Toast = ToastPayload & { id: number };
+type Toast = ToastPayload & { id: number; leaving?: boolean; run: number };
 
-// Latar SOLID pekat (bukan tint transparan): toast melayang di atas konten/foto apa pun,
-// jadi teks harus selalu terbaca penuh tanpa bayang-bayang latar di belakangnya.
-const STYLES: Record<string, string> = {
-  success: "border-emerald-400/70 bg-emerald-950 text-emerald-50",
-  error: "border-red-400/70 bg-red-950 text-red-50",
-  info: "border-teal-400/60 bg-surface text-teal-50",
+const DURATION_MS = 6000;
+const MAX_TOASTS = 4;
+
+// Latar SOLID pekat per jenis (bukan tint transparan): toast melayang di atas
+// konten/foto apa pun, jadi teks harus selalu terbaca penuh — plus strip aksen,
+// label status, dan bar sisa waktu agar terasa hidup, bukan kaku.
+const KIND: Record<
+  string,
+  { label: string; card: string; accent: string; badge: string; labelCls: string; bar: string; icon: IconName }
+> = {
+  success: {
+    label: "Berhasil",
+    card: "border-emerald-400/60 bg-emerald-950",
+    accent: "bg-emerald-400",
+    badge: "border-emerald-400/40 bg-emerald-400/15 text-emerald-300",
+    labelCls: "text-emerald-300",
+    bar: "bg-emerald-400",
+    icon: "check",
+  },
+  error: {
+    label: "Gagal",
+    card: "border-red-400/60 bg-red-950",
+    accent: "bg-red-400",
+    badge: "border-red-400/40 bg-red-400/15 text-red-300",
+    labelCls: "text-red-300",
+    bar: "bg-red-400",
+    icon: "alert",
+  },
+  info: {
+    label: "Informasi",
+    card: "border-teal-400/50 bg-[#0d1626]",
+    accent: "bg-teal-400",
+    badge: "border-teal-400/40 bg-teal-400/15 text-teal-300",
+    labelCls: "text-teal-300",
+    bar: "bg-teal-400",
+    icon: "info",
+  },
 };
-
-const ICONS: Record<string, IconName> = { success: "check", error: "alert", info: "info" };
 
 export default function ToastHost() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const timersRef = useRef(new Map<number, number>());
+  const exitTimersRef = useRef(new Map<number, number>());
+
+  function remove(id: number) {
+    const exit = exitTimersRef.current.get(id);
+    if (exit) window.clearTimeout(exit);
+    exitTimersRef.current.delete(id);
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }
 
   function dismiss(id: number) {
     const timer = timersRef.current.get(id);
     if (timer) window.clearTimeout(timer);
     timersRef.current.delete(id);
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+    setToasts((prev) => prev.map((t) => (t.id === id ? { ...t, leaving: true } : t)));
+    exitTimersRef.current.set(id, window.setTimeout(() => remove(id), 260));
   }
 
+  // (Re)arm timer sekaligus restart progress bar via kenaikan `run`
+  // agar bar dan timer selalu sinkron setelah hover berakhir.
   function armTimer(id: number) {
     const existing = timersRef.current.get(id);
     if (existing) window.clearTimeout(existing);
-    timersRef.current.set(id, window.setTimeout(() => dismiss(id), 6000));
+    timersRef.current.set(id, window.setTimeout(() => dismiss(id), DURATION_MS));
+    setToasts((prev) => prev.map((t) => (t.id === id && !t.leaving ? { ...t, run: t.run + 1 } : t)));
   }
 
   useEffect(() => {
@@ -37,7 +78,17 @@ export default function ToastHost() {
       const detail = (event as CustomEvent<ToastPayload>).detail;
       if (!detail) return;
       const id = Date.now() + Math.random();
-      setToasts((prev) => [...prev, { ...detail, id }]);
+      setToasts((prev) => {
+        let next = [...prev, { ...detail, id, leaving: false, run: 0 }];
+        while (next.length > MAX_TOASTS) {
+          const dropped = next.shift();
+          if (!dropped) break;
+          const timer = timersRef.current.get(dropped.id);
+          if (timer) window.clearTimeout(timer);
+          timersRef.current.delete(dropped.id);
+        }
+        return next;
+      });
       armTimer(id);
     }
     window.addEventListener(TOAST_EVENT, onToast);
@@ -45,6 +96,8 @@ export default function ToastHost() {
       window.removeEventListener(TOAST_EVENT, onToast);
       for (const timer of timersRef.current.values()) window.clearTimeout(timer);
       timersRef.current.clear();
+      for (const timer of exitTimersRef.current.values()) window.clearTimeout(timer);
+      exitTimersRef.current.clear();
     };
   }, []);
 
@@ -52,29 +105,64 @@ export default function ToastHost() {
   // stacking context wrapper konten (animasi fadeIn) dan tidak tertutup drawer
   // Detail Temuan (portal z-100) maupun modal lain (maks. z-150).
   return createPortal(
-    <div className="fixed top-4 right-4 z-[300] flex w-[min(92vw,380px)] flex-col gap-2 pointer-events-none">
-      {toasts.map((t) => (
-        <div
-          key={t.id}
-          role="status"
-          onMouseEnter={() => { const timer = timersRef.current.get(t.id); if (timer) window.clearTimeout(timer); }}
-          onMouseLeave={() => armTimer(t.id)}
-          className={`pointer-events-auto flex items-start gap-3 rounded-xl border py-2 pl-4 pr-1 text-sm shadow-pop animate-fadeIn ${STYLES[t.kind] ?? STYLES.info}`}
-        >
-          <span className="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-white/15">
-            <AppIcon name={ICONS[t.kind] ?? "info"} className="h-3.5 w-3.5" />
-          </span>
-          <span className="min-w-0 flex-1 break-words py-1 font-medium">{t.message}</span>
-          <button
-            type="button"
-            onClick={() => dismiss(t.id)}
-            className="-mr-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-white/70 transition-colors hover:text-white"
-            aria-label="Tutup notifikasi"
+    <div
+      className="pointer-events-none fixed right-4 top-4 z-[300] flex w-[min(92vw,380px)] flex-col gap-2.5"
+      aria-label="Notifikasi sistem"
+    >
+      {toasts.map((t) => {
+        const k = KIND[t.kind] ?? KIND.info;
+        return (
+          <div
+            key={t.id}
+            role={t.kind === "error" ? "alert" : "status"}
+            onMouseEnter={() => {
+              if (t.leaving) return;
+              const timer = timersRef.current.get(t.id);
+              if (timer) window.clearTimeout(timer);
+              timersRef.current.delete(t.id);
+            }}
+            onMouseLeave={() => {
+              if (t.leaving) return;
+              armTimer(t.id);
+            }}
+            className={`pointer-events-auto group relative overflow-hidden rounded-xl border shadow-pop ${
+              t.leaving ? "animate-toastOut" : "animate-toastIn"
+            } ${k.card}`}
           >
-            <AppIcon name="x" className="h-4 w-4" />
-          </button>
-        </div>
-      ))}
+            <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-1 ${k.accent}`} />
+            <div className="flex items-start gap-3 py-3.5 pl-5 pr-2">
+              <span
+                aria-hidden="true"
+                className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${k.badge}`}
+              >
+                <AppIcon name={k.icon} className="h-[18px] w-[18px]" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className={`text-[11px] font-bold uppercase tracking-[0.14em] ${k.labelCls}`}>{k.label}</div>
+                <p className="mt-0.5 break-words text-sm leading-snug text-slate-100">{t.message}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => dismiss(t.id)}
+                aria-label="Tutup notifikasi"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/[0.08] hover:text-white"
+              >
+                <AppIcon name="x" className="h-4 w-4" />
+              </button>
+            </div>
+            {/* Bar sisa waktu — berhenti saat hover, sinkron dengan timer JS */}
+            <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[3px] bg-white/[0.08]">
+              <div
+                key={t.run}
+                className={`h-full origin-left animate-toastBar ${k.bar} ${
+                  t.leaving ? "[animation-play-state:paused]" : "group-hover:[animation-play-state:paused]"
+                }`}
+                style={{ animationDuration: `${DURATION_MS}ms` }}
+              />
+            </div>
+          </div>
+        );
+      })}
     </div>,
     document.body
   );

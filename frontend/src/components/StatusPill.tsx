@@ -42,7 +42,8 @@ export default function StatusPill({
         ? ROLE_STYLES[text] ?? "bg-slate-500/20 text-slate-200 border-slate-400/40"
         : STATUS_STYLES[text] ?? "bg-slate-500/20 text-slate-200 border-slate-400/40";
   return (
-    <span title={title} className={`inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-bold ${cls}`}>
+    <span title={title} className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-bold ${cls}`}>
+      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current opacity-75" />
       {text}
     </span>
   );

@@ -88,10 +88,10 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
                       end={item.end}
                       onClick={() => setSidebarOpen(false)}
                       className={({ isActive }) =>
-                        `flex min-h-[44px] items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-semibold transition-colors ${
+                        `flex min-h-[44px] items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-semibold transition-all duration-200 ${
                           isActive
                             ? "bg-teal-400/10 text-teal-100 shadow-[inset_2px_0_0_#2dd4bf]"
-                            : "text-slate-300 hover:bg-white/[0.05] hover:text-white"
+                            : "text-slate-300 hover:bg-white/[0.06] hover:text-white hover:translate-x-0.5"
                         }`
                       }
                     >
@@ -132,9 +132,9 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
 
       {/* Main Content Area */}
       <div className="app-main-col flex-1 flex flex-col min-w-0 relative z-10">
-        <header className="sticky top-0 z-30 flex min-h-[68px] items-center justify-between gap-3 border-b border-white/[0.06] bg-surface/95 px-4 py-2 print:hidden sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-30 flex min-h-[68px] items-center justify-between gap-3 border-b border-white/[0.06] bg-surface/95 px-4 py-2 backdrop-blur-md print:hidden sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
-            <button onClick={() => setSidebarOpen(true)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-white lg:hidden" aria-label="Buka menu"><AppIcon name="menu" className="h-5 w-5" /></button>
+            <button onClick={() => setSidebarOpen(true)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-white transition-all duration-150 hover:bg-white/[0.09] active:scale-[0.98] lg:hidden" aria-label="Buka menu"><AppIcon name="menu" className="h-5 w-5" /></button>
             <div className="min-w-0">
               <h1 className="truncate text-lg font-bold text-white lg:text-xl">{meta}</h1>
             </div>
@@ -194,12 +194,12 @@ function NotificationsBell() {
   return (
     <Link
       to="/notifications"
-      className="relative flex h-11 w-11 items-center justify-center rounded-xl bg-white/5 border border-white/10 text-slate-200 hover:bg-white/10 transition-colors"
+      className="relative flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-200 transition-all duration-150 hover:bg-white/[0.09] hover:text-white active:scale-[0.98]"
       aria-label={unread > 0 ? `Notifikasi, ${unread} belum dibaca` : "Notifikasi"}
     >
       <AppIcon name="bell" className="h-5 w-5" />
       {unread > 0 && (
-        <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-xs font-bold flex items-center justify-center">
+        <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-full border-2 border-surface bg-red-500 px-1 text-[10px] font-bold leading-none text-white shadow-[0_2px_6px_rgba(239,68,68,0.45)]">
           {unread > 99 ? "99+" : unread}
         </span>
       )}
