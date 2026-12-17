@@ -38,7 +38,7 @@ export default function ResetPassword() {
 
   return (
     <div className="bg-app flex min-h-screen items-center justify-center p-4">
-      <div className="glass-panel w-full max-w-md rounded-2xl p-7 sm:p-8">
+      <div className="glass-panel w-full max-w-md rounded-xl p-7 sm:p-8">
         <div className="mb-6 flex items-center gap-3">
           <img src="/assets/logo.png" alt="" className="h-11 w-11 shrink-0 object-contain" onError={(e) => { e.currentTarget.style.display = "none"; }} />
           <div>
@@ -77,7 +77,7 @@ export default function ResetPassword() {
               <label htmlFor="reset-confirm" className="field-label">Konfirmasi Password Baru</label>
               <input id="reset-confirm" required type="password" minLength={10} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className="field" autoComplete="new-password" placeholder="Ulangi password baru" />
             </div>
-            <button type="submit" disabled={loading} className="btn-primary min-h-[48px] w-full text-base">
+            <button type="submit" disabled={loading} className="btn-primary min-h-[44px] w-full text-base">
               {loading && <Spinner className="h-5 w-5" />}
               {loading ? "Memproses…" : "Simpan Password Baru"}
             </button>

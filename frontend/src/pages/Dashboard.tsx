@@ -132,11 +132,11 @@ export default function Dashboard({ user }: { user: User }) {
   }
 
   return (
-    <div className="dashboard-root space-y-6 animate-fadeIn">
+    <div className="dashboard-root space-y-5 animate-fadeIn">
       {/* Header halaman — ringkas, langsung ke data */}
       <section className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h2 className="text-2xl font-bold leading-tight text-slate-900">
+          <h2 className="text-xl font-bold leading-tight text-slate-900 lg:text-2xl">
             Selamat datang, {user.nama.split(" ")[0]}
           </h2>
           <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-500">
@@ -153,7 +153,7 @@ export default function Dashboard({ user }: { user: User }) {
       </section>
 
       {isSuperAdmin && showCustomize && (
-        <section className="glass-panel rounded-2xl p-5 print:hidden" aria-label="Atur tampilan dashboard">
+        <section className="glass-panel rounded-xl p-5 print:hidden" aria-label="Atur tampilan dashboard">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900">Atur Tampilan Dashboard (Super Admin)</h3>
             <button
@@ -208,15 +208,15 @@ export default function Dashboard({ user }: { user: User }) {
             <button
               key={kpi.key}
               onClick={() => navigate(`/findings${kpi.filter ? `?${kpi.filter}` : ""}`)}
-              className="group relative rounded-2xl border border-slate-900/[0.08] bg-surface p-4 text-left shadow-panel transition-all duration-200 hover:-translate-y-0.5 hover:border-teal-500/40 sm:p-5"
+              className="group relative rounded-xl border border-slate-900/[0.08] bg-surface p-3.5 text-left shadow-panel transition-all duration-200 hover:-translate-y-0.5 hover:border-teal-500/40 sm:p-4"
             >
-              <div className={`mb-4 flex h-10 w-10 items-center justify-center rounded-lg border ${c.chip} ${c.icon}`}>
+              <div className={`mb-3 flex h-9 w-9 items-center justify-center rounded-lg border ${c.chip} ${c.icon}`}>
                 <AppIcon name={kpi.icon} className="h-5 w-5" />
               </div>
-              <div className="text-xs font-bold uppercase tracking-[0.14em] text-slate-600">
+              <div className="text-2xs font-bold uppercase tracking-[0.12em] text-slate-500">
                 {kpiLabel(kpi.key, kpi.label)}
               </div>
-              <div className="mt-1.5 text-[32px] font-bold leading-none tabular-nums text-slate-900">
+              <div className="mt-1.5 text-3xl font-bold leading-none tabular-nums text-slate-900">
                 {kpiValue(kpi.key) || 0}
               </div>
               <div className="mt-2 text-xs leading-relaxed text-slate-500">{kpi.key === "waiting" && user.role !== "PIC" ? "Siap diperiksa Anda" : kpi.hint}</div>
@@ -298,7 +298,7 @@ export default function Dashboard({ user }: { user: User }) {
                 { label: "Terverifikasi", value: lastCutoff.verified },
               ].map((s) => (
                 <div key={s.label} className="rounded-xl border border-slate-900/10 bg-slate-900/[0.04] p-3">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{s.label}</div>
+                  <div className="text-2xs font-bold uppercase tracking-wider text-slate-500">{s.label}</div>
                   <div className="mt-1 text-xl font-bold text-slate-900 tabular-nums">{s.value}</div>
                 </div>
               ))}
@@ -348,7 +348,7 @@ export default function Dashboard({ user }: { user: User }) {
 
       {/* ANALISIS & DISTRIBUSI — accordion agar monitoring harian tetap di atas; khusus Auditor/Admin */}
       {dashSections.analysis && !isPIC && (
-      <section className="glass-panel rounded-2xl" aria-label="Analisis dan distribusi">
+      <section className="glass-panel rounded-xl" aria-label="Analisis dan distribusi">
         <button
           type="button"
           onClick={() => setShowAnalysis((v) => !v)}
@@ -557,12 +557,12 @@ function Panel({
   children: ReactNode;
 }) {
   return (
-    <div className="glass-panel flex flex-col overflow-hidden rounded-2xl">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-slate-900/[0.08] px-5 py-4">
+    <div className="glass-panel flex flex-col overflow-hidden rounded-xl">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-slate-900/[0.08] px-4 py-3">
         <h3 className="text-sm font-bold text-slate-900">{title}</h3>
         {action}
       </div>
-      <div className="flex-1 p-5">{children}</div>
+      <div className="flex-1 p-4">{children}</div>
     </div>
   );
 }
@@ -668,21 +668,21 @@ function CutoffReport({
   ];
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-6">
       {/* KPI bulan terakhir */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.03] p-4">
-          <div className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Bulan Terakhir</div>
-          <div className="mt-1 text-[22px] font-bold leading-tight text-slate-900">{formatBulan(latest.bulan)}</div>
+        <div className="rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.03] p-3.5">
+          <div className="text-2xs font-bold uppercase tracking-[0.12em] text-slate-500">Bulan Terakhir</div>
+          <div className="mt-1 text-xl font-bold leading-tight text-slate-900 lg:text-2xl">{formatBulan(latest.bulan)}</div>
           <div className="mt-1 text-xs text-slate-500">dari {sorted.length} bulan snapshot</div>
         </div>
-        <div className="rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.03] p-4">
-          <div className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Terverifikasi</div>
+        <div className="rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.03] p-3.5">
+          <div className="text-2xs font-bold uppercase tracking-[0.12em] text-slate-500">Terverifikasi</div>
           <div className="mt-1 text-2xl font-bold tabular-nums text-emerald-700">{latestPct}%</div>
           <div className="mt-1 text-xs text-slate-500">{deltaLabel}</div>
         </div>
-        <div className="rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.03] p-4">
-          <div className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Total Action Plan</div>
+        <div className="rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.03] p-3.5">
+          <div className="text-2xs font-bold uppercase tracking-[0.12em] text-slate-500">Total Action Plan</div>
           <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900">{latest.total}</div>
           <div className="mt-1 text-xs text-slate-500">pada bulan terakhir</div>
         </div>
@@ -835,7 +835,7 @@ function CutoffReport({
                 );
                 return (
                   <tr key={m.bulan} className="transition-colors hover:bg-slate-900/[0.03]">
-                    <td className="p-4">
+                    <td className="px-4 py-3">
                       <button
                         type="button"
                         onClick={() => onOpen(m.bulan)}
@@ -845,13 +845,13 @@ function CutoffReport({
                         {formatBulan(m.bulan)}
                       </button>
                     </td>
-                    <td className="p-4 text-right">{numButton("", m.total, "text-slate-900", "Total action plan")}</td>
-                    <td className="hidden p-4 text-right md:table-cell">{numButton("followed", m.followed_up, "text-teal-700", "Sudah follow-up")}</td>
-                    <td className="hidden p-4 text-right md:table-cell">{numButton("not_followed", m.not_followed_up, "text-amber-700", "Belum follow-up")}</td>
-                    <td className="hidden p-4 text-right md:table-cell">{numButton("on_progress", m.on_progress, "text-blue-700", "Dalam proses")}</td>
-                    <td className="p-4 text-right">{numButton("verified", m.verified, "text-emerald-700", "Terverifikasi")}</td>
-                    <td className="p-4 text-right font-bold tabular-nums text-emerald-700">{pct}%</td>
-                    <td className="hidden p-4 text-right tabular-nums md:table-cell">
+                    <td className="px-4 py-3 text-right">{numButton("", m.total, "text-slate-900", "Total action plan")}</td>
+                    <td className="hidden px-4 py-3 text-right md:table-cell">{numButton("followed", m.followed_up, "text-teal-700", "Sudah follow-up")}</td>
+                    <td className="hidden px-4 py-3 text-right md:table-cell">{numButton("not_followed", m.not_followed_up, "text-amber-700", "Belum follow-up")}</td>
+                    <td className="hidden px-4 py-3 text-right md:table-cell">{numButton("on_progress", m.on_progress, "text-blue-700", "Dalam proses")}</td>
+                    <td className="px-4 py-3 text-right">{numButton("verified", m.verified, "text-emerald-700", "Terverifikasi")}</td>
+                    <td className="px-4 py-3 text-right font-bold tabular-nums text-emerald-700">{pct}%</td>
+                    <td className="hidden px-4 py-3 text-right tabular-nums md:table-cell">
                       {deltaPoin === null ? (
                         <span className="text-slate-500">—</span>
                       ) : (
@@ -888,10 +888,10 @@ function formatBulan(period: string): string {
 function SkeletonDashboard() {
   return (
     <div className="space-y-6 animate-pulse">
-      <div className="h-36 rounded-2xl bg-slate-900/5 border border-slate-900/10" />
+      <div className="h-32 rounded-xl bg-slate-900/5 border border-slate-900/10" />
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
         {[...Array(5)].map((_, i) => (
-          <div key={i} className="h-36 rounded-2xl bg-slate-900/5 border border-slate-900/10" />
+          <div key={i} className="h-32 rounded-xl bg-slate-900/5 border border-slate-900/10" />
         ))}
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">

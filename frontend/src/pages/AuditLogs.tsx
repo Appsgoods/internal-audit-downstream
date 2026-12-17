@@ -57,7 +57,7 @@ export default function AuditLogs() {
   }, [loadLogs]);
 
   return (
-    <div className="space-y-6 animate-fadeIn">
+    <div className="space-y-5 animate-fadeIn">
       <div className="flex flex-wrap justify-between items-center gap-3">
         <h2 className="sr-only">Jejak Audit</h2>
         <div className="flex flex-wrap items-center gap-3">
@@ -67,7 +67,7 @@ export default function AuditLogs() {
 
       <form
         onSubmit={(e) => { e.preventDefault(); setPage(1); setAppliedQ(q.trim()); }}
-        className="glass-panel flex flex-wrap items-end gap-3 rounded-2xl p-4"
+        className="glass-panel flex flex-wrap items-end gap-3 rounded-xl p-3.5"
         role="search"
       >
         <div className="min-w-[220px] flex-1">
@@ -103,7 +103,7 @@ export default function AuditLogs() {
         </div>
       )}
 
-      <div className="glass-panel overflow-hidden rounded-2xl">
+      <div className="glass-panel overflow-hidden rounded-xl">
         {loading ? (
           <div className="flex items-center justify-center gap-2 p-10 text-slate-600"><Spinner className="h-5 w-5 text-teal-700" />Memuat log…</div>
         ) : (
@@ -121,20 +121,20 @@ export default function AuditLogs() {
               <tbody className="divide-y divide-slate-900/10">
                 {logs.map((log) => (
                   <tr key={log.id} className="hover:bg-slate-900/5">
-                    <td className="whitespace-nowrap p-4 text-slate-600"><span title={fmtDateTime(log.created_at)}>{waktuRelatif(log.created_at)}</span><span className="block text-xs text-slate-500">{fmtDateTime(log.created_at)}</span></td>
-                    <td className="p-4 text-slate-700"><strong>{log.user_nama}</strong> <StatusPill text={log.user_role} kind="role" /></td>
-                    <td className="p-4"><span className="inline-flex whitespace-nowrap rounded-md border border-slate-900/10 bg-slate-900/[0.04] px-2 py-1 text-xs font-bold text-teal-700">{log.action}</span></td>
-                    <td className="p-4">
+                    <td className="whitespace-nowrap px-4 py-3 text-slate-600"><span title={fmtDateTime(log.created_at)}>{waktuRelatif(log.created_at)}</span><span className="block text-xs text-slate-500">{fmtDateTime(log.created_at)}</span></td>
+                    <td className="px-4 py-3 text-slate-700"><strong>{log.user_nama}</strong> <StatusPill text={log.user_role} kind="role" /></td>
+                    <td className="px-4 py-3"><span className="inline-flex whitespace-nowrap rounded-md border border-slate-900/10 bg-slate-900/[0.04] px-2 py-1 text-xs font-bold text-teal-700">{log.action}</span></td>
+                    <td className="px-4 py-3">
                       {log.finding_no_laporan || log.finding_judul ? (
                         <>
-                          {log.finding_no_laporan && <div className="font-mono text-[11px] text-teal-700">{log.finding_no_laporan}</div>}
+                          {log.finding_no_laporan && <div className="font-mono text-2xs text-teal-700">{log.finding_no_laporan}</div>}
                           {log.finding_judul && <div className="max-w-[260px] truncate text-xs text-slate-700" title={log.finding_judul}>{log.finding_judul}</div>}
                         </>
                       ) : (
                         <span className="text-slate-500">—</span>
                       )}
                     </td>
-                    <td className="p-4 text-slate-600">{log.details}</td>
+                    <td className="px-4 py-3 text-slate-600">{log.details}</td>
                   </tr>
                 ))}
                 {logs.length === 0 && <tr><td colSpan={5} className="p-6 text-center text-slate-500">Belum ada aktivitas.</td></tr>}

@@ -400,7 +400,7 @@ export default function FindingsList({ user }: { user: User }) {
   const activeFilterCount = [status, prioritas, planStatus, due, cutoff, picId, tipeRisiko, namaPt, riskLevel].filter(Boolean).length;
 
   return (
-    <div className="space-y-6 animate-fadeIn">
+    <div className="space-y-5 animate-fadeIn">
       {/* Header */}
       <div className="flex flex-wrap justify-between items-center gap-2">
         <h2 className="sr-only">{showArchived ? "Arsip Temuan" : "Daftar Temuan"}</h2>
@@ -492,7 +492,7 @@ export default function FindingsList({ user }: { user: User }) {
       </div>
 
       {canDelete && selectedIds.size > 0 && (
-        <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl border-teal-400/30 p-4" role="region" aria-label="Aksi temuan terpilih">
+        <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-xl border-teal-400/30 p-4" role="region" aria-label="Aksi temuan terpilih">
           <p className="text-sm font-bold text-slate-900">
             {selectedIds.size} temuan terpilih <span className="font-normal text-slate-500">(halaman ini, Super Admin)</span>
           </p>
@@ -514,7 +514,7 @@ export default function FindingsList({ user }: { user: User }) {
       )}
 
       {isSuperAdmin && showColPanel && (
-        <section className="glass-panel rounded-2xl p-4" aria-label="Atur kolom tabel temuan">
+        <section className="glass-panel rounded-xl p-4" aria-label="Atur kolom tabel temuan">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900">Atur Kolom Tabel (Super Admin)</h3>
             <button
@@ -550,7 +550,7 @@ export default function FindingsList({ user }: { user: User }) {
       )}
 
       {/* Search & Filter Bar */}
-      <form onSubmit={handleSearch} className="glass-panel flex flex-col gap-3 rounded-2xl p-4" role="search">
+      <form onSubmit={handleSearch} className="glass-panel flex flex-col gap-3 rounded-xl p-3.5" role="search">
        <div className="flex flex-col gap-3 md:flex-row md:items-end">
         <div className="flex-1">
           <label htmlFor="findings-search" className="field-label">Cari Temuan</label>
@@ -720,13 +720,13 @@ export default function FindingsList({ user }: { user: User }) {
       {/* Kartu temuan untuk smartphone — tabel penuh tetap dipakai mulai md */}
       <div className="space-y-3 md:hidden">
         {loading ? (
-          <div className="glass-panel space-y-2 rounded-2xl p-4" aria-busy="true" aria-label="Memuat temuan">
+          <div className="glass-panel space-y-2 rounded-xl p-3.5" aria-busy="true" aria-label="Memuat temuan">
             <div className="h-4 animate-pulse rounded bg-slate-900/5" />
             <div className="h-4 w-2/3 animate-pulse rounded bg-slate-900/5" />
             <div className="h-4 w-1/3 animate-pulse rounded bg-slate-900/5" />
           </div>
         ) : items.length === 0 ? (
-          <div className="glass-panel rounded-2xl p-6 text-center text-sm text-slate-600">
+          <div className="glass-panel rounded-xl p-6 text-center text-sm text-slate-600">
             Tidak ada temuan yang ditemukan.
             {canCreate && !showArchived && (
               <div className="mt-3 flex flex-wrap justify-center gap-2">
@@ -737,7 +737,7 @@ export default function FindingsList({ user }: { user: User }) {
           </div>
         ) : (
           items.map((f) => (
-            <article key={f.id} className="glass-panel rounded-2xl p-4">
+            <article key={f.id} className="glass-panel rounded-xl p-3.5">
               <div className="flex items-start justify-between gap-3">
                 {canDelete && (
                   <label className="-ml-1 flex min-h-[44px] shrink-0 items-center pr-1">
@@ -771,14 +771,14 @@ export default function FindingsList({ user }: { user: User }) {
                 <span className="flex shrink-0 gap-1">
                   {showArchived ? (
                     canDelete && (
-                      <button onClick={() => handleRestore(f.id)} className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-emerald-700 transition-colors hover:bg-emerald-400/10 lg:min-h-[36px]">Pulihkan</button>
+                      <button onClick={() => handleRestore(f.id)} className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-emerald-700 transition-colors hover:bg-emerald-400/10 lg:min-h-[32px]">Pulihkan</button>
                     )
                   ) : (
                     <>
                       {canCreate && (
-                        <button onClick={() => handleEdit(f.id)} className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-amber-700 transition-colors hover:bg-amber-400/10 lg:min-h-[36px]">Edit</button>
+                        <button onClick={() => handleEdit(f.id)} className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-amber-700 transition-colors hover:bg-amber-400/10 lg:min-h-[32px]">Edit</button>
                       )}
-                      <button onClick={() => openFinding(f.id)} className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-teal-700 transition-colors hover:bg-teal-400/10 lg:min-h-[36px]">Detail</button>
+                      <button onClick={() => openFinding(f.id)} className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-teal-700 transition-colors hover:bg-teal-400/10 lg:min-h-[32px]">Detail</button>
                     </>
                   )}
                 </span>
@@ -788,7 +788,7 @@ export default function FindingsList({ user }: { user: User }) {
         )}
       </div>
 
-      <div className="glass-panel hidden overflow-hidden rounded-2xl md:block">
+      <div className="glass-panel hidden overflow-hidden rounded-xl md:block">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-left text-sm">
             <thead className="border-b border-slate-900/[0.08] bg-slate-900/[0.03]">
@@ -831,7 +831,7 @@ export default function FindingsList({ user }: { user: User }) {
                 items.map((f) => (
                   <tr key={f.id} className={`hover:bg-slate-900/5 transition-colors ${selectedIds.has(f.id) ? "bg-teal-400/[0.06]" : ""}`}>
                     {canDelete && (
-                      <td className="p-4">
+                      <td className="px-4 py-3">
                         <input
                           type="checkbox"
                           className="h-6 w-6 accent-teal-400"
@@ -841,11 +841,11 @@ export default function FindingsList({ user }: { user: User }) {
                         />
                       </td>
                     )}
-                    <td className="p-4 font-mono text-teal-700">
+                    <td className="px-4 py-3 font-mono text-teal-700">
                       {f.no_laporan}<br/>
                       <span className="text-xs text-slate-600">{f.periode}</span>
                     </td>
-                    <td className="max-w-[340px] p-4 font-medium text-slate-800">
+                    <td className="max-w-[340px] px-4 py-3 font-medium text-slate-800">
                       <span className="line-clamp-2">{f.judul}</span>
                       <span className="mt-0.5 block text-xs text-slate-500">{f.nama_pt}</span>
                       {typeof f.plan_total === "number" && f.plan_total > 0 && (
@@ -859,12 +859,12 @@ export default function FindingsList({ user }: { user: User }) {
                       )}
                     </td>
                     {visibleCols.prioritas && (
-                      <td className="p-4">
+                      <td className="px-4 py-3">
                         <StatusPill text={f.prioritas} kind="prioritas" />
                       </td>
                     )}
                     {visibleCols.nilai && (
-                      <td className="p-4 text-right tabular-nums text-slate-700">
+                      <td className="px-4 py-3 text-right tabular-nums text-slate-700">
                         {Number(f.nilai_temuan || 0) > 0 ? (
                           <>Rp {Number(f.nilai_temuan).toLocaleString("id-ID")}</>
                         ) : (
@@ -872,16 +872,16 @@ export default function FindingsList({ user }: { user: User }) {
                         )}
                       </td>
                     )}
-                    <td className="p-4">
+                    <td className="px-4 py-3">
                       <StatusPill text={f.status} />
                     </td>
-                    <td className="p-4">
+                    <td className="px-4 py-3">
                       <div className="flex flex-wrap items-center justify-end gap-1">
                         {showArchived ? (
                           canDelete && (
                             <button
                               onClick={() => handleRestore(f.id)}
-                              className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-emerald-700 transition-colors hover:bg-emerald-400/10 lg:min-h-[36px]"
+                              className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-emerald-700 transition-colors hover:bg-emerald-400/10 lg:min-h-[32px]"
                             >
                               Pulihkan
                             </button>
@@ -890,7 +890,7 @@ export default function FindingsList({ user }: { user: User }) {
                           <>
                             <button
                               onClick={() => openFinding(f.id)}
-                              className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-teal-700 transition-colors hover:bg-teal-400/10 lg:min-h-[36px]"
+                              className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-teal-700 transition-colors hover:bg-teal-400/10 lg:min-h-[32px]"
                             >
                               Detail
                             </button>
@@ -898,14 +898,14 @@ export default function FindingsList({ user }: { user: User }) {
                               <>
                                 <button
                                   onClick={() => handleEdit(f.id)}
-                                  className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-amber-700 transition-colors hover:bg-amber-400/10 lg:min-h-[36px]"
+                                  className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-amber-700 transition-colors hover:bg-amber-400/10 lg:min-h-[32px]"
                                 >
                                   Edit
                                 </button>
                                 {canDelete && (
                                   <button
                                     onClick={() => handleDelete(f.id)}
-                                    className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-red-700 transition-colors hover:bg-red-400/10 lg:min-h-[36px]"
+                                    className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-red-700 transition-colors hover:bg-red-400/10 lg:min-h-[32px]"
                                   >
                                     Arsipkan
                                   </button>
@@ -924,7 +924,7 @@ export default function FindingsList({ user }: { user: User }) {
         </div>
         
         {/* Pagination */}
-        <div className="flex items-center justify-between gap-3 border-t border-slate-900/[0.08] bg-slate-900/[0.04] p-4">
+        <div className="flex items-center justify-between gap-3 border-t border-slate-900/[0.08] bg-slate-900/[0.04] px-4 py-3">
           <button
             disabled={page <= 1}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
@@ -1118,7 +1118,7 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
   const labelClass = "field-label";
 
   return (
-    <form onSubmit={submit} className="glass-panel p-6 rounded-xl grid md:grid-cols-2 gap-4 animate-fadeIn border-teal-500/30">
+    <form onSubmit={submit} className="glass-panel p-5 rounded-xl grid md:grid-cols-2 gap-4 animate-fadeIn border-teal-500/30">
       <div className="md:col-span-2">
         <h3 className="text-slate-900 font-bold text-lg">{initialData ? "Edit Temuan" : "Tambah Temuan Baru"}</h3>
         {masterError && <p role="alert" className="mt-2 text-sm text-red-700">{masterError}. Periksa koneksi atau hak akses data master.</p>}
@@ -1285,7 +1285,7 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
         </div>
       )}
       
-      <div className="sticky bottom-4 z-10 flex gap-3 rounded-2xl border border-slate-900/10 bg-surface p-3 shadow-pop md:col-span-2">
+      <div className="sticky bottom-4 z-10 flex gap-3 rounded-xl border border-slate-900/10 bg-surface p-3 shadow-pop md:col-span-2">
         <button type="submit" disabled={saving || !!masterError} className="btn-primary flex-1">
           {saving ? "Menyimpan…" : "Simpan Data"}
         </button>

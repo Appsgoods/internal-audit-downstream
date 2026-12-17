@@ -203,7 +203,7 @@ export default function FindingsImport({ user }: { user: User }) {
 
   if (!canImport) {
     return (
-      <div className="glass-panel rounded-2xl p-6 text-sm text-red-700" role="alert">
+      <div className="glass-panel rounded-xl p-6 text-sm text-red-700" role="alert">
         Halaman Import Temuan hanya untuk Auditor dan Admin.
       </div>
     );
@@ -212,7 +212,7 @@ export default function FindingsImport({ user }: { user: User }) {
   const previewFields = IMPORT_FIELD_DEFS.filter((d) => parsed?.headerTextByField[d.field]);
 
   return (
-    <div className="space-y-6 animate-fadeIn">
+    <div className="space-y-5 animate-fadeIn">
       <div className="flex flex-wrap justify-between items-center gap-2">
         <h2 className="sr-only">Import Temuan Massal</h2>
         <div className="flex flex-wrap gap-2">
@@ -271,7 +271,7 @@ export default function FindingsImport({ user }: { user: User }) {
         onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
         onDragLeave={() => setDragOver(false)}
         onDrop={onDrop}
-        className={`glass-panel rounded-2xl border-2 border-dashed p-8 text-center transition-colors print:hidden ${
+        className={`glass-panel rounded-xl border-2 border-dashed p-8 text-center transition-colors print:hidden ${
           dragOver ? "border-teal-400 bg-teal-500/10" : "border-slate-900/15"
         }`}
       >
@@ -321,7 +321,7 @@ export default function FindingsImport({ user }: { user: User }) {
       {/* Preview + mapping */}
       {parsed && (
         <div className="space-y-6">
-          <div className="glass-panel rounded-2xl p-5">
+          <div className="glass-panel rounded-xl p-5">
             <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
               <span className="text-slate-700">Sheet: <strong className="text-slate-900">{parsed.sheetName}</strong></span>
               <span className="text-slate-700">Baris header terdeteksi: <strong className="text-slate-900">{parsed.headerRowNumber}</strong></span>
@@ -366,7 +366,7 @@ export default function FindingsImport({ user }: { user: User }) {
             </div>
           </div>
 
-          <div className="glass-panel rounded-2xl overflow-hidden">
+          <div className="glass-panel rounded-xl overflow-hidden">
             <div className="px-5 py-3 border-b border-slate-900/10 bg-slate-900/[0.04] flex flex-wrap justify-between items-center gap-2">
               <span className="text-sm font-bold text-slate-900">Preview 10 Baris Pertama</span>
               <span className="text-xs text-slate-600">Total {parsed.dataRowCount} baris data terbaca dari file</span>
@@ -420,7 +420,7 @@ export default function FindingsImport({ user }: { user: User }) {
       {/* Hasil import */}
       {result && (
         <div className="space-y-4 animate-fadeIn">
-          <div className="glass-panel rounded-2xl p-5">
+          <div className="glass-panel rounded-xl p-5">
             <h3 className="text-slate-900 font-bold">Hasil Import</h3>
             {result.message && <p className="text-xs text-slate-600 mt-1">{result.message}</p>}
             <div className="grid grid-cols-2 gap-3 mt-4 lg:grid-cols-4">
@@ -472,7 +472,7 @@ export default function FindingsImport({ user }: { user: User }) {
           )}
 
           {result.failed > 0 && (
-            <div className="glass-panel rounded-2xl overflow-hidden">
+            <div className="glass-panel rounded-xl overflow-hidden">
               <div className="px-5 py-3 border-b border-slate-900/10 bg-slate-900/[0.04]">
                 <span className="text-sm font-bold text-slate-900">Baris Gagal ({result.failed})</span>
                 <span className="text-xs text-slate-600 ml-2">Perbaiki baris berikut pada file, lalu import ulang.</span>

@@ -61,8 +61,8 @@ export default function ConfirmDialog({
         onClick={() => { if (!busy) onCancel(); }}
       />
       <div className="flex min-h-full items-center justify-center p-4">
-      <div ref={dialogRef} className="relative w-full max-w-md rounded-2xl border border-slate-900/10 bg-surface p-6 shadow-pop animate-fadeIn">
-        <h3 id="confirm-dialog-title" className="text-lg font-bold text-slate-900">
+      <div ref={dialogRef} className="relative w-full max-w-md rounded-xl border border-slate-900/10 bg-surface p-5 shadow-pop animate-fadeIn">
+        <h3 id="confirm-dialog-title" className="text-base font-bold text-slate-900">
           {title}
         </h3>
         <p className="mt-2 text-sm text-slate-700 leading-relaxed">{message}</p>

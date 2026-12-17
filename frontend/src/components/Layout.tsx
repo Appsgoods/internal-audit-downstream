@@ -63,33 +63,33 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
       </a>
 
       {/* Sidebar */}
-      <aside className={`fixed lg:relative inset-y-0 left-0 z-50 w-[264px] bg-surface border-r border-slate-900/[0.08] flex flex-col transition-transform duration-300 print:hidden ${sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
-        <div className="py-4 px-5 flex items-center gap-3 border-b border-slate-900/[0.08]">
+      <aside className={`fixed lg:relative inset-y-0 left-0 z-50 w-[240px] bg-surface border-r border-slate-900/[0.08] flex flex-col transition-transform duration-300 print:hidden ${sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
+        <div className="flex items-center gap-2.5 border-b border-slate-900/[0.08] px-4 py-3.5">
           {logoError ? (
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-400/10 border border-teal-400/30 text-sm font-bold text-teal-700">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-teal-400/10 border border-teal-400/30 text-sm font-bold text-teal-700">
               IA
             </div>
           ) : (
             <img
               src="/assets/logo.png"
               alt="Logo"
-              className="h-10 w-10 shrink-0 object-contain"
+              className="h-9 w-9 shrink-0 object-contain"
               onError={() => setLogoError(true)}
             />
           )}
           <div className={`min-w-0`}>
-            <div className="text-slate-900 font-bold text-lg leading-tight tracking-wide">IA-DS</div>
-            <div className="text-xs uppercase tracking-[0.22em] font-bold leading-tight text-teal-700">Downstream</div>
+            <div className="text-base font-bold leading-tight tracking-wide text-slate-900">IA-DS</div>
+            <div className="text-2xs uppercase tracking-[0.18em] font-bold leading-tight text-teal-700">Downstream</div>
           </div>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-4" aria-label="Navigasi utama">
+        <nav className="flex-1 overflow-y-auto px-2.5 py-3" aria-label="Navigasi utama">
           {NAV_GROUPS.map((group) => {
             const items = NAV_ITEMS.filter((i) => i.group === group && i.roles.includes(user.role));
             if (items.length === 0) return null;
             return (
               <div key={group} className="mb-5 last:mb-0">
-                <div className={`px-2.5 pb-2 text-xs font-bold uppercase tracking-[0.18em] text-slate-500`}>
+                <div className={`px-2.5 pb-1.5 text-2xs font-bold uppercase tracking-[0.14em] text-slate-500`}>
                   {group}
                 </div>
                 <div className="space-y-1">
@@ -100,14 +100,14 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
                       end={item.end}
                       onClick={() => setSidebarOpen(false)}
                       className={({ isActive }) =>
-                        `flex min-h-[44px] items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-semibold transition-all duration-200 ${
+                        `flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-semibold transition-all duration-200 ${
                           isActive
                             ? "bg-teal-400/10 text-teal-900 shadow-[inset_2px_0_0_#2dd4bf]"
                             : "text-slate-600 hover:bg-slate-900/[0.06] hover:text-slate-900 hover:translate-x-0.5"
                         }`
                       }
                     >
-                      <AppIcon name={item.icon} className="h-5 w-5 shrink-0" />
+                      <AppIcon name={item.icon} className="h-[18px] w-[18px] shrink-0" />
                       <span>{item.label}</span>
                     </NavLink>
                   ))}
@@ -117,14 +117,14 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
           })}
         </nav>
 
-        <div className="border-t border-slate-900/[0.08] bg-slate-900/[0.04] p-4">
-          <div className={`mb-4 flex items-center gap-3 px-1`}>
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-teal-400/40 bg-teal-400/10 text-sm font-bold text-teal-800">
+        <div className="border-t border-slate-900/[0.08] bg-slate-900/[0.04] p-3">
+          <div className={`mb-3 flex items-center gap-2.5 px-1`}>
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-teal-400/40 bg-teal-400/10 text-xs font-bold text-teal-800">
               {initials}
             </div>
             <div className={`min-w-0 flex-1`}>
               <div className="truncate text-sm font-bold text-slate-900">{user.nama}</div>
-              <div className="truncate text-xs font-semibold uppercase tracking-widest text-teal-700">{user.role === "Admin" ? "Super Admin" : user.role}{user.departemen ? ` · ${user.departemen}` : ""}</div>
+              <div className="truncate text-2xs font-semibold uppercase tracking-wider text-teal-700">{user.role === "Admin" ? "Super Admin" : user.role}{user.departemen ? ` · ${user.departemen}` : ""}</div>
             </div>
           </div>
           <button onClick={() => setShowPassword(true)} className="btn-secondary mb-2 w-full" title="Ganti Password">
@@ -144,11 +144,11 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
 
       {/* Main Content Area */}
       <div className="app-main-col flex-1 flex flex-col min-w-0 relative z-10">
-        <header className="sticky top-0 z-30 flex min-h-[68px] items-center justify-between gap-3 border-b border-slate-900/[0.08] bg-surface/95 px-4 py-2 backdrop-blur-md print:hidden sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-30 flex min-h-[56px] items-center justify-between gap-3 border-b border-slate-900/[0.08] bg-surface/95 px-4 py-1.5 backdrop-blur-md print:hidden sm:px-5 lg:px-6">
           <div className="flex min-w-0 items-center gap-3">
-            <button onClick={() => setSidebarOpen(true)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-900/10 bg-slate-900/[0.04] text-slate-900 transition-all duration-150 hover:bg-slate-900/[0.09] active:scale-[0.98] lg:hidden" aria-label="Buka menu"><AppIcon name="menu" className="h-5 w-5" /></button>
+            <button onClick={() => setSidebarOpen(true)} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-slate-900/[0.04] text-slate-900 transition-all duration-150 hover:bg-slate-900/[0.09] active:scale-[0.98] lg:hidden" aria-label="Buka menu"><AppIcon name="menu" className="h-5 w-5" /></button>
             <div className="min-w-0">
-              <h1 className="truncate text-lg font-bold text-slate-900 lg:text-xl">{meta}</h1>
+              <h1 className="truncate text-base font-bold text-slate-900 lg:text-lg">{meta}</h1>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
@@ -157,7 +157,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
         </header>
 
         <main id="konten-utama" tabIndex={-1} className="flex-1 overflow-y-auto outline-none">
-          <div key={location.pathname} className="animate-fadeIn mx-auto w-full max-w-[1440px] p-4 sm:p-6 lg:p-8">
+          <div key={location.pathname} className="animate-fadeIn mx-auto w-full max-w-[1440px] p-4 sm:p-5 lg:p-6">
             {children}
           </div>
         </main>
@@ -259,7 +259,7 @@ function NotificationsBell() {
     <div className="relative">
       <button
         onClick={toggle}
-        className="relative flex h-11 w-11 items-center justify-center rounded-xl border border-slate-900/10 bg-slate-900/[0.04] text-slate-700 transition-all duration-150 hover:bg-slate-900/[0.09] hover:text-slate-900 active:scale-[0.98]"
+        className="relative flex h-10 w-10 items-center justify-center rounded-lg border border-slate-900/10 bg-slate-900/[0.04] text-slate-700 transition-all duration-150 hover:bg-slate-900/[0.09] hover:text-slate-900 active:scale-[0.98]"
         aria-label={unread > 0 ? `Notifikasi, ${unread} belum dibaca` : "Notifikasi"}
         aria-expanded={open}
         aria-haspopup="true"
@@ -267,7 +267,7 @@ function NotificationsBell() {
       >
         <AppIcon name="bell" className={`h-5 w-5 transition-transform duration-200 ${open ? "rotate-12" : ""}`} />
         {unread > 0 && (
-          <span className="absolute -right-1 -top-1 flex h-[17px] min-w-[17px] items-center justify-center rounded-full border-2 border-surface bg-red-500 px-0.5 text-[10px] font-bold leading-none text-[#FFFFFF]">
+          <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-surface bg-red-500 px-0.5 text-2xs font-bold leading-none text-[#FFFFFF]">
             {unread > 99 ? "99+" : unread}
           </span>
         )}
@@ -281,13 +281,13 @@ function NotificationsBell() {
             id="lonceng-notifikasi-panel"
             role="dialog"
             aria-label="Notifikasi terbaru"
-            className="absolute right-0 z-50 mt-2 w-[min(92vw,21rem)] overflow-hidden rounded-2xl border border-slate-900/10 bg-surface shadow-pop animate-dropIn"
+            className="absolute right-0 z-50 mt-2 w-[min(92vw,21rem)] overflow-hidden rounded-xl border border-slate-900/10 bg-surface shadow-pop animate-dropIn"
           >
-            <div className="flex items-center justify-between gap-2 border-b border-slate-900/[0.08] bg-slate-900/[0.03] px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-900/[0.08] bg-slate-900/[0.03] px-3 py-2">
               <div className="flex min-w-0 items-center gap-2">
                 <span className="text-sm font-bold text-slate-900">Notifikasi</span>
                 {unread > 0 && (
-                  <span className="rounded-full bg-teal-400/15 px-2 py-0.5 text-[11px] font-bold text-teal-700">
+                  <span className="rounded-full bg-teal-400/15 px-2 py-0.5 text-2xs font-bold text-teal-700">
                     {unread} baru
                   </span>
                 )}
@@ -326,17 +326,17 @@ function NotificationsBell() {
                       key={n.id}
                       type="button"
                       onClick={() => openItem(n)}
-                      className={`flex w-full cursor-pointer px-3.5 py-2.5 text-left transition-colors hover:bg-slate-900/[0.05] ${
+                      className={`flex w-full cursor-pointer px-3 py-2 text-left transition-colors hover:bg-slate-900/[0.05] ${
                         n.is_read ? "" : "bg-teal-500/[0.06] shadow-[inset_2px_0_0_#2dd4bf]"
                       }`}
                     >
                       <span className="min-w-0 flex-1">
                         <span className="flex items-start gap-2">
-                          <span className="flex-1 text-[13px] font-bold leading-snug text-slate-800">{n.title}</span>
+                          <span className="flex-1 text-sm font-bold leading-snug text-slate-800">{n.title}</span>
                           {!n.is_read && <span aria-label="Belum dibaca" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-teal-400" />}
                         </span>
-                        <span className="mt-0.5 block break-words text-[13px] leading-snug text-slate-500 line-clamp-2">{n.message}</span>
-                        <span className="mt-1 flex items-center gap-1 text-[11px] text-slate-500" title={fmtDateTime(n.created_at)}>
+                        <span className="mt-0.5 block break-words text-sm leading-snug text-slate-500 line-clamp-2">{n.message}</span>
+                        <span className="mt-1 flex items-center gap-1 text-2xs text-slate-500" title={fmtDateTime(n.created_at)}>
                           <AppIcon name="clock" className="h-3 w-3" />
                           {waktuRelatif(n.created_at)}
                         </span>
@@ -405,8 +405,8 @@ function PasswordModal({ onClose, onChanged }: { onClose: () => void; onChanged:
     <div className="fixed inset-0 z-[120] overflow-y-auto print:hidden" role="dialog" aria-modal="true" aria-label="Ganti Password">
       <div className="fixed inset-0 bg-slate-900/45 backdrop-blur-sm" onClick={() => { if (!saving) onClose(); }} />
       <div className="flex min-h-full items-center justify-center p-4">
-      <form ref={modalRef} onSubmit={submit} className="relative w-full max-w-md rounded-2xl border border-slate-900/10 bg-surface p-6 shadow-pop space-y-4">
-        <h3 className="text-slate-900 font-bold text-lg">Ganti Password</h3>
+      <form ref={modalRef} onSubmit={submit} className="relative w-full max-w-md rounded-xl border border-slate-900/10 bg-surface p-5 shadow-pop space-y-4">
+        <h3 className="text-base font-bold text-slate-900">Ganti Password</h3>
         {error && <div role="alert" className="bg-red-400/10 border border-red-400/40 text-red-900 p-3 rounded-xl text-sm">{error}</div>}
         <div>
           <label htmlFor="pw-current" className="field-label">Password Saat Ini</label>

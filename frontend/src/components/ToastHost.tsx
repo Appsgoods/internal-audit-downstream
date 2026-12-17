@@ -140,8 +140,8 @@ export default function ToastHost() {
                 <AppIcon name={k.icon} className="h-4 w-4" />
               </span>
               <div className="min-w-0 flex-1">
-                <div className={`text-[10px] font-bold uppercase tracking-[0.12em] ${k.labelCls}`}>{k.label}</div>
-                <p className="mt-0.5 break-words text-[13px] leading-snug text-slate-800">{t.message}</p>
+                <div className={`text-2xs font-bold uppercase tracking-[0.1em] ${k.labelCls}`}>{k.label}</div>
+                <p className="mt-0.5 break-words text-sm leading-snug text-slate-800">{t.message}</p>
               </div>
               <button
                 type="button"

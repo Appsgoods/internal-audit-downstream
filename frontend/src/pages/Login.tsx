@@ -113,7 +113,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
           className="absolute inset-0 h-full w-full object-cover"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-deep via-deep/80 to-deep/60" />
-        <div className="relative z-10 flex min-h-full flex-col justify-between p-10 xl:p-14">
+        <div className="relative z-10 flex min-h-full flex-col justify-between p-8 xl:p-10">
           <div className="flex items-center justify-between gap-4">
             <BrandMark />
             <span className="rounded-full border border-white/25 bg-black/40 px-3 py-1 text-xs font-bold uppercase tracking-[0.18em] text-[#F1F5F9]">
@@ -153,7 +153,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
       {/* Panel form — latar solid, kontras terjaga */}
       <main className="flex min-h-screen items-center justify-center px-5 py-10 sm:px-10">
         <div className="w-full max-w-[420px]">
-          <div className="relative overflow-hidden rounded-2xl border border-slate-900/10 lg:hidden">
+          <div className="relative overflow-hidden rounded-xl border border-slate-900/10 lg:hidden">
             <img src="/assets/bg-factory.jpg" alt="" className="absolute inset-0 h-full w-full object-cover" />
             <div className="absolute inset-0 bg-gradient-to-t from-deep via-deep/85 to-deep/60" />
             <div className="relative p-5">
@@ -164,7 +164,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
             </div>
           </div>
 
-          <h2 className="mt-8 text-[28px] font-bold leading-tight text-slate-900">
+          <h2 className="mt-7 text-3xl font-bold leading-tight text-slate-900">
             {isRegister ? "Daftar Akun PIC" : "Selamat Datang"}
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-slate-600">
@@ -278,7 +278,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
               </div>
             </div>
 
-            <button type="submit" disabled={loading} className="btn-primary min-h-[48px] w-full text-base">
+            <button type="submit" disabled={loading} className="btn-primary min-h-[44px] w-full text-base">
               {loading && <Spinner className="h-5 w-5" />}
               {loading ? "Memproses…" : isRegister ? "Daftar sebagai PIC" : "Masuk"}
             </button>

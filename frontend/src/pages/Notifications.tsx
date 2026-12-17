@@ -98,7 +98,7 @@ export default function Notifications() {
   const shown = unreadOnly ? items.filter((n) => !n.is_read) : items;
 
   return (
-    <div className="space-y-6 animate-fadeIn">
+    <div className="space-y-5 animate-fadeIn">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="sr-only">Pusat Notifikasi</h2>
@@ -116,13 +116,13 @@ export default function Notifications() {
       </div>
 
       {error && (
-        <div role="alert" className="glass-panel flex items-center justify-between gap-3 rounded-2xl border-red-500/30 bg-red-500/10 p-4 text-red-800">
+        <div role="alert" className="glass-panel flex items-center justify-between gap-3 rounded-xl border-red-500/30 bg-red-500/10 p-4 text-red-800">
           <span className="text-sm font-semibold">{error}</span>
           <button type="button" onClick={load} className="btn-secondary px-4">Coba Lagi</button>
         </div>
       )}
 
-      <div className="glass-panel overflow-hidden rounded-2xl">
+      <div className="glass-panel overflow-hidden rounded-xl">
         {loading ? (
           <div className="flex items-center justify-center gap-2 p-10 text-slate-600"><Spinner className="h-5 w-5 text-teal-700" />Memuat notifikasi…</div>
         ) : shown.length === 0 ? (
@@ -140,24 +140,24 @@ export default function Notifications() {
                   key={n.id}
                   type="button"
                   onClick={() => openItem(n)}
-                  className={`flex w-full cursor-pointer gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-900/[0.05] ${
+                  className={`flex w-full cursor-pointer gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-slate-900/[0.05] ${
                     n.is_read ? "" : "bg-teal-500/[0.06] shadow-[inset_2px_0_0_#2dd4bf]"
                   }`}
                 >
                   <span
                     aria-hidden="true"
-                    className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${s.cls}`}
+                    className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${s.cls}`}
                   >
                     <AppIcon name={s.icon} className="h-4 w-4" />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="text-sm font-bold leading-snug text-slate-900">{n.title}</span>
-                      <span className={`rounded-full border px-2 py-0.5 text-[11px] font-bold ${s.cls}`}>
+                      <span className={`rounded-full border px-2 py-0.5 text-2xs font-bold ${s.cls}`}>
                         {TYPE_LABELS[n.type] ?? n.type.replace(/_/g, " ")}
                       </span>
                       {!n.is_read && (
-                        <span className="rounded-full bg-teal-400 px-2 py-0.5 text-[11px] font-bold text-ink">Baru</span>
+                        <span className="rounded-full bg-teal-400 px-2 py-0.5 text-2xs font-bold text-ink">Baru</span>
                       )}
                       <span
                         className="ml-auto flex shrink-0 items-center gap-1 text-xs text-slate-500"
@@ -167,7 +167,7 @@ export default function Notifications() {
                         {waktuRelatif(n.created_at)}
                       </span>
                     </span>
-                    <span className="mt-0.5 block break-words text-[13px] leading-snug text-slate-600">{n.message}</span>
+                    <span className="mt-0.5 block break-words text-sm leading-snug text-slate-600">{n.message}</span>
                   </span>
                 </button>
               );

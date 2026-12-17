@@ -20,8 +20,8 @@ const FindingsImport = lazy(() => import("./pages/FindingsImport"));
 function ImportFallback() {
   return (
     <div className="space-y-6" aria-label="Memuat halaman import">
-      <div className="h-32 animate-pulse rounded-2xl border border-slate-900/[0.08] bg-slate-900/[0.04]" />
-      <div className="h-64 animate-pulse rounded-2xl border border-slate-900/[0.08] bg-slate-900/[0.04]" />
+      <div className="h-32 animate-pulse rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.04]" />
+      <div className="h-64 animate-pulse rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.04]" />
     </div>
   );
 }
@@ -101,7 +101,7 @@ export default function App() {
     return (
       <div className="min-h-screen bg-app flex flex-col items-center justify-center gap-4 text-slate-800">
         {logoError ? (
-          <div className="h-16 w-16 rounded-2xl border border-teal-500/40 bg-teal-500/10 flex items-center justify-center text-xl font-bold text-teal-700 animate-pulse">
+          <div className="h-16 w-16 rounded-xl border border-teal-500/40 bg-teal-500/10 flex items-center justify-center text-xl font-bold text-teal-700 animate-pulse">
             IA
           </div>
         ) : (
