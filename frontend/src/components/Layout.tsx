@@ -1,10 +1,21 @@
 import { useEffect, useRef, useState, type ReactNode, type FormEvent } from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { api, setToken } from "../lib/api";
+import { fmtDateTime, waktuRelatif } from "../lib/format";
 import { useFocusTrap } from "../lib/focusTrap";
 import { notify } from "../lib/toast";
 import AppIcon, { type IconName } from "./icons";
 import type { User } from "../types";
+
+type NotificationItem = {
+  id: string;
+  finding_id: string | null;
+  type: string;
+  title: string;
+  message: string;
+  is_read: number;
+  created_at: string;
+};
 
 const NAV_GROUPS = ["Ringkasan", "Sistem"] as const;
 type NavGroup = (typeof NAV_GROUPS)[number];
@@ -161,14 +172,27 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
   );
 }
 
-// Lonceng hanya menampilkan badge jumlah belum dibaca dan menautkan ke
-// halaman Pusat Notifikasi (/notifications) — daftar & tandai-baca tidak lagi
-// diduplikasi sebagai dropdown di header.
+// Lonceng membuka panel ringkas (bukan halaman layar penuh) yang bisa ditutup
+// dengan cara apa pun: klik lonceng lagi, klik area luar, tombol X, atau Esc.
+// Daftar lengkap tetap tersedia di halaman Pusat Notifikasi.
 function NotificationsBell() {
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<NotificationItem[]>([]);
   const [unread, setUnread] = useState(0);
+  const [marking, setMarking] = useState(false);
+  const navigate = useNavigate();
+
+  async function loadList() {
+    try {
+      const res = await api<{ data: NotificationItem[]; unread: number }>("/api/notifications");
+      setItems(res.data || []);
+      setUnread(res.unread || 0);
+    } catch { /* abaikan */ }
+  }
 
   // Polling hemat kuota gratis: hanya hitung unread (1 query COUNT kecil),
-  // tiap 60 detik, dan hanya saat tab terlihat.
+  // tiap 60 detik, dan hanya saat tab terlihat. Daftar lengkap diambil
+  // saat lonceng dibuka.
   async function loadCount() {
     if (document.visibilityState !== "visible") return;
     try {
@@ -191,19 +215,151 @@ function NotificationsBell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
+  function toggle() {
+    const next = !open;
+    setOpen(next);
+    if (next) loadList();
+  }
+
+  // Tandai-baca tanpa menunggu request agar klik selalu terasa langsung.
+  function openItem(n: NotificationItem) {
+    if (!n.is_read) {
+      setItems((prev) => prev.map((x) => (x.id === n.id ? { ...x, is_read: 1 } : x)));
+      setUnread((u) => Math.max(0, u - 1));
+      api(`/api/notifications/${n.id}/read`, { method: "PATCH" }).catch(() => { /* best-effort */ });
+    }
+    setOpen(false);
+    if (n.finding_id) navigate(`/findings?open=${encodeURIComponent(n.finding_id)}`);
+    else notify.info("Notifikasi ditandai telah dibaca");
+  }
+
+  async function markAll() {
+    if (unread === 0 || marking) return;
+    setMarking(true);
+    try {
+      await api("/api/notifications/read-all", { method: "PATCH" });
+      setItems((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
+      setUnread(0);
+    } catch { /* abaikan */ } finally {
+      setMarking(false);
+    }
+  }
+
   return (
-    <Link
-      to="/notifications"
-      className="relative flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-200 transition-all duration-150 hover:bg-white/[0.09] hover:text-white active:scale-[0.98]"
-      aria-label={unread > 0 ? `Notifikasi, ${unread} belum dibaca` : "Notifikasi"}
-    >
-      <AppIcon name="bell" className="h-5 w-5" />
-      {unread > 0 && (
-        <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-full border-2 border-surface bg-red-500 px-1 text-[10px] font-bold leading-none text-white shadow-[0_2px_6px_rgba(239,68,68,0.45)]">
-          {unread > 99 ? "99+" : unread}
-        </span>
+    <div className="relative">
+      <button
+        onClick={toggle}
+        className="relative flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-200 transition-all duration-150 hover:bg-white/[0.09] hover:text-white active:scale-[0.98]"
+        aria-label={unread > 0 ? `Notifikasi, ${unread} belum dibaca` : "Notifikasi"}
+        aria-expanded={open}
+        aria-haspopup="true"
+        aria-controls="lonceng-notifikasi-panel"
+      >
+        <AppIcon name="bell" className={`h-5 w-5 transition-transform duration-200 ${open ? "rotate-12" : ""}`} />
+        {unread > 0 && (
+          <span className="absolute -right-1 -top-1 flex h-[17px] min-w-[17px] items-center justify-center rounded-full border-2 border-surface bg-red-500 px-0.5 text-[10px] font-bold leading-none text-white">
+            {unread > 99 ? "99+" : unread}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <>
+          {/* Klik area luar menutup panel */}
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} aria-hidden="true" />
+          <div
+            id="lonceng-notifikasi-panel"
+            role="dialog"
+            aria-label="Notifikasi terbaru"
+            className="absolute right-0 z-50 mt-2 w-[min(92vw,21rem)] overflow-hidden rounded-2xl border border-white/10 bg-surface shadow-pop animate-dropIn"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] bg-white/[0.03] px-3.5 py-2.5">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="text-sm font-bold text-white">Notifikasi</span>
+                {unread > 0 && (
+                  <span className="rounded-full bg-teal-400/15 px-2 py-0.5 text-[11px] font-bold text-teal-300">
+                    {unread} baru
+                  </span>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  onClick={markAll}
+                  disabled={unread === 0 || marking}
+                  className="rounded-lg px-2 py-1.5 text-xs font-semibold text-teal-300 transition-colors hover:bg-teal-400/10 hover:text-teal-200 disabled:pointer-events-none disabled:text-slate-500"
+                >
+                  {marking ? "Menandai…" : "Tandai semua"}
+                </button>
+                <button
+                  onClick={() => setOpen(false)}
+                  aria-label="Tutup notifikasi"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/[0.07] hover:text-white"
+                >
+                  <AppIcon name="x" className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="max-h-[46vh] overflow-y-auto">
+              {items.length === 0 ? (
+                <div className="flex flex-col items-center gap-1.5 px-5 py-7 text-center">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-slate-400">
+                    <AppIcon name="bell" className="h-5 w-5" />
+                  </span>
+                  <p className="text-sm font-semibold text-slate-300">Belum ada notifikasi</p>
+                  <p className="text-xs leading-relaxed text-slate-500">Pemberitahuan temuan dan action plan akan muncul di sini.</p>
+                </div>
+              ) : (
+                <div className="divide-y divide-white/[0.06]">
+                  {items.slice(0, 12).map((n) => (
+                    <button
+                      key={n.id}
+                      type="button"
+                      onClick={() => openItem(n)}
+                      className={`flex w-full cursor-pointer px-3.5 py-2.5 text-left transition-colors hover:bg-white/[0.05] ${
+                        n.is_read ? "" : "bg-teal-500/[0.06] shadow-[inset_2px_0_0_#2dd4bf]"
+                      }`}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-start gap-2">
+                          <span className="flex-1 text-[13px] font-bold leading-snug text-slate-100">{n.title}</span>
+                          {!n.is_read && <span aria-label="Belum dibaca" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-teal-400" />}
+                        </span>
+                        <span className="mt-0.5 block break-words text-[13px] leading-snug text-slate-400 line-clamp-2">{n.message}</span>
+                        <span className="mt-1 flex items-center gap-1 text-[11px] text-slate-500" title={fmtDateTime(n.created_at)}>
+                          <AppIcon name="clock" className="h-3 w-3" />
+                          {waktuRelatif(n.created_at)}
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="border-t border-white/[0.07] p-2">
+              <Link
+                to="/notifications"
+                onClick={() => setOpen(false)}
+                className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg text-sm font-bold text-teal-300 transition-colors hover:bg-white/[0.05] hover:text-teal-200"
+              >
+                Lihat semua notifikasi
+                <AppIcon name="arrowRight" className="h-4 w-4" />
+              </Link>
+            </div>
+          </div>
+        </>
       )}
-    </Link>
+    </div>
   );
 }
 
