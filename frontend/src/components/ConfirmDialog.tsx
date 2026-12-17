@@ -57,15 +57,15 @@ export default function ConfirmDialog({
       aria-labelledby="confirm-dialog-title"
     >
       <div
-        className="fixed inset-0 bg-black/70 backdrop-blur-sm"
+        className="fixed inset-0 bg-slate-900/45 backdrop-blur-sm"
         onClick={() => { if (!busy) onCancel(); }}
       />
       <div className="flex min-h-full items-center justify-center p-4">
-      <div ref={dialogRef} className="relative w-full max-w-md rounded-2xl border border-white/10 bg-surface p-6 shadow-pop animate-fadeIn">
-        <h3 id="confirm-dialog-title" className="text-lg font-bold text-white">
+      <div ref={dialogRef} className="relative w-full max-w-md rounded-2xl border border-slate-900/10 bg-surface p-6 shadow-pop animate-fadeIn">
+        <h3 id="confirm-dialog-title" className="text-lg font-bold text-slate-900">
           {title}
         </h3>
-        <p className="mt-2 text-sm text-slate-200 leading-relaxed">{message}</p>
+        <p className="mt-2 text-sm text-slate-700 leading-relaxed">{message}</p>
         <div className="mt-5 flex justify-end gap-2">
           <button
             type="button"

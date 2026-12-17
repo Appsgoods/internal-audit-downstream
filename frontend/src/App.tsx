@@ -20,8 +20,8 @@ const FindingsImport = lazy(() => import("./pages/FindingsImport"));
 function ImportFallback() {
   return (
     <div className="space-y-6" aria-label="Memuat halaman import">
-      <div className="h-32 animate-pulse rounded-2xl border border-white/[0.06] bg-white/[0.04]" />
-      <div className="h-64 animate-pulse rounded-2xl border border-white/[0.06] bg-white/[0.04]" />
+      <div className="h-32 animate-pulse rounded-2xl border border-slate-900/[0.08] bg-slate-900/[0.04]" />
+      <div className="h-64 animate-pulse rounded-2xl border border-slate-900/[0.08] bg-slate-900/[0.04]" />
     </div>
   );
 }
@@ -99,9 +99,9 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-app flex flex-col items-center justify-center gap-4 text-slate-100">
+      <div className="min-h-screen bg-app flex flex-col items-center justify-center gap-4 text-slate-800">
         {logoError ? (
-          <div className="h-16 w-16 rounded-2xl border border-teal-500/40 bg-teal-500/10 flex items-center justify-center text-xl font-bold text-teal-300 animate-pulse">
+          <div className="h-16 w-16 rounded-2xl border border-teal-500/40 bg-teal-500/10 flex items-center justify-center text-xl font-bold text-teal-700 animate-pulse">
             IA
           </div>
         ) : (
@@ -113,9 +113,9 @@ export default function App() {
           />
         )}
         <div className="text-center">
-          <div className="text-sm font-bold tracking-widest text-white">IA-DS</div>
-          <div className="mt-0.5 text-xs font-bold uppercase tracking-[0.25em] text-teal-300">Downstream</div>
-          <span className="mt-3 block text-sm font-medium text-slate-200">Memuat aplikasi…</span>
+          <div className="text-sm font-bold tracking-widest text-slate-900">IA-DS</div>
+          <div className="mt-0.5 text-xs font-bold uppercase tracking-[0.25em] text-teal-700">Downstream</div>
+          <span className="mt-3 block text-sm font-medium text-slate-700">Memuat aplikasi…</span>
         </div>
       </div>
     );

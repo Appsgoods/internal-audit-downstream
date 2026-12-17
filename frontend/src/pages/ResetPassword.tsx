@@ -38,27 +38,27 @@ export default function ResetPassword() {
 
   return (
     <div className="bg-app flex min-h-screen items-center justify-center p-4">
-      <div className="glass-panel w-full max-w-md rounded-3xl p-7 sm:p-8">
+      <div className="glass-panel w-full max-w-md rounded-2xl p-7 sm:p-8">
         <div className="mb-6 flex items-center gap-3">
           <img src="/assets/logo.png" alt="" className="h-11 w-11 shrink-0 object-contain" onError={(e) => { e.currentTarget.style.display = "none"; }} />
           <div>
-            <div className="text-lg font-bold leading-tight text-white">IA-DS</div>
-            <div className="text-xs font-bold uppercase tracking-[0.22em] text-teal-300">Internal Audit</div>
+            <div className="text-lg font-bold leading-tight text-slate-900">IA-DS</div>
+            <div className="text-xs font-bold uppercase tracking-[0.22em] text-teal-700">Internal Audit</div>
           </div>
         </div>
 
-        <h1 className="text-2xl font-bold text-white">Atur Ulang Password</h1>
-        <p className="mt-2 text-sm leading-relaxed text-slate-400">
+        <h1 className="text-2xl font-bold text-slate-900">Atur Ulang Password</h1>
+        <p className="mt-2 text-sm leading-relaxed text-slate-500">
           Masukkan password baru Anda. Tautan ini hanya berlaku satu kali dan berakhir dalam 1 jam.
           Bila tautan sudah kedaluwarsa, minta tautan baru kepada Admin TI.
         </p>
 
-        {error && <div role="alert" className="mt-4 rounded-xl border border-red-400/40 bg-red-400/10 p-3.5 text-sm leading-relaxed text-red-100">{error}</div>}
+        {error && <div role="alert" className="mt-4 rounded-xl border border-red-400/40 bg-red-400/10 p-3.5 text-sm leading-relaxed text-red-900">{error}</div>}
         {success && (
-          <div role="status" className="mt-4 rounded-xl border border-emerald-400/40 bg-emerald-400/10 p-3.5 text-sm leading-relaxed text-emerald-100">
+          <div role="status" className="mt-4 rounded-xl border border-emerald-400/40 bg-emerald-400/10 p-3.5 text-sm leading-relaxed text-emerald-900">
             {success}
             <div className="mt-3">
-              <Link to="/login" className="inline-flex min-h-[44px] items-center font-bold text-teal-200 hover:underline">Kembali ke halaman masuk</Link>
+              <Link to="/login" className="inline-flex min-h-[44px] items-center font-bold text-teal-800 hover:underline">Kembali ke halaman masuk</Link>
             </div>
           </div>
         )}
@@ -84,8 +84,8 @@ export default function ResetPassword() {
           </form>
         )}
 
-        <p className="mt-6 flex items-center justify-between border-t border-white/[0.06] pt-4 text-xs text-slate-400">
-          <Link to="/login" className="inline-flex min-h-[44px] items-center gap-1 font-bold text-teal-300 hover:underline">
+        <p className="mt-6 flex items-center justify-between border-t border-slate-900/[0.08] pt-4 text-xs text-slate-500">
+          <Link to="/login" className="inline-flex min-h-[44px] items-center gap-1 font-bold text-teal-700 hover:underline">
             <AppIcon name="arrowRight" className="h-4 w-4 rotate-180" /> Kembali masuk
           </Link>
           <span className="tabular-nums">IA-DS v1.0.0 · Dibuat oleh Y7U</span>

@@ -63,7 +63,7 @@ function EvidenceThumb({ evidenceId, fileName }: { evidenceId: string; fileName:
     return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [evidenceId]);
   if (!url) return null;
-  return <img src={url} alt={fileName} loading="lazy" className="h-11 w-11 shrink-0 rounded-lg border border-white/10 object-cover" />;
+  return <img src={url} alt={fileName} loading="lazy" className="h-11 w-11 shrink-0 rounded-lg border border-slate-900/10 object-cover" />;
 }
 
 function EvidencePreview({ evidenceId, fileName, contentType }: { evidenceId: string; fileName: string; contentType?: string | null }) {
@@ -77,13 +77,13 @@ function EvidencePreview({ evidenceId, fileName, contentType }: { evidenceId: st
       .catch(() => { if (!cancelled) setFailed(true); });
     return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [evidenceId]);
-  if (failed) return <p className="p-6 text-center text-sm text-slate-400">Pratinjau gagal dimuat. Gunakan tombol Unduh untuk membuka berkas.</p>;
-  if (!url) return <div className="p-10 text-center text-sm text-slate-400">Memuat pratinjau…</div>;
+  if (failed) return <p className="p-6 text-center text-sm text-slate-500">Pratinjau gagal dimuat. Gunakan tombol Unduh untuk membuka berkas.</p>;
+  if (!url) return <div className="p-10 text-center text-sm text-slate-500">Memuat pratinjau…</div>;
   if (contentType?.startsWith("image/")) return <img src={url} alt={fileName} className="max-h-[65vh] w-full object-contain" />;
   if (contentType?.startsWith("video/")) return <video src={url} controls className="max-h-[65vh] w-full" />;
   if (contentType?.startsWith("audio/")) return <div className="p-6"><audio src={url} controls className="w-full" /></div>;
   if (contentType === "application/pdf") return <iframe src={url} title={fileName} className="h-[65vh] w-full bg-white" />;
-  return <p className="p-6 text-center text-sm text-slate-400">Pratinjau tidak tersedia untuk jenis berkas ini. Gunakan tombol Unduh untuk membuka berkas.</p>;
+  return <p className="p-6 text-center text-sm text-slate-500">Pratinjau tidak tersedia untuk jenis berkas ini. Gunakan tombol Unduh untuk membuka berkas.</p>;
 }
 
 function activityDotClass(type: string): string {
@@ -94,12 +94,12 @@ function activityDotClass(type: string): string {
 }
 
 const AVATAR_COLORS = [
-  "border-teal-500/50 bg-teal-900 text-white",
-  "border-violet-500/50 bg-violet-900 text-white",
-  "border-blue-500/50 bg-blue-900 text-white",
-  "border-rose-500/50 bg-rose-900 text-white",
-  "border-emerald-500/50 bg-emerald-900 text-white",
-  "border-amber-500/50 bg-amber-800 text-white",
+  "border-teal-500/50 bg-teal-100 text-slate-900",
+  "border-violet-500/50 bg-violet-100 text-slate-900",
+  "border-blue-500/50 bg-blue-100 text-slate-900",
+  "border-rose-500/50 bg-rose-900 text-slate-900",
+  "border-emerald-500/50 bg-emerald-100 text-slate-900",
+  "border-amber-500/50 bg-amber-100 text-slate-900",
 ];
 
 /** Warna avatar deterministik dari nama — pengguna berbeda mudah dibedakan sekilas di diskusi. */
@@ -520,14 +520,14 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
       <div className="detail-print-root fixed inset-0 z-[100] flex flex-col bg-app" role="dialog" aria-modal="true" aria-label="Detail temuan">
         {/* Header layar penuh */}
-        <header className="flex flex-shrink-0 items-start justify-between gap-4 border-b border-white/10 bg-white/5 px-4 py-3 lg:px-8">
+        <header className="flex flex-shrink-0 items-start justify-between gap-4 border-b border-slate-900/10 bg-slate-900/5 px-4 py-3 lg:px-8">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs font-mono font-bold">
-              <span className="text-teal-400">{finding?.no_laporan || "MEMUAT..."}</span>
-              <span className="text-slate-400">|</span>
-              <span className="text-slate-200">{finding?.nama_pt || ""}</span>
+              <span className="text-teal-700">{finding?.no_laporan || "MEMUAT..."}</span>
+              <span className="text-slate-500">|</span>
+              <span className="text-slate-700">{finding?.nama_pt || ""}</span>
             </div>
-            <h2 title={finding?.judul || undefined} className="mt-1 line-clamp-2 text-lg font-bold text-white leading-tight lg:text-2xl">{finding?.judul}</h2>
+            <h2 title={finding?.judul || undefined} className="mt-1 line-clamp-2 text-lg font-bold text-slate-900 leading-tight lg:text-2xl">{finding?.judul}</h2>
           </div>
           <div className="flex items-center gap-2 print:hidden">
             <button onClick={salinTautan} className="btn-secondary px-3.5" title="Salin tautan langsung ke temuan ini">
@@ -538,12 +538,12 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
               <AppIcon name="printer" className="h-4 w-4" />
               <span className="hidden sm:inline">Cetak</span>
             </button>
-            <button onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded-full bg-white/5 text-white transition-colors hover:bg-white/20" aria-label="Tutup"><AppIcon name="x" className="h-5 w-5" /></button>
+            <button onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-900/5 text-slate-900 transition-colors hover:bg-slate-900/15" aria-label="Tutup"><AppIcon name="x" className="h-5 w-5" /></button>
           </div>
         </header>
 
         {/* Sub-navigasi section */}
-        <nav aria-label="Bagian detail temuan" className="sticky top-0 z-10 flex shrink-0 gap-2 overflow-x-auto border-b border-white/10 bg-surface px-4 py-2 print:hidden lg:px-8">
+        <nav aria-label="Bagian detail temuan" className="sticky top-0 z-10 flex shrink-0 gap-2 overflow-x-auto border-b border-slate-900/10 bg-surface px-4 py-2 print:hidden lg:px-8">
           {[
             ["Ringkasan", "detail-ringkas"],
             ...(canReview ? [["Verifikasi Temuan", "detail-verifikasi"]] : []),
@@ -556,7 +556,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
               key={id}
               type="button"
               onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" })}
-              className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-bold text-slate-200 transition-colors hover:bg-white/10"
+              className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-full border border-slate-900/10 bg-slate-900/5 px-4 py-2 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-900/10"
             >
               {label}
             </button>
@@ -570,36 +570,36 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
             <div className="space-y-6">
               {loading && !finding ? (
                 <div className="space-y-6" aria-busy="true" aria-label="Memuat detail temuan">
-                  <div className="h-48 animate-pulse rounded-xl border border-white/10 bg-white/5" />
-                  <div className="h-64 animate-pulse rounded-xl border border-white/10 bg-white/5" />
-                  <div className="h-40 animate-pulse rounded-xl border border-white/10 bg-white/5" />
+                  <div className="h-48 animate-pulse rounded-xl border border-slate-900/10 bg-slate-900/5" />
+                  <div className="h-64 animate-pulse rounded-xl border border-slate-900/10 bg-slate-900/5" />
+                  <div className="h-40 animate-pulse rounded-xl border border-slate-900/10 bg-slate-900/5" />
                 </div>
               ) : error ? (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-red-200">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-red-800">
                   <span>{error}</span>
                   <button type="button" onClick={loadData} className="btn-secondary px-4">Coba lagi</button>
                 </div>
               ) : finding && (
                 <>
                   {/* Ringkasan */}
-                  <section id="detail-ringkas" className="scroll-mt-4 rounded-xl border border-white/10 bg-white/[0.03] p-5">
+                  <section id="detail-ringkas" className="scroll-mt-4 rounded-xl border border-slate-900/10 bg-slate-900/[0.03] p-5">
                     <div className="mb-4 flex flex-wrap items-center gap-2">
                       <StatusPill text={finding.prioritas} kind="prioritas" title={priority.desc} />
                       <StatusPill text={finding.status} title={STATUS_HELP[finding.status] ?? undefined} />
                       {finding.risk_level && (
-                        <span className="inline-flex items-center whitespace-nowrap rounded-full border border-teal-500/40 bg-teal-500/10 px-3 py-1 text-xs font-bold text-teal-200">
+                        <span className="inline-flex items-center whitespace-nowrap rounded-full border border-teal-500/40 bg-teal-500/10 px-3 py-1 text-xs font-bold text-teal-800">
                           Risiko: {finding.risk_level}
                         </span>
                       )}
                     </div>
                     {STATUS_HELP[finding.status] && (
-                      <p className="-mt-2 mb-4 text-xs leading-relaxed text-slate-400">
-                        <strong className="text-slate-300">Status {finding.status}:</strong> {STATUS_HELP[finding.status]}
+                      <p className="-mt-2 mb-4 text-xs leading-relaxed text-slate-500">
+                        <strong className="text-slate-600">Status {finding.status}:</strong> {STATUS_HELP[finding.status]}
                       </p>
                     )}
 
-                    <div className="mt-4 space-y-3 text-sm text-slate-200">
-                      <div className="grid grid-cols-2 gap-3 rounded-xl border border-white/10 bg-black/30 p-4 lg:grid-cols-3">
+                    <div className="mt-4 space-y-3 text-sm text-slate-700">
+                      <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-900/10 bg-slate-900/[0.05] p-4 lg:grid-cols-3">
                         {[
                           ["No. Laporan", finding.no_laporan],
                           ["Periode", finding.periode],
@@ -609,37 +609,37 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                           ["Nilai Temuan", `Rp ${(finding.nilai_temuan || 0).toLocaleString("id-ID")}`],
                         ].map(([label, value]) => (
                           <div key={label} className="min-w-0">
-                            <div className="text-xs font-semibold text-slate-300">{label}</div>
-                            <div className="mt-0.5 break-words text-slate-100">{value || "-"}</div>
+                            <div className="text-xs font-semibold text-slate-600">{label}</div>
+                            <div className="mt-0.5 break-words text-slate-800">{value || "-"}</div>
                           </div>
                         ))}
                       </div>
                       {finding.faktor_penyebab && (
                         <div>
-                          <strong className="text-white">Penyebab</strong>
-                          <p className="mt-1 whitespace-pre-wrap break-words text-slate-200">{finding.faktor_penyebab}</p>
+                          <strong className="text-slate-900">Penyebab</strong>
+                          <p className="mt-1 whitespace-pre-wrap break-words text-slate-700">{finding.faktor_penyebab}</p>
                         </div>
                       )}
                       {finding.indikasi_risiko && (
                         <div>
-                          <strong className="text-white">Dampak Risiko</strong>
-                          <p className="mt-1 whitespace-pre-wrap break-words text-slate-200">{finding.indikasi_risiko}</p>
+                          <strong className="text-slate-900">Dampak Risiko</strong>
+                          <p className="mt-1 whitespace-pre-wrap break-words text-slate-700">{finding.indikasi_risiko}</p>
                         </div>
                       )}
                       {finding.management_response && (
                         <div>
-                          <strong className="text-white">Respons Manajemen &amp; Estimasi Penyelesaian</strong>
-                          <p className="mt-1 whitespace-pre-wrap break-words text-slate-200">{finding.management_response}</p>
+                          <strong className="text-slate-900">Respons Manajemen &amp; Estimasi Penyelesaian</strong>
+                          <p className="mt-1 whitespace-pre-wrap break-words text-slate-700">{finding.management_response}</p>
                         </div>
                       )}
                       {finding.follow_up_status && (
                         <div>
-                          <strong className="text-white">Status Follow-up IA</strong>
-                          <p className="mt-1 text-slate-200">{finding.follow_up_status}</p>
+                          <strong className="text-slate-900">Status Follow-up IA</strong>
+                          <p className="mt-1 text-slate-700">{finding.follow_up_status}</p>
                         </div>
                       )}
                       {(finding.department || finding.pic_name || finding.done_date || finding.urutan) && (
-                        <p className="text-xs text-slate-400">
+                        <p className="text-xs text-slate-500">
                           {[
                             finding.department ? `Departemen: ${finding.department}` : "",
                             finding.pic_name ? `PIC (teks import): ${finding.pic_name}` : "",
@@ -649,20 +649,20 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                         </p>
                       )}
                       <div>
-                        <strong className="text-white">Deskripsi Temuan</strong>
-                        <p className="mt-1 whitespace-pre-wrap break-words text-slate-200">{finding.deskripsi}</p>
+                        <strong className="text-slate-900">Deskripsi Temuan</strong>
+                        <p className="mt-1 whitespace-pre-wrap break-words text-slate-700">{finding.deskripsi}</p>
                       </div>
                       <div>
-                        <strong className="text-white">Action Plan / Rekomendasi</strong>
-                        <p className="mt-1 whitespace-pre-wrap break-words text-slate-200">{finding.action_plan}</p>
+                        <strong className="text-slate-900">Action Plan / Rekomendasi</strong>
+                        <p className="mt-1 whitespace-pre-wrap break-words text-slate-700">{finding.action_plan}</p>
                       </div>
                       {finding.revision_note && (
-                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">
+                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-900">
                           <strong className="font-bold">Catatan revisi terakhir:</strong> {finding.revision_note}
                         </div>
                       )}
                       {(finding.verified_at || finding.closed_at) && (
-                        <p className="text-xs text-slate-400">
+                        <p className="text-xs text-slate-500">
                           {finding.verified_at ? `Diverifikasi: ${fmtDate(finding.verified_at)}` : ""}
                           {finding.closed_at ? ` · Ditutup: ${fmtDate(finding.closed_at)}` : ""}
                         </p>
@@ -673,8 +673,8 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                   {/* Panel alur kerja */}
                   {canReview && (
                     <section id="detail-verifikasi" className="scroll-mt-4 rounded-xl border border-teal-500/20 bg-teal-500/[0.04] p-5">
-                      <h3 className="text-sm font-bold text-white">Verifikasi Temuan</h3>
-                      <p className="mt-1 text-xs text-slate-300">
+                      <h3 className="text-sm font-bold text-slate-900">Verifikasi Temuan</h3>
+                      <p className="mt-1 text-xs text-slate-600">
                         Gunakan panel ini untuk memverifikasi dan menutup temuan, meminta revisi, atau menutup secara manual (Admin).
                       </p>
                       <div className="mt-3 flex flex-wrap gap-2">
@@ -729,12 +729,12 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                         )}
                       </div>
                       {!allVerified && finding.status !== "Closed" && (
-                        <p className="mt-2 text-xs text-amber-300/80">
+                        <p className="mt-2 text-xs text-amber-700">
                           Tombol "Verifikasi & Tutup" aktif setelah seluruh {plans.length} Action Plan berstatus Terverifikasi.
                         </p>
                       )}
                       {allVerified && finding.status !== "Closed" && (
-                        <p className="mt-2 text-xs text-emerald-300/90">
+                        <p className="mt-2 text-xs text-emerald-700">
                           Seluruh Action Plan sudah Terverifikasi. Klik "Verifikasi &amp; Tutup" untuk menyelesaikan temuan.
                         </p>
                       )}
@@ -742,9 +742,9 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                   )}
 
                   {/* Action Plan & bukti */}
-                  <section id="detail-actionplan" className="scroll-mt-4 rounded-xl border border-white/10 bg-white/[0.03] p-5">
+                  <section id="detail-actionplan" className="scroll-mt-4 rounded-xl border border-slate-900/10 bg-slate-900/[0.03] p-5">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-sm font-bold text-white">PIC, Tindak Lanjut & Bukti</h3>
+                      <h3 className="text-sm font-bold text-slate-900">PIC, Tindak Lanjut & Bukti</h3>
                       {(user.role === "Admin" || (user.role !== "PIC" && finding.status !== "Closed")) && (
                         <button type="button" onClick={openCreatePlan} className="btn-secondary px-3.5 print:hidden">
                           <AppIcon name="plus" className="h-4 w-4" /> Tambah Action Plan
@@ -752,7 +752,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                       )}
                     </div>
                     {user.role === "PIC" && finding.status !== "Closed" && plans.length > 0 && (
-                      <div className="mb-4 rounded-xl border border-teal-400/25 bg-teal-400/[0.06] p-3.5 text-sm leading-relaxed text-teal-50">
+                      <div className="mb-4 rounded-xl border border-teal-400/25 bg-teal-400/[0.06] p-3.5 text-sm leading-relaxed text-teal-900">
                         <strong className="font-bold">Langkah Anda: </strong>
                         Mulai / Proses → Unggah Bukti (dokumen/gambar maks. 10 MB, video/audio maks. 100 MB) → Kirim Verifikasi. Setelah itu auditor memeriksa bukti Anda.
                       </div>
@@ -760,29 +760,29 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                     {plans.length > 0 && (
                       <div className="mb-4">
                         <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-semibold text-slate-300">Progress verifikasi</span>
-                          <span className="tabular-nums text-slate-400">{verifiedCount} dari {plans.length} action plan terverifikasi</span>
+                          <span className="font-semibold text-slate-600">Progress verifikasi</span>
+                          <span className="tabular-nums text-slate-500">{verifiedCount} dari {plans.length} action plan terverifikasi</span>
                         </div>
-                        <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuenow={verifiedPct} aria-valuemin={0} aria-valuemax={100} aria-label="Progress verifikasi action plan">
+                        <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-slate-900/10" role="progressbar" aria-valuenow={verifiedPct} aria-valuemin={0} aria-valuemax={100} aria-label="Progress verifikasi action plan">
                           <div className="h-full rounded-full bg-teal-400 transition-all duration-500" style={{ width: `${verifiedPct}%` }} />
                         </div>
                       </div>
                     )}
                     {plans.length === 0 ? (
-                      <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-slate-300"><AppIcon name="list" className="h-8 w-8 text-slate-400" />Belum ada action plan / PIC untuk temuan ini.</div>
+                      <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-slate-600"><AppIcon name="list" className="h-8 w-8 text-slate-500" />Belum ada action plan / PIC untuk temuan ini.</div>
                     ) : (
                       <div className="space-y-3">
                         {plans.map((ap) => (
-                          <div key={ap.id} className="rounded-xl border border-white/10 bg-white/5 p-4">
+                          <div key={ap.id} className="rounded-xl border border-slate-900/10 bg-slate-900/5 p-4">
                             <div className="flex flex-col justify-between gap-3 md:flex-row md:items-start">
                               <div className="min-w-0">
-                                <div className="mb-1 text-sm font-bold text-white">PIC: {ap.pic_nama}</div>
-                                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+                                <div className="mb-1 text-sm font-bold text-slate-900">PIC: {ap.pic_nama}</div>
+                                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
                                   <span>Target: {ap.target_tanggal}</span>
                                   <StatusPill text={ap.status} />
                                 </div>
-                                <p className="mt-1 text-sm leading-relaxed text-slate-200">{ap.tindakan}</p>
-                                {ap.verification_note && <div className="mt-1 text-sm text-amber-300">Catatan auditor: {ap.verification_note}</div>}
+                                <p className="mt-1 text-sm leading-relaxed text-slate-700">{ap.tindakan}</p>
+                                {ap.verification_note && <div className="mt-1 text-sm text-amber-700">Catatan auditor: {ap.verification_note}</div>}
                               </div>
                               <div className="flex flex-wrap items-center gap-2">
                                 {/* Urutan tombol PIC mengikuti alur kerja: Mulai → Unggah Bukti → Kirim Verifikasi */}
@@ -869,18 +869,18 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
                             {/* Bukti untuk Action Plan ini */}
                             {(finding.evidence_files ?? []).filter((ev) => (ev as { action_plan_id?: string }).action_plan_id === ap.id).length > 0 && (
-                              <div className="mt-3 space-y-2 border-t border-white/10 pt-3">
-                                <div className="text-xs font-semibold text-slate-300">Bukti terlampir</div>
+                              <div className="mt-3 space-y-2 border-t border-slate-900/10 pt-3">
+                                <div className="text-xs font-semibold text-slate-600">Bukti terlampir</div>
                                 {(finding.evidence_files ?? [])
                                   .filter((ev) => (ev as { action_plan_id?: string }).action_plan_id === ap.id)
                                   .map((ev) => (
-                                    <div key={ev.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/20 p-2.5">
-                                      <span className="flex min-w-0 items-center gap-2 text-sm text-slate-200">
+                                    <div key={ev.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-900/10 bg-slate-900/[0.04] p-2.5">
+                                      <span className="flex min-w-0 items-center gap-2 text-sm text-slate-700">
                                         {ev.content_type?.startsWith("image/") && <EvidenceThumb evidenceId={ev.id} fileName={ev.file_name} />}
-                                        <AppIcon name="paperclip" className="h-4 w-4 shrink-0 text-teal-300" />
+                                        <AppIcon name="paperclip" className="h-4 w-4 shrink-0 text-teal-700" />
                                         <span className="min-w-0">
                                           <span className="block truncate" title={ev.file_name}>{ev.file_name}</span>
-                                          <span className="block text-xs text-slate-300">
+                                          <span className="block text-xs text-slate-600">
                                             {fmtDate(ev.created_at)}
                                             {ev.size_bytes ? ` · ${ev.size_bytes >= 1048576 ? `${(ev.size_bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(ev.size_bytes / 1024))} KB`}` : ""}
                                             {ev.uploaded_by_nama ? ` · oleh ${ev.uploaded_by_nama}` : ""}
@@ -911,16 +911,16 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                   </section>
 
                   {/* Riwayat */}
-                  <section id="detail-riwayat" className="scroll-mt-4 rounded-xl border border-white/10 bg-white/[0.03] p-5">
+                  <section id="detail-riwayat" className="scroll-mt-4 rounded-xl border border-slate-900/10 bg-slate-900/[0.03] p-5">
                     <div className="mb-3 flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-bold text-white">Riwayat Aktivitas</h3>
-                      <span className="text-xs text-slate-400">({combinedActivities.length} aktivitas)</span>
+                      <h3 className="text-sm font-bold text-slate-900">Riwayat Aktivitas</h3>
+                      <span className="text-xs text-slate-500">({combinedActivities.length} aktivitas)</span>
                       <div className="ml-auto flex flex-wrap items-center gap-2">
                         <select
                           aria-label="Filter jenis aktivitas"
                           value={activityFilter}
                           onChange={(e) => setActivityFilter(e.target.value)}
-                          className="min-h-[44px] rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-teal-300"
+                          className="min-h-[44px] rounded-lg border border-slate-900/15 bg-slate-900/[0.05] px-3 py-2 text-sm text-slate-700 focus:outline-none focus:border-teal-300"
                         >
                           <option value="semua">Semua jenis</option>
                           {activityTypes.map((type) => (
@@ -940,23 +940,23 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                       </div>
                     </div>
                     {!showActivities ? (
-                      <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-slate-300"><AppIcon name="history" className="h-8 w-8 text-slate-400" />Riwayat aktivitas disembunyikan. Klik "Tampilkan" untuk melihatnya ({shownActivities.length} sesuai filter).</div>
+                      <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-slate-600"><AppIcon name="history" className="h-8 w-8 text-slate-500" />Riwayat aktivitas disembunyikan. Klik "Tampilkan" untuk melihatnya ({shownActivities.length} sesuai filter).</div>
                     ) : combinedActivities.length === 0 ? (
-                      <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-slate-300"><AppIcon name="history" className="h-8 w-8 text-slate-400" />Belum ada aktivitas.</div>
+                      <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-slate-600"><AppIcon name="history" className="h-8 w-8 text-slate-500" />Belum ada aktivitas.</div>
                     ) : shownActivities.length === 0 ? (
-                      <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-slate-300"><AppIcon name="history" className="h-8 w-8 text-slate-400" />Tidak ada aktivitas untuk jenis ini. Coba filter lain, atau pilih "Semua jenis".</div>
+                      <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-slate-600"><AppIcon name="history" className="h-8 w-8 text-slate-500" />Tidak ada aktivitas untuk jenis ini. Coba filter lain, atau pilih "Semua jenis".</div>
                     ) : (
-                      <ol className="relative space-y-3 border-l border-white/10 pl-4">
+                      <ol className="relative space-y-3 border-l border-slate-900/10 pl-4">
                         {shownActivities.map((activity) => (
                           <li key={activity.id} className="relative">
                             <span className={`absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full border ${activityDotClass(activity.activity_type)}`} />
                             <div className="flex flex-wrap items-center gap-2 text-xs">
-                              <strong className="text-slate-200">{activity.actor_nama}</strong>
-                              <span className="rounded bg-white/10 px-1.5 py-0.5 text-slate-300">{activity.actor_role}</span>
-                              <span className="text-teal-300">{ACTIVITY_LABEL[activity.activity_type] ?? activity.activity_type.replace(/_/g, " ")}</span>
-                              <time className="ml-auto text-slate-400">{fmtDate(activity.created_at)}</time>
+                              <strong className="text-slate-700">{activity.actor_nama}</strong>
+                              <span className="rounded bg-slate-900/10 px-1.5 py-0.5 text-slate-600">{activity.actor_role}</span>
+                              <span className="text-teal-700">{ACTIVITY_LABEL[activity.activity_type] ?? activity.activity_type.replace(/_/g, " ")}</span>
+                              <time className="ml-auto text-slate-500">{fmtDate(activity.created_at)}</time>
                             </div>
-                            {activity.detail && <p className="mt-0.5 text-xs text-slate-300">{activity.detail}</p>}
+                            {activity.detail && <p className="mt-0.5 text-xs text-slate-600">{activity.detail}</p>}
                           </li>
                         ))}
                       </ol>
@@ -965,18 +965,18 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
                   {/* Versi */}
                   {user.role !== "PIC" && (
-                    <section id="detail-versi" className="scroll-mt-4 rounded-xl border border-white/10 bg-white/[0.03] p-5">
-                      <h3 className="text-sm font-bold text-white">Riwayat Versi</h3>
-                      <p className="mb-3 text-xs text-slate-400">Snapshot otomatis tersimpan setiap kali temuan diedit. Admin dapat memulihkan versi sebelumnya.</p>
+                    <section id="detail-versi" className="scroll-mt-4 rounded-xl border border-slate-900/10 bg-slate-900/[0.03] p-5">
+                      <h3 className="text-sm font-bold text-slate-900">Riwayat Versi</h3>
+                      <p className="mb-3 text-xs text-slate-500">Snapshot otomatis tersimpan setiap kali temuan diedit. Admin dapat memulihkan versi sebelumnya.</p>
                       {versions.length === 0 ? (
-                        <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-slate-300"><AppIcon name="history" className="h-8 w-8 text-slate-400" />Belum ada versi tersimpan.</div>
+                        <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-slate-600"><AppIcon name="history" className="h-8 w-8 text-slate-500" />Belum ada versi tersimpan.</div>
                       ) : (
-                        <div className="divide-y divide-white/5">
+                        <div className="divide-y divide-slate-900/10">
                           {versions.map((v) => (
                             <div key={v.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                               <div className="min-w-0">
-                                <div className="text-xs text-slate-200">{v.reason || "Perubahan temuan"}</div>
-                                <div className="text-xs text-slate-400">{fmtDate(v.created_at)} · oleh {v.changed_by_nama || "sistem"}</div>
+                                <div className="text-xs text-slate-700">{v.reason || "Perubahan temuan"}</div>
+                                <div className="text-xs text-slate-500">{fmtDate(v.created_at)} · oleh {v.changed_by_nama || "sistem"}</div>
                               </div>
                               {user.role === "Admin" && (
                                 <button
@@ -999,17 +999,17 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
 
             {/* KOLOM KANAN: DISKUSI ala sosial media */}
             <aside id="detail-diskusi" className="scroll-mt-4 lg:sticky lg:top-6 lg:self-start">
-              <div className="flex max-h-[70vh] flex-col overflow-hidden rounded-xl border border-white/10 bg-white/[0.03] print:h-auto print:max-h-none print:overflow-visible lg:h-[calc(100vh-7rem)] lg:max-h-none">
-                <div className="flex flex-shrink-0 items-center justify-between border-b border-white/10 bg-white/5 px-4 py-3">
-                  <h3 className="text-sm font-bold text-white">Diskusi Temuan</h3>
+              <div className="flex max-h-[70vh] flex-col overflow-hidden rounded-xl border border-slate-900/10 bg-slate-900/[0.03] print:h-auto print:max-h-none print:overflow-visible lg:h-[calc(100vh-7rem)] lg:max-h-none">
+                <div className="flex flex-shrink-0 items-center justify-between border-b border-slate-900/10 bg-slate-900/5 px-4 py-3">
+                  <h3 className="text-sm font-bold text-slate-900">Diskusi Temuan</h3>
                   <span className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-slate-300">{comments.length} komentar</span>
+                    <span className="text-xs font-bold text-slate-600">{comments.length} komentar</span>
                     <button
                       type="button"
                       onClick={() => setDiscussionOpen(!discussionOpen)}
                       aria-expanded={discussionOpen}
                       aria-label={discussionOpen ? "Lipat diskusi" : "Buka diskusi"}
-                      className="flex h-11 w-11 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-200 transition-colors hover:bg-white/10 lg:hidden"
+                      className="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-900/10 bg-slate-900/5 text-slate-700 transition-colors hover:bg-slate-900/10 lg:hidden"
                     >
                       <span className={`transition-transform duration-200 ${discussionOpen ? "rotate-180" : ""}`}><AppIcon name="chevronDown" className="h-4 w-4" /></span>
                     </button>
@@ -1019,24 +1019,24 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                 <div className={`${discussionOpen ? "flex min-h-0 flex-1 flex-col" : "hidden"} lg:flex lg:min-h-0 lg:flex-1 lg:flex-col`}>
                 <div className="flex-1 space-y-3 overflow-y-auto p-4 print:overflow-visible">
                   {comments.length === 0 ? (
-                    <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-slate-300"><AppIcon name="fileText" className="h-8 w-8 text-slate-400" />Belum ada komentar. Mulai diskusi di bawah.</div>
+                    <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-slate-600"><AppIcon name="fileText" className="h-8 w-8 text-slate-500" />Belum ada komentar. Mulai diskusi di bawah.</div>
                   ) : (
                     comments.map((c) => (
                       <div key={c.id} className="flex gap-3">
                         <div className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border text-xs font-bold ${avatarColorClass(c.nama)}`}>
                           {c.nama.charAt(0).toUpperCase()}
                         </div>
-                        <div className="min-w-0 flex-1 rounded-xl rounded-tl-sm border border-white/10 bg-white/5 p-3">
+                        <div className="min-w-0 flex-1 rounded-xl rounded-tl-sm border border-slate-900/10 bg-slate-900/5 p-3">
                           <div className="mb-1 flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-bold text-slate-200">{c.nama}</span>
-                            <span className="rounded bg-white/10 px-1.5 py-0.5 text-xs uppercase text-slate-300">{c.role}</span>
-                            <span className="ml-auto text-xs text-slate-400" title={fmtDate(c.created_at)}>{waktuRelatif(c.created_at)}</span>
+                            <span className="text-xs font-bold text-slate-700">{c.nama}</span>
+                            <span className="rounded bg-slate-900/10 px-1.5 py-0.5 text-xs uppercase text-slate-600">{c.role}</span>
+                            <span className="ml-auto text-xs text-slate-500" title={fmtDate(c.created_at)}>{waktuRelatif(c.created_at)}</span>
                           </div>
-                          <p className="whitespace-pre-wrap break-words text-sm text-slate-200">{c.content}</p>
-                          {c.edited_at && <span className="text-xs text-slate-400"> • diedit</span>}
+                          <p className="whitespace-pre-wrap break-words text-sm text-slate-700">{c.content}</p>
+                          {c.edited_at && <span className="text-xs text-slate-500"> • diedit</span>}
                           <div className="mt-1.5 flex gap-3">
                             {(c.user_id === user.id || user.role === "Admin") && (
-                              <button type="button" onClick={() => { setEditingCommentId(c.id); setNewComment(c.content); }} className="inline-flex min-h-[44px] items-center px-3 text-sm font-bold text-amber-300">Edit</button>
+                              <button type="button" onClick={() => { setEditingCommentId(c.id); setNewComment(c.content); }} className="inline-flex min-h-[44px] items-center px-3 text-sm font-bold text-amber-700">Edit</button>
                             )}
                             {(c.user_id === user.id || user.role === "Admin" || user.role === "Auditor") && (
                               <button
@@ -1056,7 +1056,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                                     }
                                   },
                                 })}
-                                className="inline-flex min-h-[44px] items-center px-3 text-sm font-bold text-red-300"
+                                className="inline-flex min-h-[44px] items-center px-3 text-sm font-bold text-red-700"
                               >
                                 Hapus
                               </button>
@@ -1068,7 +1068,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                   )}
                 </div>
 
-                <div className="flex-shrink-0 border-t border-white/10 bg-app p-3">
+                <div className="flex-shrink-0 border-t border-slate-900/10 bg-app p-3">
                   <form onSubmit={submitComment} className="flex items-end gap-2">
                     <textarea
                       rows={2}
@@ -1095,13 +1095,13 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
       {/* Pratinjau bukti (inline) */}
       {previewEv && (
         <div className="fixed inset-0 z-[130] flex items-center justify-center p-4 print:hidden" role="dialog" aria-modal="true" aria-label={`Pratinjau ${previewEv.fileName}`}>
-          <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={() => setPreviewEv(null)} />
-          <div ref={previewRef} className="relative flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-surface shadow-pop">
-            <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
-              <h3 className="min-w-0 truncate text-sm font-bold text-white" title={previewEv.fileName}>{previewEv.fileName}</h3>
+          <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={() => setPreviewEv(null)} />
+          <div ref={previewRef} className="relative flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-surface shadow-pop">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-900/10 px-4 py-3">
+              <h3 className="min-w-0 truncate text-sm font-bold text-slate-900" title={previewEv.fileName}>{previewEv.fileName}</h3>
               <div className="flex shrink-0 items-center gap-2">
                 <button type="button" onClick={() => downloadEvidence(previewEv.id, previewEv.fileName)} className="btn-secondary px-3.5">Unduh</button>
-                <button type="button" onClick={() => setPreviewEv(null)} className="flex h-11 w-11 items-center justify-center rounded-full bg-white/5 text-white transition-colors hover:bg-white/20" aria-label="Tutup pratinjau"><AppIcon name="x" className="h-5 w-5" /></button>
+                <button type="button" onClick={() => setPreviewEv(null)} className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-900/5 text-slate-900 transition-colors hover:bg-slate-900/15" aria-label="Tutup pratinjau"><AppIcon name="x" className="h-5 w-5" /></button>
               </div>
             </div>
             <div className="overflow-y-auto">
@@ -1114,11 +1114,11 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
       {/* Modal kembalikan Action Plan */}
       {returnPlanId && (
         <div className="fixed inset-0 z-[120] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Kembalikan Action Plan">
-          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!planBusy) setReturnPlanId(null); }} />
+          <div className="fixed inset-0 bg-slate-900/45 backdrop-blur-sm" onClick={() => { if (!planBusy) setReturnPlanId(null); }} />
           <div className="flex min-h-full items-center justify-center p-4">
-          <div ref={returnModalRef} className="relative w-full max-w-lg rounded-xl border border-white/10 bg-surface p-6">
-            <h3 className="text-lg font-bold text-white">Kembalikan Action Plan</h3>
-            <p className="mt-1 text-xs text-slate-300">Tuliskan catatan perbaikan untuk PIC agar tindak lanjut dapat segera disesuaikan.</p>
+          <div ref={returnModalRef} className="relative w-full max-w-lg rounded-xl border border-slate-900/10 bg-surface p-6">
+            <h3 className="text-lg font-bold text-slate-900">Kembalikan Action Plan</h3>
+            <p className="mt-1 text-xs text-slate-600">Tuliskan catatan perbaikan untuk PIC agar tindak lanjut dapat segera disesuaikan.</p>
             <textarea
               rows={4}
               maxLength={2000}
@@ -1154,11 +1154,11 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
       {/* Modal minta revisi */}
       {revisionOpen && (
         <div className="fixed inset-0 z-[120] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Minta Revisi Temuan">
-          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!workflowBusy) setRevisionOpen(false); }} />
+          <div className="fixed inset-0 bg-slate-900/45 backdrop-blur-sm" onClick={() => { if (!workflowBusy) setRevisionOpen(false); }} />
           <div className="flex min-h-full items-center justify-center p-4">
-          <div ref={revisionModalRef} className="relative w-full max-w-lg rounded-xl border border-white/10 bg-surface p-6">
-            <h3 className="text-lg font-bold text-white">Minta Revisi Temuan</h3>
-            <p className="mt-1 text-xs text-slate-300">Catatan ini akan dikirim ke PIC dan pembuat temuan, serta Action Plan yang menunggu akan dikembalikan.</p>
+          <div ref={revisionModalRef} className="relative w-full max-w-lg rounded-xl border border-slate-900/10 bg-surface p-6">
+            <h3 className="text-lg font-bold text-slate-900">Minta Revisi Temuan</h3>
+            <p className="mt-1 text-xs text-slate-600">Catatan ini akan dikirim ke PIC dan pembuat temuan, serta Action Plan yang menunggu akan dikembalikan.</p>
             <textarea
               rows={4}
               maxLength={2000}
@@ -1186,11 +1186,11 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
       {/* Modal tambah/ubah Action Plan */}
       {planModal && (
         <div className="fixed inset-0 z-[120] overflow-y-auto" role="dialog" aria-modal="true" aria-label={planModal.mode === "create" ? "Tambah Action Plan" : "Ubah Action Plan"}>
-          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!planFormBusy) setPlanModal(null); }} />
+          <div className="fixed inset-0 bg-slate-900/45 backdrop-blur-sm" onClick={() => { if (!planFormBusy) setPlanModal(null); }} />
           <div className="flex min-h-full items-center justify-center p-4">
-            <form ref={planModalRef} onSubmit={submitPlanForm} className="relative w-full max-w-lg rounded-xl border border-white/10 bg-surface p-6 shadow-pop">
-              <h3 className="text-lg font-bold text-white">{planModal.mode === "create" ? "Tambah Action Plan" : "Ubah Action Plan"}</h3>
-              <p className="mt-1 text-xs text-slate-300">
+            <form ref={planModalRef} onSubmit={submitPlanForm} className="relative w-full max-w-lg rounded-xl border border-slate-900/10 bg-surface p-6 shadow-pop">
+              <h3 className="text-lg font-bold text-slate-900">{planModal.mode === "create" ? "Tambah Action Plan" : "Ubah Action Plan"}</h3>
+              <p className="mt-1 text-xs text-slate-600">
                 {planModal.mode === "create"
                   ? "Action plan baru untuk temuan ini. PIC akan menerima notifikasi penugasan."
                   : user.role === "Admin"
@@ -1260,7 +1260,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                       >
                         {["Belum Jalan", "Jalan", "Selesai", "Perlu Perbaikan", "Terverifikasi"].map((s) => <option key={s} value={s}>{s}</option>)}
                       </select>
-                      <p className="mt-1 text-xs text-slate-400">Khusus Super Admin: status boleh ditetapkan apa pun. Perubahan status dikirim terpisah setelah data penugasan disimpan.</p>
+                      <p className="mt-1 text-xs text-slate-500">Khusus Super Admin: status boleh ditetapkan apa pun. Perubahan status dikirim terpisah setelah data penugasan disimpan.</p>
                     </div>
                   )}
                 </div>
@@ -1278,16 +1278,16 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
       {/* Modal pecah Action Plan menjadi beberapa plan terpisah */}
       {splitPlan && (
         <div className="fixed inset-0 z-[120] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Pecah Action Plan">
-          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!planFormBusy) setSplitPlan(null); }} />
+          <div className="fixed inset-0 bg-slate-900/45 backdrop-blur-sm" onClick={() => { if (!planFormBusy) setSplitPlan(null); }} />
           <div className="flex min-h-full items-center justify-center p-4">
-            <form ref={splitModalRef} onSubmit={submitSplit} className="relative w-full max-w-2xl rounded-xl border border-white/10 bg-surface p-6 shadow-pop">
-              <h3 className="text-lg font-bold text-white">Pecah Action Plan</h3>
-              <p className="mt-1 text-xs leading-relaxed text-slate-300">
+            <form ref={splitModalRef} onSubmit={submitSplit} className="relative w-full max-w-2xl rounded-xl border border-slate-900/10 bg-surface p-6 shadow-pop">
+              <h3 className="text-lg font-bold text-slate-900">Pecah Action Plan</h3>
+              <p className="mt-1 text-xs leading-relaxed text-slate-600">
                 Buat beberapa action plan terpisah dari plan tergabung ini — masing-masing dengan PIC, target, dan bukti sendiri.
               </p>
-              <div className="mt-3 rounded-lg border border-white/10 bg-white/[0.03] p-3 text-xs leading-relaxed text-slate-300">
-                <span className="font-semibold text-slate-200">Plan asal:</span> {splitPlan.tindakan} · Status: {splitPlan.status} · Bukti: {splitEvidenceCount} file
-                <span className="mt-1 block text-slate-400">
+              <div className="mt-3 rounded-lg border border-slate-900/10 bg-slate-900/[0.03] p-3 text-xs leading-relaxed text-slate-600">
+                <span className="font-semibold text-slate-700">Plan asal:</span> {splitPlan.tindakan} · Status: {splitPlan.status} · Bukti: {splitEvidenceCount} file
+                <span className="mt-1 block text-slate-500">
                   {splitWillArchive
                     ? "Plan asal akan diarsipkan otomatis setelah semua plan baru berhasil dibuat."
                     : "Plan asal dipertahankan (sudah ada bukti atau statusnya sudah berjalan/selesai dikirim) — arsipkan manual lewat tombol Hapus bila tidak diperlukan lagi."}
@@ -1295,7 +1295,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
               </div>
               <div className="mt-4 space-y-3">
                 {splitRows.map((row, idx) => (
-                  <div key={idx} className="grid gap-3 rounded-xl border border-white/10 bg-black/20 p-3 md:grid-cols-2">
+                  <div key={idx} className="grid gap-3 rounded-xl border border-slate-900/10 bg-slate-900/[0.04] p-3 md:grid-cols-2">
                     <div className="md:col-span-2">
                       <label htmlFor={`split-tindakan-${idx}`} className="field-label">Tindakan #{idx + 1}</label>
                       <textarea

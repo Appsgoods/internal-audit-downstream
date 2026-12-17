@@ -4,19 +4,20 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Token permukaan aplikasi — satu sumber warna, hindari hex arbitrer baru.
-        app: "#0A111E",
-        surface: "#0E1A2B",
-        raised: "#13263F",
-        deep: "#060C16",
+        // Token permukaan aplikasi (tema terang profesional) — satu sumber warna,
+        // hindari hex arbitrer baru. `deep` tetap navy gelap untuk overlay foto login.
+        app: "#F2F6FA",
+        surface: "#FFFFFF",
+        raised: "#F8FAFC",
+        deep: "#0B1B2E",
         ink: "#052e2b",
       },
       fontFamily: {
         sans: ["Inter", "ui-sans-serif", "system-ui", "-apple-system", "sans-serif"],
       },
       boxShadow: {
-        panel: "0 1px 2px rgba(2, 6, 17, 0.35)",
-        pop: "0 16px 40px rgba(2, 6, 17, 0.55)",
+        panel: "0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.05)",
+        pop: "0 20px 45px rgba(15, 23, 42, 0.18)",
       },
     },
   },

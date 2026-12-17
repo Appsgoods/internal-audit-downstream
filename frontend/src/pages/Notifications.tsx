@@ -33,18 +33,18 @@ const TYPE_LABELS: Record<string, string> = {
 // Ikon + warna per jenis notifikasi agar deretan daftar terbaca sekilas,
 // bukan baris teks polos yang kaku.
 const TYPE_STYLE: Record<string, { icon: IconName; cls: string }> = {
-  OVERDUE: { icon: "alert", cls: "border-red-400/30 bg-red-400/10 text-red-300" },
-  DUE_SOON: { icon: "clock", cls: "border-amber-400/30 bg-amber-400/10 text-amber-300" },
-  SUBMISSION: { icon: "eye", cls: "border-purple-400/30 bg-purple-400/10 text-purple-300" },
-  VERIFIED: { icon: "check", cls: "border-emerald-400/30 bg-emerald-400/10 text-emerald-300" },
-  RETURNED: { icon: "chat", cls: "border-amber-400/30 bg-amber-400/10 text-amber-300" },
-  PLAN_ASSIGNED: { icon: "list", cls: "border-teal-400/30 bg-teal-400/10 text-teal-300" },
-  ASSIGNMENT: { icon: "list", cls: "border-teal-400/30 bg-teal-400/10 text-teal-300" },
-  FINDING_CLOSED: { icon: "shieldCheck", cls: "border-teal-400/30 bg-teal-400/10 text-teal-300" },
-  FINDING_REVISION: { icon: "fileText", cls: "border-blue-400/30 bg-blue-400/10 text-blue-300" },
-  FINDING_REOPENED: { icon: "history", cls: "border-violet-400/30 bg-violet-400/10 text-violet-300" },
+  OVERDUE: { icon: "alert", cls: "border-red-400/30 bg-red-400/10 text-red-700" },
+  DUE_SOON: { icon: "clock", cls: "border-amber-400/30 bg-amber-400/10 text-amber-700" },
+  SUBMISSION: { icon: "eye", cls: "border-purple-400/30 bg-purple-400/10 text-purple-700" },
+  VERIFIED: { icon: "check", cls: "border-emerald-400/30 bg-emerald-400/10 text-emerald-700" },
+  RETURNED: { icon: "chat", cls: "border-amber-400/30 bg-amber-400/10 text-amber-700" },
+  PLAN_ASSIGNED: { icon: "list", cls: "border-teal-400/30 bg-teal-400/10 text-teal-700" },
+  ASSIGNMENT: { icon: "list", cls: "border-teal-400/30 bg-teal-400/10 text-teal-700" },
+  FINDING_CLOSED: { icon: "shieldCheck", cls: "border-teal-400/30 bg-teal-400/10 text-teal-700" },
+  FINDING_REVISION: { icon: "fileText", cls: "border-blue-400/30 bg-blue-400/10 text-blue-700" },
+  FINDING_REOPENED: { icon: "history", cls: "border-violet-400/30 bg-violet-400/10 text-violet-700" },
 };
-const TYPE_DEFAULT = { icon: "bell" as IconName, cls: "border-white/10 bg-white/[0.05] text-slate-300" };
+const TYPE_DEFAULT = { icon: "bell" as IconName, cls: "border-slate-900/10 bg-slate-900/[0.05] text-slate-600" };
 
 export default function Notifications() {
   const [items, setItems] = useState<NotificationItem[]>([]);
@@ -101,11 +101,11 @@ export default function Notifications() {
     <div className="space-y-6 animate-fadeIn">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-white">Pusat Notifikasi</h2>
-          <p className="mt-1 text-sm text-slate-400">{unread} belum dibaca · menampilkan {shown.length} dari {items.length} notifikasi terakhir</p>
+          <h2 className="sr-only">Pusat Notifikasi</h2>
+          <p className="mt-1 text-sm text-slate-500">{unread} belum dibaca · menampilkan {shown.length} dari {items.length} notifikasi terakhir</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-white/10 bg-black/20 px-3 text-sm font-semibold text-slate-200">
+          <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-slate-900/10 bg-slate-900/[0.04] px-3 text-sm font-semibold text-slate-700">
             <input type="checkbox" className="h-6 w-6 accent-teal-400" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} />
             Hanya yang belum dibaca
           </label>
@@ -116,7 +116,7 @@ export default function Notifications() {
       </div>
 
       {error && (
-        <div role="alert" className="glass-panel flex items-center justify-between gap-3 rounded-2xl border-red-500/30 bg-red-500/10 p-4 text-red-200">
+        <div role="alert" className="glass-panel flex items-center justify-between gap-3 rounded-2xl border-red-500/30 bg-red-500/10 p-4 text-red-800">
           <span className="text-sm font-semibold">{error}</span>
           <button type="button" onClick={load} className="btn-secondary px-4">Coba Lagi</button>
         </div>
@@ -124,7 +124,7 @@ export default function Notifications() {
 
       <div className="glass-panel overflow-hidden rounded-2xl">
         {loading ? (
-          <div className="flex items-center justify-center gap-2 p-10 text-slate-300"><Spinner className="h-5 w-5 text-teal-300" />Memuat notifikasi…</div>
+          <div className="flex items-center justify-center gap-2 p-10 text-slate-600"><Spinner className="h-5 w-5 text-teal-700" />Memuat notifikasi…</div>
         ) : shown.length === 0 ? (
           <EmptyState
             icon="bell"
@@ -132,7 +132,7 @@ export default function Notifications() {
             desc={unreadOnly ? "Semua notifikasi sudah Anda baca. Hilangkan centang filter untuk melihat semuanya." : "Notifikasi tugas, pengingat jatuh tempo, dan hasil verifikasi akan muncul di sini."}
           />
         ) : (
-          <div className="divide-y divide-white/[0.06]">
+          <div className="divide-y divide-slate-900/[0.08]">
             {shown.map((n) => {
               const s = TYPE_STYLE[n.type] ?? TYPE_DEFAULT;
               return (
@@ -140,7 +140,7 @@ export default function Notifications() {
                   key={n.id}
                   type="button"
                   onClick={() => openItem(n)}
-                  className={`flex w-full cursor-pointer gap-3 px-4 py-3 text-left transition-colors hover:bg-white/[0.05] ${
+                  className={`flex w-full cursor-pointer gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-900/[0.05] ${
                     n.is_read ? "" : "bg-teal-500/[0.06] shadow-[inset_2px_0_0_#2dd4bf]"
                   }`}
                 >
@@ -152,7 +152,7 @@ export default function Notifications() {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="text-sm font-bold leading-snug text-white">{n.title}</span>
+                      <span className="text-sm font-bold leading-snug text-slate-900">{n.title}</span>
                       <span className={`rounded-full border px-2 py-0.5 text-[11px] font-bold ${s.cls}`}>
                         {TYPE_LABELS[n.type] ?? n.type.replace(/_/g, " ")}
                       </span>
@@ -160,14 +160,14 @@ export default function Notifications() {
                         <span className="rounded-full bg-teal-400 px-2 py-0.5 text-[11px] font-bold text-ink">Baru</span>
                       )}
                       <span
-                        className="ml-auto flex shrink-0 items-center gap-1 text-xs text-slate-400"
+                        className="ml-auto flex shrink-0 items-center gap-1 text-xs text-slate-500"
                         title={fmtDateTime(n.created_at)}
                       >
                         <AppIcon name="clock" className="h-3.5 w-3.5" />
                         {waktuRelatif(n.created_at)}
                       </span>
                     </span>
-                    <span className="mt-0.5 block break-words text-[13px] leading-snug text-slate-300">{n.message}</span>
+                    <span className="mt-0.5 block break-words text-[13px] leading-snug text-slate-600">{n.message}</span>
                   </span>
                 </button>
               );

@@ -7,16 +7,16 @@
     font-family: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
   }
   body {
-    @apply bg-app text-slate-100 antialiased;
+    @apply bg-app text-slate-800 antialiased;
   }
 
   select {
-    color-scheme: dark;
+    color-scheme: light;
   }
 
   select option {
-    background-color: #0e1a2b;
-    color: #e2e8f0;
+    background-color: #ffffff;
+    color: #0f172a;
   }
 
   ::-webkit-scrollbar {
@@ -27,12 +27,12 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    @apply bg-slate-700 rounded-full hover:bg-slate-600;
+    @apply bg-slate-300 rounded-full hover:bg-slate-400;
   }
 
   /* Ring fokus terlihat untuk semua elemen interaktif (keyboard) */
   :focus-visible {
-    outline: 2px solid #2dd4bf;
+    outline: 2px solid #0d9488;
     outline-offset: 2px;
   }
 
@@ -91,7 +91,7 @@
    * dipertahankan supaya halaman lain tidak perlu diubah massal.
    */
   .glass-panel {
-    @apply bg-surface border border-white/[0.07] shadow-panel;
+    @apply bg-surface border border-slate-900/[0.08] shadow-panel;
   }
 
   /* Shell aplikasi: tinggi viewport dinamis agar URL bar browser mobile
@@ -109,7 +109,7 @@
   }
 
   .btn-secondary {
-    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-5 py-2.5 text-sm font-semibold text-slate-100 transition-all duration-150 hover:bg-white/[0.09] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-900/10 bg-slate-900/[0.04] px-5 py-2.5 text-sm font-semibold text-slate-800 transition-all duration-150 hover:bg-slate-900/[0.09] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
   }
 
   /* Varian aksi semantik — teks gelap di latar cerah agar kontras AA teks kecil lolos
@@ -127,21 +127,21 @@
   }
 
   .btn-ghost {
-    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-200 transition-all duration-150 hover:bg-white/[0.07] hover:text-white active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-700 transition-all duration-150 hover:bg-slate-900/[0.07] hover:text-slate-900 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
   }
 
   /* Sel header tabel standar agar tidak menulis ulang rangkaian kelas di tiap halaman */
   .th {
-    @apply p-4 text-left text-xs font-bold uppercase tracking-wider text-slate-300;
+    @apply p-4 text-left text-xs font-bold uppercase tracking-wider text-slate-600;
   }
 
   /* Input/select/textarea standar: tinggi sentuh 44px, label wajib menyertai (lihat .field-label) */
   .field {
-    @apply w-full min-h-[44px] rounded-xl border border-white/15 bg-black/30 px-4 py-2.5 text-sm text-white placeholder:text-slate-400 transition-colors focus:border-teal-300 focus:outline-none;
+    @apply w-full min-h-[44px] rounded-xl border border-slate-900/15 bg-slate-900/[0.05] px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 transition-colors focus:border-teal-500 focus:outline-none;
   }
 
   .field-label {
-    @apply mb-1.5 block text-sm font-semibold text-slate-200;
+    @apply mb-1.5 block text-sm font-semibold text-slate-700;
   }
 }
 

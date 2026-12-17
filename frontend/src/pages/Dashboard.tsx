@@ -18,11 +18,11 @@ const SECTION_LABELS: Record<DashSection, string> = {
 };
 
 const COLOR_MAP: Record<ColorKey, { icon: string; chip: string }> = {
-  blue: { icon: "text-blue-300", chip: "border-blue-400/25 bg-blue-400/10" },
-  red: { icon: "text-red-300", chip: "border-red-400/25 bg-red-400/10" },
-  amber: { icon: "text-amber-300", chip: "border-amber-400/25 bg-amber-400/10" },
-  purple: { icon: "text-purple-300", chip: "border-purple-400/25 bg-purple-400/10" },
-  green: { icon: "text-emerald-300", chip: "border-emerald-400/25 bg-emerald-400/10" },
+  blue: { icon: "text-blue-700", chip: "border-blue-400/25 bg-blue-400/10" },
+  red: { icon: "text-red-700", chip: "border-red-400/25 bg-red-400/10" },
+  amber: { icon: "text-amber-700", chip: "border-amber-400/25 bg-amber-400/10" },
+  purple: { icon: "text-purple-700", chip: "border-purple-400/25 bg-purple-400/10" },
+  green: { icon: "text-emerald-700", chip: "border-emerald-400/25 bg-emerald-400/10" },
 };
 
 const KPI_CARDS: {
@@ -136,10 +136,10 @@ export default function Dashboard({ user }: { user: User }) {
       {/* Header halaman — ringkas, langsung ke data */}
       <section className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h2 className="text-2xl font-bold leading-tight text-white">
+          <h2 className="text-2xl font-bold leading-tight text-slate-900">
             Selamat datang, {user.nama.split(" ")[0]}
           </h2>
-          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-400">
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-500">
             Ringkasan kondisi tindak lanjut audit. Klik kartu atau baris untuk langsung membuka data terkait.
           </p>
         </div>
@@ -155,21 +155,21 @@ export default function Dashboard({ user }: { user: User }) {
       {isSuperAdmin && showCustomize && (
         <section className="glass-panel rounded-2xl p-5 print:hidden" aria-label="Atur tampilan dashboard">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-white">Atur Tampilan Dashboard (Super Admin)</h3>
+            <h3 className="text-sm font-bold text-slate-900">Atur Tampilan Dashboard (Super Admin)</h3>
             <button
               type="button"
               onClick={resetSections}
-              className="text-xs font-bold text-teal-300 transition-colors hover:text-teal-200 hover:underline"
+              className="text-xs font-bold text-teal-700 transition-colors hover:text-teal-800 hover:underline"
             >
               Tampilkan Semua
             </button>
           </div>
-          <p className="mt-1 text-xs leading-relaxed text-slate-400">
+          <p className="mt-1 text-xs leading-relaxed text-slate-500">
             Pilih seksi yang tampil di dashboard. Pilihan Super Admin tersimpan di server dan langsung diikuti semua pengguna (Auditor &amp; PIC). PIC selalu melihat versi ringkas: KPI &amp; worklist miliknya plus snapshot cut-off terakhir — Laporan Cut-off lengkap dan Analisis khusus Auditor/Admin.
           </p>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
             {(Object.keys(SECTION_LABELS) as DashSection[]).map((key) => (
-              <label key={key} className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-white/10 bg-black/20 px-3 text-sm font-semibold text-slate-200">
+              <label key={key} className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-slate-900/10 bg-slate-900/[0.04] px-3 text-sm font-semibold text-slate-700">
                 <input
                   type="checkbox"
                   className="h-6 w-6 accent-teal-400"
@@ -186,13 +186,13 @@ export default function Dashboard({ user }: { user: User }) {
       {/* OVERDUE ALERT */}
       {dashSections.banner && data.overdue_count > 0 && (
         <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-5 py-4 flex items-center gap-3 text-sm">
-          <AppIcon name="alert" className="h-6 w-6 shrink-0 text-amber-300" />
-          <div className="flex-1 text-amber-100">
-            <strong className="text-amber-200 font-bold">{data.overdue_count} tindakan</strong> melewati target tanggal dan belum terverifikasi.
+          <AppIcon name="alert" className="h-6 w-6 shrink-0 text-amber-700" />
+          <div className="flex-1 text-amber-900">
+            <strong className="text-amber-800 font-bold">{data.overdue_count} tindakan</strong> melewati target tanggal dan belum terverifikasi.
           </div>
           <button
             onClick={() => navigate("/findings?due=overdue")}
-            className="flex min-h-[44px] items-center gap-1 px-2 text-amber-200 font-bold hover:text-amber-100 hover:underline text-xs uppercase tracking-wider whitespace-nowrap transition-colors"
+            className="flex min-h-[44px] items-center gap-1 px-2 text-amber-800 font-bold hover:text-amber-900 hover:underline text-xs uppercase tracking-wider whitespace-nowrap transition-colors"
           >
             Lihat <AppIcon name="arrowRight" className="h-4 w-4" />
           </button>
@@ -208,19 +208,19 @@ export default function Dashboard({ user }: { user: User }) {
             <button
               key={kpi.key}
               onClick={() => navigate(`/findings${kpi.filter ? `?${kpi.filter}` : ""}`)}
-              className="group relative rounded-2xl border border-white/[0.07] bg-surface p-4 text-left shadow-panel transition-all duration-200 hover:-translate-y-0.5 hover:border-teal-300/30 sm:p-5"
+              className="group relative rounded-2xl border border-slate-900/[0.08] bg-surface p-4 text-left shadow-panel transition-all duration-200 hover:-translate-y-0.5 hover:border-teal-500/40 sm:p-5"
             >
               <div className={`mb-4 flex h-10 w-10 items-center justify-center rounded-lg border ${c.chip} ${c.icon}`}>
                 <AppIcon name={kpi.icon} className="h-5 w-5" />
               </div>
-              <div className="text-xs font-bold uppercase tracking-[0.14em] text-slate-300">
+              <div className="text-xs font-bold uppercase tracking-[0.14em] text-slate-600">
                 {kpiLabel(kpi.key, kpi.label)}
               </div>
-              <div className="mt-1.5 text-[32px] font-bold leading-none tabular-nums text-white">
+              <div className="mt-1.5 text-[32px] font-bold leading-none tabular-nums text-slate-900">
                 {kpiValue(kpi.key) || 0}
               </div>
-              <div className="mt-2 text-xs leading-relaxed text-slate-400">{kpi.key === "waiting" && user.role !== "PIC" ? "Siap diperiksa Anda" : kpi.hint}</div>
-              <span className="absolute right-4 top-4 text-slate-400 opacity-100 transition-opacity duration-200 group-hover:text-teal-300 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100">
+              <div className="mt-2 text-xs leading-relaxed text-slate-500">{kpi.key === "waiting" && user.role !== "PIC" ? "Siap diperiksa Anda" : kpi.hint}</div>
+              <span className="absolute right-4 top-4 text-slate-500 opacity-100 transition-opacity duration-200 group-hover:text-teal-700 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100">
                 <AppIcon name="arrowRight" className="h-4 w-4" />
               </span>
             </button>
@@ -234,7 +234,7 @@ export default function Dashboard({ user }: { user: User }) {
       <Panel
         title={user.role === "PIC" ? "Worklist Saya (Prioritas)" : "Worklist Prioritas"}
         action={
-          <Link to="/findings" className="inline-flex min-h-[44px] items-center px-2 text-xs text-teal-400 hover:text-teal-300 hover:underline font-semibold transition-colors">
+          <Link to="/findings" className="inline-flex min-h-[44px] items-center px-2 text-xs text-teal-700 hover:text-teal-700 hover:underline font-semibold transition-colors">
             Lihat semua
           </Link>
         }
@@ -242,24 +242,24 @@ export default function Dashboard({ user }: { user: User }) {
         {worklist.length === 0 ? (
           <EmptyState icon="list" title="Tidak ada action plan aktif." />
         ) : (
-          <div className="divide-y divide-white/5">
+          <div className="divide-y divide-slate-900/10">
             {worklist.map((w) => (
               <Link
                 key={w.id}
                 to={`/findings?open=${encodeURIComponent(w.finding_id)}`}
-                className="flex items-center justify-between gap-3 py-3 px-2 -mx-2 rounded-xl hover:bg-white/5 transition-colors"
+                className="flex items-center justify-between gap-3 py-3 px-2 -mx-2 rounded-xl hover:bg-slate-900/5 transition-colors"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold text-slate-200 truncate">{w.judul}</div>
-                  <div className="text-xs text-slate-300 truncate">{w.tindakan}</div>
-                  <div className="text-xs text-slate-400 mt-0.5">Target: {w.target_tanggal}</div>
+                  <div className="text-sm font-semibold text-slate-700 truncate">{w.judul}</div>
+                  <div className="text-xs text-slate-600 truncate">{w.tindakan}</div>
+                  <div className="text-xs text-slate-500 mt-0.5">Target: {w.target_tanggal}</div>
                   {user.role !== "PIC" && w.pic_nama && (
-                    <div className="text-xs text-slate-400">PIC: {w.pic_nama}</div>
+                    <div className="text-xs text-slate-500">PIC: {w.pic_nama}</div>
                   )}
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
                   {w.days_overdue > 0 && (
-                    <span className="text-xs font-bold px-2 py-1 rounded-full bg-red-500/20 text-red-300 border border-red-500/30">
+                    <span className="text-xs font-bold px-2 py-1 rounded-full bg-red-500/20 text-red-700 border border-red-500/30">
                       +{w.days_overdue} hari
                     </span>
                   )}
@@ -277,7 +277,7 @@ export default function Dashboard({ user }: { user: User }) {
       <Panel
         title="Snapshot Cut-off Terakhir"
         action={lastCutoff ? (
-          <Link to={`/findings?cutoff=${encodeURIComponent(lastCutoff.bulan)}`} className="inline-flex min-h-[44px] items-center px-2 text-xs text-teal-400 hover:text-teal-300 hover:underline font-semibold transition-colors">
+          <Link to={`/findings?cutoff=${encodeURIComponent(lastCutoff.bulan)}`} className="inline-flex min-h-[44px] items-center px-2 text-xs text-teal-700 hover:text-teal-700 hover:underline font-semibold transition-colors">
             Lihat temuan saya
           </Link>
         ) : undefined}
@@ -287,8 +287,8 @@ export default function Dashboard({ user }: { user: User }) {
         ) : (
           <div className="space-y-4">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <span className="text-lg font-bold text-white">{lastCutoff.bulan}</span>
-              <span className="text-xs text-slate-400">Snapshot bulan terakhir untuk action plan Anda</span>
+              <span className="text-lg font-bold text-slate-900">{lastCutoff.bulan}</span>
+              <span className="text-xs text-slate-500">Snapshot bulan terakhir untuk action plan Anda</span>
             </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[
@@ -297,21 +297,21 @@ export default function Dashboard({ user }: { user: User }) {
                 { label: "Dalam Proses", value: lastCutoff.on_progress },
                 { label: "Terverifikasi", value: lastCutoff.verified },
               ].map((s) => (
-                <div key={s.label} className="rounded-xl border border-white/10 bg-black/20 p-3">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{s.label}</div>
-                  <div className="mt-1 text-xl font-bold text-white tabular-nums">{s.value}</div>
+                <div key={s.label} className="rounded-xl border border-slate-900/10 bg-slate-900/[0.04] p-3">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{s.label}</div>
+                  <div className="mt-1 text-xl font-bold text-slate-900 tabular-nums">{s.value}</div>
                 </div>
               ))}
             </div>
             <div>
               <div className="mb-1.5 flex justify-between text-xs">
-                <span className="text-slate-300">Terverifikasi</span>
-                <span className="font-bold text-teal-300 tabular-nums">{lastCutoffPct}%</span>
+                <span className="text-slate-600">Terverifikasi</span>
+                <span className="font-bold text-teal-700 tabular-nums">{lastCutoffPct}%</span>
               </div>
-              <div className="h-2.5 overflow-hidden rounded-full bg-white/10">
+              <div className="h-2.5 overflow-hidden rounded-full bg-slate-900/10">
                 <div className="h-full rounded-full bg-teal-400" style={{ width: `${lastCutoffPct}%` }} />
               </div>
-              <p className="mt-2 text-xs text-slate-400">{lastCutoff.not_followed_up} action plan belum follow-up pada snapshot ini.</p>
+              <p className="mt-2 text-xs text-slate-500">{lastCutoff.not_followed_up} action plan belum follow-up pada snapshot ini.</p>
             </div>
           </div>
         )}
@@ -323,9 +323,9 @@ export default function Dashboard({ user }: { user: User }) {
         action={
           monthlyCutoff.length > 0 ? (
             <div className="flex flex-wrap gap-2 print:hidden">
-              <div className="flex overflow-hidden rounded-xl border border-white/10" role="group" aria-label="Jumlah periode cut-off">
-                <button type="button" aria-pressed={cutoffLimit === 6} onClick={() => changeCutoffLimit(6)} className={`min-h-[44px] px-3.5 text-sm font-bold transition-colors ${cutoffLimit === 6 ? "bg-teal-400 text-ink" : "text-slate-300 hover:bg-white/10"}`}>6 Terakhir</button>
-                <button type="button" aria-pressed={cutoffLimit === 60} onClick={() => changeCutoffLimit(60)} className={`min-h-[44px] px-3.5 text-sm font-bold transition-colors ${cutoffLimit === 60 ? "bg-teal-400 text-ink" : "text-slate-300 hover:bg-white/10"}`}>Semua</button>
+              <div className="flex overflow-hidden rounded-xl border border-slate-900/10" role="group" aria-label="Jumlah periode cut-off">
+                <button type="button" aria-pressed={cutoffLimit === 6} onClick={() => changeCutoffLimit(6)} className={`min-h-[44px] px-3.5 text-sm font-bold transition-colors ${cutoffLimit === 6 ? "bg-teal-400 text-ink" : "text-slate-600 hover:bg-slate-900/10"}`}>6 Terakhir</button>
+                <button type="button" aria-pressed={cutoffLimit === 60} onClick={() => changeCutoffLimit(60)} className={`min-h-[44px] px-3.5 text-sm font-bold transition-colors ${cutoffLimit === 60 ? "bg-teal-400 text-ink" : "text-slate-600 hover:bg-slate-900/10"}`}>Semua</button>
               </div>
               <button type="button" onClick={exportCutoffCsv} className="btn-primary px-4">Unduh CSV</button>
             </div>
@@ -356,17 +356,17 @@ export default function Dashboard({ user }: { user: User }) {
           className="flex min-h-[44px] w-full items-center justify-between gap-3 px-5 py-4 text-left"
         >
           <span>
-            <span className="block text-sm font-bold text-white">Analisis &amp; Distribusi</span>
-            <span className="mt-0.5 block text-xs leading-relaxed text-slate-400">Prioritas, status, area, kategori &amp; level risiko, tren penyelesaian, dan kinerja PIC</span>
+            <span className="block text-sm font-bold text-slate-900">Analisis &amp; Distribusi</span>
+            <span className="mt-0.5 block text-xs leading-relaxed text-slate-500">Prioritas, status, area, kategori &amp; level risiko, tren penyelesaian, dan kinerja PIC</span>
           </span>
-          <span className={`shrink-0 transition-transform duration-200 ${showAnalysis ? "rotate-180" : ""}`}><AppIcon name="chevronDown" className="h-5 w-5 text-teal-300" /></span>
+          <span className={`shrink-0 transition-transform duration-200 ${showAnalysis ? "rotate-180" : ""}`}><AppIcon name="chevronDown" className="h-5 w-5 text-teal-700" /></span>
         </button>
         {showAnalysis && (
-          <div className="space-y-5 border-t border-white/[0.06] p-5">
+          <div className="space-y-5 border-t border-slate-900/[0.08] p-5">
       {/* DISTRIBUTION SECTION */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <Panel title="Distribusi Prioritas">
-          <p className="mb-3 text-xs leading-relaxed text-slate-400">Tinggi = tindak lanjut segera · Sedang = sesuai target disepakati · Rendah = siklus perbaikan berikutnya.</p>
+          <p className="mb-3 text-xs leading-relaxed text-slate-500">Tinggi = tindak lanjut segera · Sedang = sesuai target disepakati · Rendah = siklus perbaikan berikutnya.</p>
           <DistributionBars
             total={data.total_findings}
             onSelect={(label) => navigate(`/findings?prioritas=${encodeURIComponent(label)}`)}
@@ -422,7 +422,7 @@ export default function Dashboard({ user }: { user: User }) {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Panel title="Level Risiko Hasil Audit" action={<CsvButton onClick={() => saveCsv(`per-level-risiko-${todayStamp()}.csv`, ["Level Risiko", "Jumlah Temuan"], (data.per_risk_level ?? []).map((a) => [a.label, a.n]))} />}>
-          <p className="mb-3 text-xs leading-relaxed text-slate-400">Level risiko dari hasil pemeriksaan audit (High/Medium/Low) — berbeda dari prioritas tindak lanjut pada panel distribusi prioritas.</p>
+          <p className="mb-3 text-xs leading-relaxed text-slate-500">Level risiko dari hasil pemeriksaan audit (High/Medium/Low) — berbeda dari prioritas tindak lanjut pada panel distribusi prioritas.</p>
           {(data.per_risk_level?.length ?? 0) === 0 ? (
             <EmptyState icon="shieldCheck" title="Belum ada data tingkat risiko." />
           ) : (
@@ -444,8 +444,8 @@ export default function Dashboard({ user }: { user: User }) {
           ) : (
             <div>
               <div className="relative">
-                <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-1/3 border-t border-dashed border-white/10" />
-                <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-2/3 border-t border-dashed border-white/10" />
+                <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-1/3 border-t border-dashed border-slate-900/10" />
+                <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-2/3 border-t border-dashed border-slate-900/10" />
               <div className="flex h-44 items-end gap-3 overflow-x-auto pb-1" role="img" aria-label="Jumlah temuan closed per bulan">
                 {(data.tren_closed ?? []).map((t) => {
                   const maxN = Math.max(1, ...(data.tren_closed ?? []).map((x) => x.n));
@@ -455,17 +455,17 @@ export default function Dashboard({ user }: { user: User }) {
                       type="button"
                       onClick={() => navigate("/findings?status=Closed")}
                       title={`Lihat temuan Closed (${formatBulanSingkat(t.bulan)})`}
-                      className="flex h-full min-w-[56px] flex-1 flex-col items-center justify-end gap-2 rounded-lg px-1 py-1 transition-colors hover:bg-white/[0.04]"
+                      className="flex h-full min-w-[56px] flex-1 flex-col items-center justify-end gap-2 rounded-lg px-1 py-1 transition-colors hover:bg-slate-900/[0.04]"
                     >
-                      <span className="text-sm font-bold tabular-nums text-slate-200">{t.n}</span>
+                      <span className="text-sm font-bold tabular-nums text-slate-700">{t.n}</span>
                       <span className="block w-full max-w-[56px] rounded-t-md bg-emerald-400/80" style={{ height: `${Math.max(3, (t.n / maxN) * 100)}%` }} />
-                      <span className="text-xs text-slate-400">{formatBulanSingkat(t.bulan)}</span>
+                      <span className="text-xs text-slate-500">{formatBulanSingkat(t.bulan)}</span>
                     </button>
                   );
                 })}
               </div>
               </div>
-              <p className="mt-2 text-xs text-slate-400">Klik batang untuk membuka daftar temuan Closed. Skala maks {Math.max(1, ...(data.tren_closed ?? []).map((t) => t.n))} closed/bulan.</p>
+              <p className="mt-2 text-xs text-slate-500">Klik batang untuk membuka daftar temuan Closed. Skala maks {Math.max(1, ...(data.tren_closed ?? []).map((t) => t.n))} closed/bulan.</p>
             </div>
           )}
         </Panel>
@@ -485,19 +485,19 @@ export default function Dashboard({ user }: { user: User }) {
                     type="button"
                     onClick={() => navigate(`/findings?pic_id=${encodeURIComponent(p.pic_id)}`)}
                     title={`Lihat temuan ${p.nama}`}
-                    className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-white/[0.04]"
+                    className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-slate-900/[0.04]"
                   >
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-teal-400/30 bg-teal-400/10 text-xs font-bold tabular-nums text-teal-200">{i + 1}</span>
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-teal-400/30 bg-teal-400/10 text-xs font-bold tabular-nums text-teal-800">{i + 1}</span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold text-slate-200">{p.nama}</span>
-                      <span className="mt-1 block h-2 overflow-hidden rounded-full bg-white/10">
+                      <span className="block truncate text-sm font-semibold text-slate-700">{p.nama}</span>
+                      <span className="mt-1 block h-2 overflow-hidden rounded-full bg-slate-900/10">
                         <span className="block h-full rounded-full bg-teal-400 transition-all duration-500" style={{ width: `${pct}%` }} />
                       </span>
                     </span>
                     <span className="shrink-0 text-right">
-                      <span className="block text-sm font-bold tabular-nums text-white">{p.verified}<span className="text-slate-400">/{p.total}</span></span>
-                      <span className="block text-xs text-slate-400">
-                        terverifikasi{p.overdue > 0 && <span className="ml-1 font-bold text-red-300">· {p.overdue} overdue</span>}
+                      <span className="block text-sm font-bold tabular-nums text-slate-900">{p.verified}<span className="text-slate-500">/{p.total}</span></span>
+                      <span className="block text-xs text-slate-500">
+                        terverifikasi{p.overdue > 0 && <span className="ml-1 font-bold text-red-700">· {p.overdue} overdue</span>}
                       </span>
                     </span>
                   </button>
@@ -539,7 +539,7 @@ function saveCsv(fileName: string, headers: string[], rows: unknown[][]) {
 
 function CsvButton({ onClick }: { onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} title="Unduh CSV panel ini" className="inline-flex min-h-[44px] items-center px-2 text-xs font-bold text-teal-300 transition-colors hover:text-teal-200 hover:underline">
+    <button type="button" onClick={onClick} title="Unduh CSV panel ini" className="inline-flex min-h-[44px] items-center px-2 text-xs font-bold text-teal-700 transition-colors hover:text-teal-800 hover:underline">
       CSV
     </button>
   );
@@ -558,8 +558,8 @@ function Panel({
 }) {
   return (
     <div className="glass-panel flex flex-col overflow-hidden rounded-2xl">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-white/[0.06] px-5 py-4">
-        <h3 className="text-sm font-bold text-white">{title}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-slate-900/[0.08] px-5 py-4">
+        <h3 className="text-sm font-bold text-slate-900">{title}</h3>
         {action}
       </div>
       <div className="flex-1 p-5">{children}</div>
@@ -583,13 +583,13 @@ function DistributionBars({
         const bar = (
           <>
             <div className="mb-1.5 flex items-center justify-between text-xs">
-              <span className="text-slate-200 font-semibold">{item.label}</span>
-              <span className="text-slate-300">
-                <strong className="text-white">{item.value}</strong>{" "}
+              <span className="text-slate-700 font-semibold">{item.label}</span>
+              <span className="text-slate-600">
+                <strong className="text-slate-900">{item.value}</strong>{" "}
                 <span className="text-xs opacity-70">({pct}%)</span>
               </span>
             </div>
-            <div className="h-2.5 bg-black/40 rounded-full overflow-hidden border border-white/5">
+            <div className="h-2.5 bg-slate-900/[0.06] rounded-full overflow-hidden border border-slate-900/5">
               <div
                 className={`h-full ${item.color} rounded-full transition-all duration-1000 ease-out`}
                 style={{ width: `${pct}%` }}
@@ -603,7 +603,7 @@ function DistributionBars({
             type="button"
             onClick={() => onSelect(item.label)}
             title={`Lihat temuan: ${item.label}`}
-            className="-mx-2 w-[calc(100%+1rem)] rounded-lg px-2 py-2 text-left transition-colors hover:bg-white/[0.04]"
+            className="-mx-2 w-[calc(100%+1rem)] rounded-lg px-2 py-2 text-left transition-colors hover:bg-slate-900/[0.04]"
           >
             {bar}
           </button>
@@ -671,36 +671,36 @@ function CutoffReport({
     <div className="space-y-7">
       {/* KPI bulan terakhir */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] p-4">
-          <div className="text-xs font-bold uppercase tracking-[0.14em] text-slate-400">Bulan Terakhir</div>
-          <div className="mt-1 text-[22px] font-bold leading-tight text-white">{formatBulan(latest.bulan)}</div>
-          <div className="mt-1 text-xs text-slate-400">dari {sorted.length} bulan snapshot</div>
+        <div className="rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.03] p-4">
+          <div className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Bulan Terakhir</div>
+          <div className="mt-1 text-[22px] font-bold leading-tight text-slate-900">{formatBulan(latest.bulan)}</div>
+          <div className="mt-1 text-xs text-slate-500">dari {sorted.length} bulan snapshot</div>
         </div>
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] p-4">
-          <div className="text-xs font-bold uppercase tracking-[0.14em] text-slate-400">Terverifikasi</div>
-          <div className="mt-1 text-2xl font-bold tabular-nums text-emerald-300">{latestPct}%</div>
-          <div className="mt-1 text-xs text-slate-400">{deltaLabel}</div>
+        <div className="rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.03] p-4">
+          <div className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Terverifikasi</div>
+          <div className="mt-1 text-2xl font-bold tabular-nums text-emerald-700">{latestPct}%</div>
+          <div className="mt-1 text-xs text-slate-500">{deltaLabel}</div>
         </div>
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] p-4">
-          <div className="text-xs font-bold uppercase tracking-[0.14em] text-slate-400">Total Action Plan</div>
-          <div className="mt-1 text-2xl font-bold tabular-nums text-white">{latest.total}</div>
-          <div className="mt-1 text-xs text-slate-400">pada bulan terakhir</div>
+        <div className="rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.03] p-4">
+          <div className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Total Action Plan</div>
+          <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900">{latest.total}</div>
+          <div className="mt-1 text-xs text-slate-500">pada bulan terakhir</div>
         </div>
       </div>
 
       {/* Chart tren */}
       <section aria-label="Tren persentase terverifikasi per bulan">
-        <h4 className="text-sm font-bold text-white">Tren % Terverifikasi per Bulan</h4>
-        <p className="mt-0.5 text-xs text-slate-400">Semakin tinggi garis, semakin banyak action plan terverifikasi pada snapshot bulan tersebut.</p>
+        <h4 className="text-sm font-bold text-slate-900">Tren % Terverifikasi per Bulan</h4>
+        <p className="mt-0.5 text-xs text-slate-500">Semakin tinggi garis, semakin banyak action plan terverifikasi pada snapshot bulan tersebut.</p>
         {/* Mode mobile: batang horizontal sederhana, tanpa scroll menyamping */}
         <div className="mt-3 space-y-1.5 sm:hidden" role="img" aria-label={summary}>
           {pts.map((p) => (
             <div key={p.m.bulan} className="flex items-center gap-3 text-xs">
-              <span className="w-10 shrink-0 font-semibold text-slate-300">{formatBulanSingkat(p.m.bulan)}</span>
-              <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-white/10">
+              <span className="w-10 shrink-0 font-semibold text-slate-600">{formatBulanSingkat(p.m.bulan)}</span>
+              <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-900/10">
                 <span className="block h-full rounded-full bg-teal-400" style={{ width: `${p.p}%` }} />
               </span>
-              <span className="w-10 shrink-0 text-right tabular-nums text-teal-200">{p.p}%</span>
+              <span className="w-10 shrink-0 text-right tabular-nums text-teal-800">{p.p}%</span>
             </div>
           ))}
         </div>
@@ -711,8 +711,8 @@ function CutoffReport({
               const y = yAt(g);
               return (
                 <g key={g}>
-                  <line x1={LEFT} y1={y} x2={RIGHT} y2={y} stroke="rgba(255,255,255,0.08)" strokeWidth="1" />
-                  <text x={LEFT - 8} y={y + 4} textAnchor="end" fontSize="11" fill="#94A3B8">{g}%</text>
+                  <line x1={LEFT} y1={y} x2={RIGHT} y2={y} stroke="rgba(15,23,42,0.08)" strokeWidth="1" />
+                  <text x={LEFT - 8} y={y + 4} textAnchor="end" fontSize="11" fill="#64748B">{g}%</text>
                 </g>
               );
             })}
@@ -732,15 +732,15 @@ function CutoffReport({
                 />
               </>
             )}
-            <line x1={LEFT} y1={BASE} x2={RIGHT} y2={BASE} stroke="rgba(255,255,255,0.18)" strokeWidth="1.5" />
+            <line x1={LEFT} y1={BASE} x2={RIGHT} y2={BASE} stroke="rgba(15,23,42,0.18)" strokeWidth="1.5" />
             {pts.map((p, i) => (
               <g key={p.m.bulan}>
-                <circle cx={p.x} cy={p.y} r="5" fill="#0E1A2B" stroke="#2DD4BF" strokeWidth="2.5" />
+                <circle cx={p.x} cy={p.y} r="5" fill="#FFFFFF" stroke="#2DD4BF" strokeWidth="2.5" />
                 {sorted.length <= 12 && (
-                  <text x={p.x} y={Math.max(14, p.y - 12)} textAnchor="middle" fontSize="12" fontWeight="700" fill="#5EEAD4">{p.p}%</text>
+                  <text x={p.x} y={Math.max(14, p.y - 12)} textAnchor="middle" fontSize="12" fontWeight="700" fill="#0F766E">{p.p}%</text>
                 )}
                 {i % labelStride === 0 && (
-                  <text x={p.x} y={BASE + 24} textAnchor="middle" fontSize="11" fill="#94A3B8">{formatBulanSingkat(p.m.bulan)}</text>
+                  <text x={p.x} y={BASE + 24} textAnchor="middle" fontSize="11" fill="#64748B">{formatBulanSingkat(p.m.bulan)}</text>
                 )}
               </g>
             ))}
@@ -750,15 +750,15 @@ function CutoffReport({
 
       {/* Stacked bar komposisi */}
       <section aria-label="Komposisi status action plan per bulan" className="hidden sm:block">
-        <h4 className="text-sm font-bold text-white">Komposisi Status per Bulan</h4>
-        <p className="mt-0.5 text-xs text-slate-400">Tiap batang = total action plan bulan itu. Klik batang untuk membuka daftar sumber data bulan tersebut.</p>
+        <h4 className="text-sm font-bold text-slate-900">Komposisi Status per Bulan</h4>
+        <p className="mt-0.5 text-xs text-slate-500">Tiap batang = total action plan bulan itu. Klik batang untuk membuka daftar sumber data bulan tersebut.</p>
         <div className="mt-3 overflow-x-auto pb-1">
           <div
             className="relative grid min-w-[560px] items-end gap-3"
             style={{ gridTemplateColumns: `repeat(${sorted.length}, minmax(0, 1fr))` }}
           >
-            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-1/3 border-t border-dashed border-white/15" />
-            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-2/3 border-t border-dashed border-white/15" />
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-1/3 border-t border-dashed border-slate-900/15" />
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-2/3 border-t border-dashed border-slate-900/15" />
             {sorted.map((m) => (
               <button
                 key={m.bulan}
@@ -766,10 +766,10 @@ function CutoffReport({
                 onClick={() => onOpen(m.bulan)}
                 title={`Lihat sumber data cut-off ${formatBulan(m.bulan)}`}
                 aria-label={`Buka sumber data cut-off ${formatBulan(m.bulan)}`}
-                className="group flex flex-col items-center justify-end gap-2 rounded-lg px-1 py-1.5 transition-colors hover:bg-white/[0.04]"
+                className="group flex flex-col items-center justify-end gap-2 rounded-lg px-1 py-1.5 transition-colors hover:bg-slate-900/[0.04]"
               >
-                <span className="text-sm font-bold tabular-nums text-slate-200">{m.total}</span>
-                <span className="flex h-44 w-full max-w-[72px] flex-col justify-end overflow-hidden rounded-md bg-white/[0.04]">
+                <span className="text-sm font-bold tabular-nums text-slate-700">{m.total}</span>
+                <span className="flex h-44 w-full max-w-[72px] flex-col justify-end overflow-hidden rounded-md bg-slate-900/[0.04]">
                   {[
                     { v: m.not_followed_up, c: "bg-amber-400" },
                     { v: m.followed_up, c: "bg-teal-400" },
@@ -780,20 +780,20 @@ function CutoffReport({
                     .map((s, idx) => (
                       <span
                         key={idx}
-                        className={`${s.c} block w-full border-t-2 border-[#0E1A2B] first:border-t-0`}
+                        className={`${s.c} block w-full border-t-2 border-surface first:border-t-0`}
                         style={{ height: `${(s.v / maxTotal) * 100}%` }}
                       />
                     ))}
                 </span>
-                <span className="text-xs text-slate-400 transition-colors group-hover:text-slate-200">{formatBulanSingkat(m.bulan)}</span>
+                <span className="text-xs text-slate-500 transition-colors group-hover:text-slate-700">{formatBulanSingkat(m.bulan)}</span>
               </button>
             ))}
           </div>
         </div>
-        <p className="mt-2 text-xs text-slate-400">Skala batang: maks {maxTotal} action plan per bulan.</p>
+        <p className="mt-2 text-xs text-slate-500">Skala batang: maks {maxTotal} action plan per bulan.</p>
         <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1.5" aria-label="Legenda komposisi">
           {legend.map((l) => (
-            <li key={l.label} className="flex items-center gap-1.5 text-xs text-slate-300">
+            <li key={l.label} className="flex items-center gap-1.5 text-xs text-slate-600">
               <span className={`h-2.5 w-2.5 rounded-full ${l.cls}`} aria-hidden="true" />
               {l.label}
             </li>
@@ -803,10 +803,10 @@ function CutoffReport({
 
       {/* Tabel data */}
       <section aria-label="Tabel data cut-off">
-        <h4 className="text-sm font-bold text-white">Tabel Data Cut-off</h4>
-        <div className="mt-3 overflow-x-auto rounded-xl border border-white/[0.06]">
+        <h4 className="text-sm font-bold text-slate-900">Tabel Data Cut-off</h4>
+        <div className="mt-3 overflow-x-auto rounded-xl border border-slate-900/[0.08]">
           <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="border-b border-white/[0.06] bg-white/[0.03]">
+            <thead className="border-b border-slate-900/[0.08] bg-slate-900/[0.03]">
               <tr>
                 <th scope="col" className="th">Bulan</th>
                 <th scope="col" className="th text-right">Total</th>
@@ -818,7 +818,7 @@ function CutoffReport({
                 <th scope="col" className="th hidden text-right md:table-cell" title="Perubahan poin persentase terverifikasi vs bulan sebelumnya secara kronologis">Δ Poin</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/5">
+            <tbody className="divide-y divide-slate-900/10">
               {sorted.map((m, idx) => ({ m, idx })).reverse().map(({ m, idx }) => {
                 const pct = pctOf(m);
                 const prevM = idx > 0 ? sorted[idx - 1] : null;
@@ -828,34 +828,34 @@ function CutoffReport({
                     type="button"
                     onClick={() => onOpen(m.bulan, group || undefined)}
                     title={`Lihat temuan ${label.toLowerCase()} pada cut-off ${formatBulan(m.bulan)}`}
-                    className={`inline-flex min-h-[44px] w-full items-center justify-end tabular-nums font-semibold transition-colors hover:text-white ${cls}`}
+                    className={`inline-flex min-h-[44px] w-full items-center justify-end tabular-nums font-semibold transition-colors hover:text-slate-900 ${cls}`}
                   >
                     {value}
                   </button>
                 );
                 return (
-                  <tr key={m.bulan} className="transition-colors hover:bg-white/[0.03]">
+                  <tr key={m.bulan} className="transition-colors hover:bg-slate-900/[0.03]">
                     <td className="p-4">
                       <button
                         type="button"
                         onClick={() => onOpen(m.bulan)}
                         title={`Lihat sumber data cut-off ${formatBulan(m.bulan)}`}
-                        className="inline-flex min-h-[44px] items-center font-bold text-teal-300 transition-colors hover:text-teal-200 hover:underline"
+                        className="inline-flex min-h-[44px] items-center font-bold text-teal-700 transition-colors hover:text-teal-800 hover:underline"
                       >
                         {formatBulan(m.bulan)}
                       </button>
                     </td>
-                    <td className="p-4 text-right">{numButton("", m.total, "text-white", "Total action plan")}</td>
-                    <td className="hidden p-4 text-right md:table-cell">{numButton("followed", m.followed_up, "text-teal-300", "Sudah follow-up")}</td>
-                    <td className="hidden p-4 text-right md:table-cell">{numButton("not_followed", m.not_followed_up, "text-amber-300", "Belum follow-up")}</td>
-                    <td className="hidden p-4 text-right md:table-cell">{numButton("on_progress", m.on_progress, "text-blue-300", "Dalam proses")}</td>
-                    <td className="p-4 text-right">{numButton("verified", m.verified, "text-emerald-300", "Terverifikasi")}</td>
-                    <td className="p-4 text-right font-bold tabular-nums text-emerald-300">{pct}%</td>
+                    <td className="p-4 text-right">{numButton("", m.total, "text-slate-900", "Total action plan")}</td>
+                    <td className="hidden p-4 text-right md:table-cell">{numButton("followed", m.followed_up, "text-teal-700", "Sudah follow-up")}</td>
+                    <td className="hidden p-4 text-right md:table-cell">{numButton("not_followed", m.not_followed_up, "text-amber-700", "Belum follow-up")}</td>
+                    <td className="hidden p-4 text-right md:table-cell">{numButton("on_progress", m.on_progress, "text-blue-700", "Dalam proses")}</td>
+                    <td className="p-4 text-right">{numButton("verified", m.verified, "text-emerald-700", "Terverifikasi")}</td>
+                    <td className="p-4 text-right font-bold tabular-nums text-emerald-700">{pct}%</td>
                     <td className="hidden p-4 text-right tabular-nums md:table-cell">
                       {deltaPoin === null ? (
-                        <span className="text-slate-400">—</span>
+                        <span className="text-slate-500">—</span>
                       ) : (
-                        <span className={deltaPoin > 0 ? "font-bold text-emerald-300" : deltaPoin < 0 ? "font-bold text-red-300" : "text-slate-400"}>
+                        <span className={deltaPoin > 0 ? "font-bold text-emerald-700" : deltaPoin < 0 ? "font-bold text-red-700" : "text-slate-500"}>
                           {deltaPoin > 0 ? `+${deltaPoin}` : deltaPoin}
                         </span>
                       )}
@@ -866,7 +866,7 @@ function CutoffReport({
             </tbody>
           </table>
         </div>
-        <p className="mt-3 text-xs text-slate-400">
+        <p className="mt-3 text-xs text-slate-500">
           Klik bulan, batang, atau angka untuk membuka daftar temuan sumber data snapshot cut-off tersebut.
           Filter mengikuti status action plan <em>saat cut-off</em>, bukan status temuan saat ini.
         </p>
@@ -888,15 +888,15 @@ function formatBulan(period: string): string {
 function SkeletonDashboard() {
   return (
     <div className="space-y-6 animate-pulse">
-      <div className="h-36 rounded-2xl bg-white/5 border border-white/10" />
+      <div className="h-36 rounded-2xl bg-slate-900/5 border border-slate-900/10" />
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
         {[...Array(5)].map((_, i) => (
-          <div key={i} className="h-36 rounded-2xl bg-white/5 border border-white/10" />
+          <div key={i} className="h-36 rounded-2xl bg-slate-900/5 border border-slate-900/10" />
         ))}
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {[...Array(2)].map((_, i) => (
-          <div key={i} className="h-64 rounded-xl bg-white/5 border border-white/10" />
+          <div key={i} className="h-64 rounded-xl bg-slate-900/5 border border-slate-900/10" />
         ))}
       </div>
     </div>
@@ -905,9 +905,9 @@ function SkeletonDashboard() {
 
 function ErrorState({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <div className="glass-panel rounded-xl p-6 text-red-200 border-red-500/30 bg-red-500/10 flex items-center justify-between">
+    <div className="glass-panel rounded-xl p-6 text-red-800 border-red-500/30 bg-red-500/10 flex items-center justify-between">
       <div className="flex items-center gap-3">
-        <AppIcon name="alert" className="h-6 w-6 shrink-0 text-red-300" />
+        <AppIcon name="alert" className="h-6 w-6 shrink-0 text-red-700" />
         <span className="font-semibold">{message}</span>
       </div>
       <button onClick={onRetry} className="btn-danger px-5">

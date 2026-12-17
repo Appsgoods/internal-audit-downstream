@@ -14,7 +14,7 @@ function BrandMark() {
   return (
     <div className="flex items-center gap-3">
       {logoError ? (
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-teal-400/40 bg-teal-400/10 text-sm font-bold text-teal-300" aria-hidden="true">IA</div>
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/10 text-sm font-bold text-[#5EEAD4]" aria-hidden="true">IA</div>
       ) : (
         <img
           src="/assets/logo.png"
@@ -24,8 +24,8 @@ function BrandMark() {
         />
       )}
       <div>
-        <div className="text-lg font-bold leading-tight tracking-wide text-white">IA-DS</div>
-        <div className="text-xs font-bold uppercase tracking-[0.22em] text-teal-300">Internal Audit</div>
+        <div className="text-lg font-bold leading-tight tracking-wide text-[#F8FAFC]">IA-DS</div>
+        <div className="text-xs font-bold uppercase tracking-[0.22em] text-[#5EEAD4]">Internal Audit</div>
       </div>
     </div>
   );
@@ -100,7 +100,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
 
   const tabClass = (active: boolean) =>
     `min-h-[44px] rounded-lg text-sm font-bold transition-colors ${
-      active ? "bg-teal-400 text-ink" : "text-slate-300 hover:text-white"
+      active ? "bg-teal-400 text-ink" : "text-slate-600 hover:text-slate-900"
     }`;
 
   return (
@@ -116,34 +116,34 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
         <div className="relative z-10 flex min-h-full flex-col justify-between p-10 xl:p-14">
           <div className="flex items-center justify-between gap-4">
             <BrandMark />
-            <span className="rounded-full border border-white/20 bg-black/30 px-3 py-1 text-xs font-bold uppercase tracking-[0.18em] text-slate-100">
+            <span className="rounded-full border border-white/25 bg-black/40 px-3 py-1 text-xs font-bold uppercase tracking-[0.18em] text-[#F1F5F9]">
               Internal Use
             </span>
           </div>
 
           <div>
-            <h1 className="max-w-xl text-4xl font-bold leading-[1.15] text-white xl:text-5xl">
+            <h1 className="max-w-xl text-4xl font-bold leading-[1.15] text-[#F8FAFC] xl:text-5xl">
               Kendali tindak lanjut audit dalam satu tempat.
             </h1>
-            <p className="mt-4 max-w-lg text-base leading-relaxed text-slate-200">
+            <p className="mt-4 max-w-lg text-base leading-relaxed text-[#CBD5E1]">
               Pantau temuan, tindak lanjut PIC, bukti pendukung, dan proses verifikasi secara transparan dan akuntabel.
             </p>
 
             <ul className="mt-10 space-y-5">
               {FEATURES.map((f) => (
                 <li key={f.title} className="flex max-w-lg gap-4">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/10 text-teal-200 backdrop-blur-sm">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/10 text-[#5EEAD4] backdrop-blur-sm">
                     <AppIcon name={f.icon} className="h-5 w-5" />
                   </span>
                   <div>
-                    <div className="text-sm font-bold text-white">{f.title}</div>
-                    <div className="mt-0.5 text-sm leading-relaxed text-slate-300">{f.desc}</div>
+                    <div className="text-sm font-bold text-[#F8FAFC]">{f.title}</div>
+                    <div className="mt-0.5 text-sm leading-relaxed text-[#94A3B8]">{f.desc}</div>
                   </div>
                 </li>
               ))}
             </ul>
 
-            <p className="mt-12 border-t border-white/10 pt-5 text-xs text-slate-300">
+            <p className="mt-12 border-t border-white/15 pt-5 text-xs text-[#94A3B8]">
               © {new Date().getFullYear()} Internal Audit — Downstream. Seluruh aktivitas tercatat dalam audit trail sistem.
             </p>
           </div>
@@ -153,27 +153,27 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
       {/* Panel form — latar solid, kontras terjaga */}
       <main className="flex min-h-screen items-center justify-center px-5 py-10 sm:px-10">
         <div className="w-full max-w-[420px]">
-          <div className="relative overflow-hidden rounded-2xl border border-white/10 lg:hidden">
+          <div className="relative overflow-hidden rounded-2xl border border-slate-900/10 lg:hidden">
             <img src="/assets/bg-factory.jpg" alt="" className="absolute inset-0 h-full w-full object-cover" />
             <div className="absolute inset-0 bg-gradient-to-t from-deep via-deep/85 to-deep/60" />
             <div className="relative p-5">
               <BrandMark />
-              <p className="mt-4 text-sm leading-relaxed text-slate-200">
+              <p className="mt-4 text-sm leading-relaxed text-[#CBD5E1]">
                 Kendali tindak lanjut audit dalam satu tempat — pantau temuan, action plan, dan verifikasi.
               </p>
             </div>
           </div>
 
-          <h2 className="mt-8 text-[28px] font-bold leading-tight text-white">
+          <h2 className="mt-8 text-[28px] font-bold leading-tight text-slate-900">
             {isRegister ? "Daftar Akun PIC" : "Selamat Datang"}
           </h2>
-          <p className="mt-2 text-sm leading-relaxed text-slate-300">
+          <p className="mt-2 text-sm leading-relaxed text-slate-600">
             {isRegister
               ? "Buat akun untuk mengelola tindak lanjut temuan yang ditugaskan kepada Anda."
               : "Masuk untuk melanjutkan ke dashboard audit."}
           </p>
 
-          <div className="mt-7 grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-black/40 p-1" role="tablist" aria-label="Mode formulir" onKeyDown={onTabsKeyDown}>
+          <div className="mt-7 grid grid-cols-2 gap-1 rounded-xl border border-slate-900/10 bg-slate-900/[0.06] p-1" role="tablist" aria-label="Mode formulir" onKeyDown={onTabsKeyDown}>
             <button
               ref={loginTabRef}
               id="login-tab"
@@ -203,17 +203,17 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
           </div>
 
           {!isApiConfigured && (
-            <div role="alert" className="mt-4 rounded-xl border border-red-400/40 bg-red-400/10 p-3.5 text-sm leading-relaxed text-red-100">
+            <div role="alert" className="mt-4 rounded-xl border border-red-400/40 bg-red-400/10 p-3.5 text-sm leading-relaxed text-red-900">
               Konfigurasi URL backend (<code className="font-semibold">VITE_API_URL</code>) belum diisi. Atur environment variable di Cloudflare Pages sebelum login.
             </div>
           )}
           {error && (
-            <div role="alert" className="mt-4 rounded-xl border border-red-400/40 bg-red-400/10 p-3.5 text-sm leading-relaxed text-red-100">
+            <div role="alert" className="mt-4 rounded-xl border border-red-400/40 bg-red-400/10 p-3.5 text-sm leading-relaxed text-red-900">
               {error}
             </div>
           )}
           {success && (
-            <div role="status" className="mt-4 rounded-xl border border-emerald-400/40 bg-emerald-400/10 p-3.5 text-sm leading-relaxed text-emerald-100">
+            <div role="status" className="mt-4 rounded-xl border border-emerald-400/40 bg-emerald-400/10 p-3.5 text-sm leading-relaxed text-emerald-900">
               {success}
             </div>
           )}
@@ -271,7 +271,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? "Sembunyikan password" : "Tampilkan password"}
                   aria-pressed={showPassword}
-                  className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-xl text-slate-300 transition-colors hover:text-white"
+                  className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-xl text-slate-600 transition-colors hover:text-slate-900"
                 >
                   <AppIcon name={showPassword ? "eyeOff" : "eye"} className="h-5 w-5" />
                 </button>
@@ -284,18 +284,18 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
             </button>
 
             {isRegister ? (
-              <p className="text-center text-xs leading-relaxed text-slate-400">
+              <p className="text-center text-xs leading-relaxed text-slate-500">
                 Akun baru memerlukan persetujuan Admin sebelum dapat digunakan.
               </p>
             ) : (
-              <p className="flex items-start justify-center gap-1.5 pt-1 text-center text-xs leading-relaxed text-slate-400">
+              <p className="flex items-start justify-center gap-1.5 pt-1 text-center text-xs leading-relaxed text-slate-500">
                 <AppIcon name="lock" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 Sesi Anda tercatat dalam audit trail sistem.
               </p>
             )}
           </form>
 
-          <div className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-5 text-xs text-slate-400">
+          <div className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-slate-900/[0.08] pt-5 text-xs text-slate-500">
             <span>Butuh bantuan masuk? Hubungi Admin TI.</span>
             <span className="tabular-nums">IA-DS v1.0.0 · Edisi 2026 · Dibuat oleh Y7U</span>
           </div>

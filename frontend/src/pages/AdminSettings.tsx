@@ -413,7 +413,7 @@ export default function AdminSettings({ user }: { user: User }) {
       <h2 className="sr-only">Manajemen Pengguna</h2>
 
       {error && (
-        <div className="p-4 bg-red-500/10 border border-red-500/30 text-red-200 rounded-xl">
+        <div className="p-4 bg-red-500/10 border border-red-500/30 text-red-800 rounded-xl">
           {error}
         </div>
       )}
@@ -421,7 +421,7 @@ export default function AdminSettings({ user }: { user: User }) {
       {/* Form Tambah User (Kaca) */}
       <form onSubmit={createUser} className="glass-panel p-6 rounded-2xl grid md:grid-cols-2 gap-4">
         <div className="md:col-span-2">
-          <h3 className="text-white font-bold mb-4">Tambah Pengguna Baru</h3>
+          <h3 className="text-slate-900 font-bold mb-4">Tambah Pengguna Baru</h3>
         </div>
         
         <div>
@@ -459,10 +459,10 @@ export default function AdminSettings({ user }: { user: User }) {
 
       {/* Tabel User (Kaca) */}
       <div className="glass-panel rounded-2xl overflow-hidden mt-6">
-        <div className="flex flex-wrap items-end justify-between gap-3 p-5 border-b border-white/10 bg-white/5">
+        <div className="flex flex-wrap items-end justify-between gap-3 p-5 border-b border-slate-900/10 bg-slate-900/5">
           <div>
-            <h3 className="text-white font-bold">Daftar Pengguna</h3>
-            <p className="mt-0.5 text-xs text-slate-400">{filteredUsers.length} dari {users.length} pengguna</p>
+            <h3 className="text-slate-900 font-bold">Daftar Pengguna</h3>
+            <p className="mt-0.5 text-xs text-slate-500">{filteredUsers.length} dari {users.length} pengguna</p>
           </div>
           <div>
             <label htmlFor="user-search" className="sr-only">Cari pengguna</label>
@@ -470,11 +470,11 @@ export default function AdminSettings({ user }: { user: User }) {
           </div>
         </div>
         {loading ? (
-          <div className="flex items-center justify-center gap-2 p-10 font-medium text-slate-300"><Spinner className="h-5 w-5 text-teal-300" />Memuat data user…</div>
+          <div className="flex items-center justify-center gap-2 p-10 font-medium text-slate-600"><Spinner className="h-5 w-5 text-teal-700" />Memuat data user…</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
-              <thead className="bg-black/20 border-b border-white/10">
+              <thead className="bg-slate-900/[0.04] border-b border-slate-900/10">
                 <tr>
                   <th scope="col" className="th">Nama</th>
                   <th scope="col" className="th">Email</th>
@@ -483,9 +483,9 @@ export default function AdminSettings({ user }: { user: User }) {
                   <th scope="col" className="th text-right">Aksi</th>
                 </tr>
               </thead>
-                            <tbody className="divide-y divide-white/5">
+                            <tbody className="divide-y divide-slate-900/10">
                 {filteredUsers.map((u) => (
-                  <tr key={u.id} className="hover:bg-white/5 transition-colors">
+                  <tr key={u.id} className="hover:bg-slate-900/5 transition-colors">
                     {editingId === u.id ? (
                       <td colSpan={5} className="p-4">
                         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -521,38 +521,38 @@ export default function AdminSettings({ user }: { user: User }) {
                       </td>
                     ) : (
                       <>
-                        <td className="p-4 text-slate-200 font-medium">{u.nama}{u.departemen ? <span className="block text-xs font-normal text-slate-400">{u.departemen}</span> : null}</td>
-                        <td className="p-4 text-slate-300">{u.email}</td>
+                        <td className="p-4 text-slate-700 font-medium">{u.nama}{u.departemen ? <span className="block text-xs font-normal text-slate-500">{u.departemen}</span> : null}</td>
+                        <td className="p-4 text-slate-600">{u.email}</td>
                         <td className="p-4">
                           <StatusPill text={u.role} kind="role" />
                         </td>
                         <td className="p-4">
                           <span className={`px-2.5 py-1 rounded-full text-xs font-bold border ${
                             u.is_active === 1
-                              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-                              : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                              ? 'bg-emerald-500/20 text-emerald-700 border-emerald-500/30'
+                              : 'bg-amber-500/20 text-amber-700 border-amber-500/30'
                           }`}>
                             {u.is_active === 1 ? "Aktif" : "Pending (Belum Disetujui)"}
                           </span>
                         </td>
                         <td className="p-4 text-right">
                           <div className="flex flex-wrap items-center justify-end gap-1">
-                            <button onClick={() => startEdit(u)} className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-slate-200 transition-colors hover:bg-white/[0.06] hover:text-white">Edit</button>
+                            <button onClick={() => startEdit(u)} className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-900/[0.06] hover:text-slate-900 lg:min-h-[36px]">Edit</button>
                             <button
                               onClick={() => void makeResetLink(u)}
                               disabled={resetBusyId !== null || u.is_active !== 1}
                               title={u.is_active === 1 ? "Buat tautan reset password untuk pengguna ini" : "Akun belum aktif"}
-                              className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-teal-300 transition-colors hover:bg-teal-400/10 disabled:text-slate-500"
+                              className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-teal-700 transition-colors hover:bg-teal-400/10 disabled:text-slate-500 lg:min-h-[36px]"
                             >
                               {resetBusyId === u.id ? "Membuat…" : "Tautan Reset"}
                             </button>
                             <button
                               onClick={() => setToggleTarget(u)}
                               disabled={u.id === user.id}
-                              className={`inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold transition-colors disabled:text-slate-500 ${
+                              className={`inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold transition-colors disabled:text-slate-500 lg:min-h-[36px] ${
                                 u.is_active === 1
-                                  ? 'text-red-400 hover:bg-red-400/10 hover:text-red-300'
-                                  : 'text-teal-400 hover:bg-teal-400/10 hover:text-teal-300'
+                                  ? 'text-red-700 hover:bg-red-400/10 hover:text-red-700'
+                                  : 'text-teal-700 hover:bg-teal-400/10 hover:text-teal-700'
                               }`}
                             >
                               {u.is_active === 1 ? "Nonaktifkan" : "Aktifkan Akun"}
@@ -564,7 +564,7 @@ export default function AdminSettings({ user }: { user: User }) {
                   </tr>
                 ))}
                 {filteredUsers.length === 0 && (
-                  <tr><td colSpan={5} className="p-8 text-center text-sm text-slate-400">Tidak ada pengguna yang cocok dengan pencarian.</td></tr>
+                  <tr><td colSpan={5} className="p-8 text-center text-sm text-slate-500">Tidak ada pengguna yang cocok dengan pencarian.</td></tr>
                 )}
               </tbody>
             </table>
@@ -574,10 +574,10 @@ export default function AdminSettings({ user }: { user: User }) {
 
       {/* Backup & Penyimpanan Bukti */}
       <section className="glass-panel rounded-2xl overflow-hidden">
-        <div className="flex flex-col gap-3 border-b border-white/10 bg-white/5 p-5 md:flex-row md:items-center md:justify-between">
+        <div className="flex flex-col gap-3 border-b border-slate-900/10 bg-slate-900/5 p-5 md:flex-row md:items-center md:justify-between">
           <div>
-            <h3 className="text-white font-bold">Backup & Penyimpanan Bukti</h3>
-            <p className="mt-1 text-xs text-slate-300">Unduh seluruh data (tanpa password) beserta file bukti asli sebagai ZIP, lalu kelola file bukti di penyimpanan R2.</p>
+            <h3 className="text-slate-900 font-bold">Backup & Penyimpanan Bukti</h3>
+            <p className="mt-1 text-xs text-slate-600">Unduh seluruh data (tanpa password) beserta file bukti asli sebagai ZIP, lalu kelola file bukti di penyimpanan R2.</p>
           </div>
           <button
             onClick={downloadBackup}
@@ -588,30 +588,30 @@ export default function AdminSettings({ user }: { user: User }) {
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 border-b border-white/10 p-5 sm:grid-cols-3">
-          <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-            <div className="text-xs font-bold uppercase tracking-widest text-slate-400">Jumlah File Bukti</div>
-            <div className="mt-1 text-xl font-bold text-white">{evidenceTotals.count}</div>
+        <div className="grid grid-cols-2 gap-3 border-b border-slate-900/10 p-5 sm:grid-cols-3">
+          <div className="rounded-xl border border-slate-900/10 bg-slate-900/[0.04] p-3">
+            <div className="text-xs font-bold uppercase tracking-widest text-slate-500">Jumlah File Bukti</div>
+            <div className="mt-1 text-xl font-bold text-slate-900">{evidenceTotals.count}</div>
           </div>
-          <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-            <div className="text-xs font-bold uppercase tracking-widest text-slate-400">Total Ukuran R2</div>
-            <div className="mt-1 text-xl font-bold text-teal-300">{formatBytes(evidenceTotals.bytes)}</div>
+          <div className="rounded-xl border border-slate-900/10 bg-slate-900/[0.04] p-3">
+            <div className="text-xs font-bold uppercase tracking-widest text-slate-500">Total Ukuran R2</div>
+            <div className="mt-1 text-xl font-bold text-teal-700">{formatBytes(evidenceTotals.bytes)}</div>
           </div>
-          <div className="col-span-2 rounded-xl border border-white/10 bg-black/20 p-3 sm:col-span-1">
-            <div className="text-xs font-bold uppercase tracking-widest text-slate-400">Aksi</div>
-            <button onClick={loadEvidence} disabled={evidenceLoading} className="inline-flex min-h-[44px] items-center text-sm font-bold text-teal-300 hover:text-teal-200 disabled:opacity-50">
+          <div className="col-span-2 rounded-xl border border-slate-900/10 bg-slate-900/[0.04] p-3 sm:col-span-1">
+            <div className="text-xs font-bold uppercase tracking-widest text-slate-500">Aksi</div>
+            <button onClick={loadEvidence} disabled={evidenceLoading} className="inline-flex min-h-[44px] items-center text-sm font-bold text-teal-700 hover:text-teal-800 disabled:opacity-50">
               {evidenceLoading ? "Memuat…" : "Muat ulang daftar"}
             </button>
           </div>
         </div>
 
         {evidenceLoading ? (
-          <div className="flex items-center justify-center gap-2 p-10 text-slate-300"><Spinner className="h-5 w-5 text-teal-300" />Memuat daftar bukti…</div>
+          <div className="flex items-center justify-center gap-2 p-10 text-slate-600"><Spinner className="h-5 w-5 text-teal-700" />Memuat daftar bukti…</div>
         ) : evidence.length === 0 ? (
-          <div className="p-10 text-center text-slate-300 italic">Belum ada file bukti yang tersimpan.</div>
+          <div className="p-10 text-center text-slate-600 italic">Belum ada file bukti yang tersimpan.</div>
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-3 border-b border-white/10 bg-black/20 px-5 py-3 text-xs text-slate-300">
+            <div className="flex flex-wrap items-center gap-3 border-b border-slate-900/10 bg-slate-900/[0.04] px-5 py-3 text-xs text-slate-600">
               <span>
                 {downloadedIds.size === 0
                   ? "Belum ada bukti yang diunduh pada sesi ini. Unduh Backup ZIP terlebih dahulu agar file bukti asli masuk ke ZIP dan dapat dipilih untuk dihapus massal."
@@ -628,7 +628,7 @@ export default function AdminSettings({ user }: { user: User }) {
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left">
-                <thead className="bg-black/20 border-b border-white/10">
+                <thead className="bg-slate-900/[0.04] border-b border-slate-900/10">
                   <tr>
                     <th scope="col" className="w-12 p-2">
                       <label className="flex min-h-[44px] cursor-pointer items-center justify-center">
@@ -651,11 +651,11 @@ export default function AdminSettings({ user }: { user: User }) {
                     <th scope="col" className="th text-right">Aksi</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/5">
+                <tbody className="divide-y divide-slate-900/10">
                   {evidence.map((row) => {
                     const downloaded = downloadedIds.has(row.id);
                     return (
-                      <tr key={row.id} className="hover:bg-white/5 transition-colors">
+                      <tr key={row.id} className="hover:bg-slate-900/5 transition-colors">
                         <td className="p-2">
                           <label className="flex min-h-[44px] cursor-pointer items-center justify-center">
                             <input
@@ -669,26 +669,26 @@ export default function AdminSettings({ user }: { user: User }) {
                             />
                           </label>
                         </td>
-                        <td className="p-4 text-slate-200">
+                        <td className="p-4 text-slate-700">
                           <div className="max-w-[220px] truncate font-medium" title={row.file_name}>{row.file_name}</div>
-                          <div className="text-xs text-slate-400">
+                          <div className="text-xs text-slate-500">
                             {row.uploaded_by_nama}
-                            {downloaded && <span className="ml-2 text-emerald-300">• sudah di ZIP</span>}
+                            {downloaded && <span className="ml-2 text-emerald-700">• sudah di ZIP</span>}
                           </div>
                         </td>
-                        <td className="p-4 text-slate-300">
-                          <div className="font-mono text-xs text-teal-300">{row.nomor}</div>
+                        <td className="p-4 text-slate-600">
+                          <div className="font-mono text-xs text-teal-700">{row.nomor}</div>
                           <div className="max-w-[220px] truncate text-xs" title={row.finding_judul}>{row.finding_judul}</div>
                         </td>
-                        <td className="p-4 text-slate-200 whitespace-nowrap">{formatBytes(row.size_bytes)}</td>
-                        <td className="p-4 text-slate-300 whitespace-nowrap text-xs">
+                        <td className="p-4 text-slate-700 whitespace-nowrap">{formatBytes(row.size_bytes)}</td>
+                        <td className="p-4 text-slate-600 whitespace-nowrap text-xs">
                           {new Date(row.created_at).toLocaleDateString("id-ID")}
                         </td>
                         <td className="p-4 text-right">
                           <button
                             onClick={() => setDeleteTarget(row)}
                             disabled={evidenceBusy === row.id}
-                            className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-red-400 transition-colors hover:bg-red-400/10 hover:text-red-300 disabled:opacity-50"
+                            className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-red-700 transition-colors hover:bg-red-400/10 hover:text-red-700 disabled:opacity-50"
                           >
                             {evidenceBusy === row.id ? "…" : "Hapus"}
                           </button>
@@ -705,10 +705,10 @@ export default function AdminSettings({ user }: { user: User }) {
 
       {/* Penetapan PIC Massal */}
       <section className="glass-panel rounded-2xl p-5" aria-label="Penetapan PIC massal">
-        <h3 className="font-bold text-white">Penetapan PIC Massal</h3>
-        <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-400">
+        <h3 className="font-bold text-slate-900">Penetapan PIC Massal</h3>
+        <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-500">
           Action plan hasil import yang nama PIC-nya tidak cocok dengan pengguna aktif ditugaskan ke akun{" "}
-          <strong className="text-slate-200">PIC Belum Ditentukan</strong>. Pilih PIC aktif untuk menetapkan semua
+          <strong className="text-slate-700">PIC Belum Ditentukan</strong>. Pilih PIC aktif untuk menetapkan semua
           action plan tersebut sekaligus — nama asli dari Excel tetap tersimpan pada temuannya.
         </p>
         <div className="mt-4 flex flex-wrap items-end gap-3">
@@ -730,16 +730,16 @@ export default function AdminSettings({ user }: { user: User }) {
             Tetapkan Massal…
           </button>
         </div>
-        <p className="mt-3 text-xs text-slate-400">
+        <p className="mt-3 text-xs text-slate-500">
           {unassignedCount === null ? "Memuat jumlah action plan…" : `${unassignedCount} action plan menunggu penetapan PIC`}
         </p>
       </section>
 
       {/* Zona Berbahaya — hapus semua temuan (arsip massal) */}
       <section className="rounded-2xl border border-red-500/40 bg-red-500/[0.04] p-5" aria-label="Zona berbahaya">
-        <h3 className="font-bold text-red-300">Zona Berbahaya — Hapus Semua Temuan</h3>
-        <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-300">
-          Mengarsipkan <strong className="text-white">seluruh temuan aktif beserta semua action plan-nya</strong> sekaligus.
+        <h3 className="font-bold text-red-700">Zona Berbahaya — Hapus Semua Temuan</h3>
+        <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-600">
+          Mengarsipkan <strong className="text-slate-900">seluruh temuan aktif beserta semua action plan-nya</strong> sekaligus.
           Temuan tidak terhapus permanen dan tetap dapat dipulihkan satu per satu oleh Admin dari Daftar Temuan (tampilan arsip).
           Bukti di penyimpanan tidak ikut terhapus. Unduh Backup ZIP terlebih dahulu sebelum melanjutkan.
         </p>
@@ -759,19 +759,19 @@ export default function AdminSettings({ user }: { user: User }) {
 
       {showDeleteAll && (
         <div className="fixed inset-0 z-[120] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Hapus semua temuan">
-          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={() => { if (!deleteAllBusy) setShowDeleteAll(false); }} />
+          <div className="fixed inset-0 bg-slate-900/45 backdrop-blur-sm" onClick={() => { if (!deleteAllBusy) setShowDeleteAll(false); }} />
           <div className="flex min-h-full items-center justify-center p-4">
             <form
               onSubmit={submitDeleteAll}
               className="relative w-full max-w-md rounded-2xl border border-red-500/40 bg-surface p-6 shadow-pop"
             >
-              <h3 className="text-lg font-bold text-red-300">Hapus Semua Temuan?</h3>
-              <p className="mt-2 text-sm leading-relaxed text-slate-300">
+              <h3 className="text-lg font-bold text-red-700">Hapus Semua Temuan?</h3>
+              <p className="mt-2 text-sm leading-relaxed text-slate-600">
                 Seluruh temuan aktif beserta action plan-nya akan diarsipkan dan tidak lagi tampil di daftar utama.
                 Tindakan ini tercatat di audit trail. Temuan masih dapat dipulihkan satu per satu dari tampilan arsip oleh Admin.
               </p>
               <label htmlFor="delete-all-confirm" className="field-label mt-4">
-                Ketik <strong className="text-red-300">HAPUS SEMUA</strong> untuk konfirmasi
+                Ketik <strong className="text-red-700">HAPUS SEMUA</strong> untuk konfirmasi
               </label>
               <input
                 id="delete-all-confirm"
@@ -794,13 +794,13 @@ export default function AdminSettings({ user }: { user: User }) {
 
       {resetLink && (
         <div className="fixed inset-0 z-[120] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Tautan reset password">
-          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setResetLink(null)} />
+          <div className="fixed inset-0 bg-slate-900/45 backdrop-blur-sm" onClick={() => setResetLink(null)} />
           <div className="flex min-h-full items-center justify-center p-4">
             <div className="relative w-full max-w-md rounded-2xl border border-teal-400/30 bg-surface p-6 shadow-pop">
-              <h3 className="text-lg font-bold text-white">Tautan Reset Password — {resetLink.nama}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-slate-300">
+              <h3 className="text-lg font-bold text-slate-900">Tautan Reset Password — {resetLink.nama}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-slate-600">
                 Bagikan tautan ini lewat kanal tepercaya milik Anda. Tautan hanya berlaku satu kali sampai{" "}
-                <strong className="text-teal-200">{new Date(resetLink.expiresAt).toLocaleString("id-ID")}</strong> dan hanya ditampilkan sekali di sini.
+                <strong className="text-teal-800">{new Date(resetLink.expiresAt).toLocaleString("id-ID")}</strong> dan hanya ditampilkan sekali di sini.
               </p>
               <label htmlFor="reset-link-url" className="field-label mt-4">Tautan Reset</label>
               <input

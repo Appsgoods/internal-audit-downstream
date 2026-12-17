@@ -115,6 +115,7 @@ export default function FindingsList({ user }: { user: User }) {
   const [showArchived, setShowArchived] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [apExportBusy, setApExportBusy] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const loadSeqRef = useRef(0);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -404,21 +405,47 @@ export default function FindingsList({ user }: { user: User }) {
       <div className="flex flex-wrap justify-between items-center gap-2">
         <h2 className="sr-only">{showArchived ? "Arsip Temuan" : "Daftar Temuan"}</h2>
         <div className="flex flex-wrap gap-2">
-          <button
-            onClick={handleExport}
-            disabled={exporting}
-            className="btn-secondary"
-          >
-            {exporting ? "Mengunduh…" : "Unduh CSV"}
-          </button>
-          <button
-            onClick={() => void downloadApExport()}
-            disabled={apExportBusy}
-            className="btn-secondary"
-            title="Unduh seluruh action plan (mengikuti filter aktif; pakai filter Jatuh Tempo = Overdue untuk yang overdue saja)"
-          >
-            Unduh Action Plan
-          </button>
+          <div className="relative">
+            {exportOpen && (
+              <div className="fixed inset-0 z-40" onClick={() => setExportOpen(false)} aria-hidden="true" />
+            )}
+            <button
+              type="button"
+              onClick={() => setExportOpen((v) => !v)}
+              aria-expanded={exportOpen}
+              aria-haspopup="true"
+              className="btn-secondary"
+            >
+              <AppIcon name="upload" className="h-4 w-4 rotate-180" />
+              Ekspor
+              <span className={`transition-transform duration-200 ${exportOpen ? "rotate-180" : ""}`}>
+                <AppIcon name="chevronDown" className="h-4 w-4" />
+              </span>
+            </button>
+            {exportOpen && (
+              <div className="absolute left-0 z-50 mt-2 w-64 overflow-hidden rounded-xl border border-slate-900/10 bg-surface p-1.5 shadow-pop animate-dropIn">
+                <button
+                  type="button"
+                  disabled={exporting}
+                  onClick={() => { setExportOpen(false); handleExport(); }}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-900/[0.05] disabled:opacity-50"
+                >
+                  <AppIcon name="fileText" className="h-4 w-4 text-teal-700" />
+                  {exporting ? "Mengunduh…" : "Temuan (CSV)"}
+                </button>
+                <button
+                  type="button"
+                  disabled={apExportBusy}
+                  onClick={() => { setExportOpen(false); void downloadApExport(); }}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-900/[0.05] disabled:opacity-50"
+                  title="Unduh seluruh action plan (mengikuti filter aktif; pakai filter Jatuh Tempo = Overdue untuk yang overdue saja)"
+                >
+                  <AppIcon name="list" className="h-4 w-4 text-teal-700" />
+                  {apExportBusy ? "Mengunduh…" : "Action Plan (CSV)"}
+                </button>
+              </div>
+            )}
+          </div>
           {isSuperAdmin && (
             <button type="button" onClick={() => setShowColPanel((v) => !v)} aria-expanded={showColPanel} className="btn-secondary">
               <AppIcon name="sliders" className="h-4 w-4" /> Atur Kolom
@@ -466,8 +493,8 @@ export default function FindingsList({ user }: { user: User }) {
 
       {canDelete && selectedIds.size > 0 && (
         <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl border-teal-400/30 p-4" role="region" aria-label="Aksi temuan terpilih">
-          <p className="text-sm font-bold text-white">
-            {selectedIds.size} temuan terpilih <span className="font-normal text-slate-400">(halaman ini, Super Admin)</span>
+          <p className="text-sm font-bold text-slate-900">
+            {selectedIds.size} temuan terpilih <span className="font-normal text-slate-500">(halaman ini, Super Admin)</span>
           </p>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setSelectedIds(new Set())} className="btn-secondary px-4">
@@ -489,19 +516,19 @@ export default function FindingsList({ user }: { user: User }) {
       {isSuperAdmin && showColPanel && (
         <section className="glass-panel rounded-2xl p-4" aria-label="Atur kolom tabel temuan">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-white">Atur Kolom Tabel (Super Admin)</h3>
+            <h3 className="text-sm font-bold text-slate-900">Atur Kolom Tabel (Super Admin)</h3>
             <button
               type="button"
               onClick={resetCols}
-              className="text-xs font-bold text-teal-300 transition-colors hover:text-teal-200 hover:underline"
+              className="text-xs font-bold text-teal-700 transition-colors hover:text-teal-800 hover:underline"
             >
               Tampilkan Semua
             </button>
           </div>
-          <p className="mt-1 text-xs leading-relaxed text-slate-400">Pilihan Super Admin tersimpan di server dan langsung diikuti semua pengguna (Auditor &amp; PIC). Berlaku untuk tampilan tabel desktop; kartu mobile tetap lengkap.</p>
+          <p className="mt-1 text-xs leading-relaxed text-slate-500">Pilihan Super Admin tersimpan di server dan langsung diikuti semua pengguna (Auditor &amp; PIC). Berlaku untuk tampilan tabel desktop; kartu mobile tetap lengkap.</p>
           <div className="mt-3 flex flex-wrap gap-2">
             {([["prioritas", "Prioritas"], ["nilai", "Nilai Temuan"], ["diskusi", "Diskusi"]] as const).map(([key, label]) => (
-              <label key={key} className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-white/10 bg-black/20 px-3 text-sm font-semibold text-slate-200">
+              <label key={key} className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-slate-900/10 bg-slate-900/[0.04] px-3 text-sm font-semibold text-slate-700">
                 <input type="checkbox" className="h-6 w-6 accent-teal-400" checked={visibleCols[key]} onChange={(e) => toggleCol(key, e.target.checked)} />
                 {label}
               </label>
@@ -574,7 +601,7 @@ export default function FindingsList({ user }: { user: User }) {
         </button>
        </div>
        {showFilters && (
-       <div className="grid grid-cols-2 gap-3 border-t border-white/[0.06] pt-3 lg:grid-cols-3 xl:grid-cols-6">
+       <div className="grid grid-cols-2 gap-3 border-t border-slate-900/[0.08] pt-3 lg:grid-cols-3 xl:grid-cols-6">
         <div>
           <label htmlFor="findings-prioritas" className="field-label">Prioritas</label>
           <select id="findings-prioritas" className="field select-chevron" value={prioritas} onChange={(e) => { setPrioritas(e.target.value); setPage(1); updateParam("prioritas", e.target.value); }}>
@@ -665,13 +692,13 @@ export default function FindingsList({ user }: { user: User }) {
 
       {activeChips.length > 0 && (
         <div className="flex flex-wrap items-center gap-2" aria-label="Filter aktif">
-          <span className="text-xs font-semibold text-slate-400">Filter aktif:</span>
+          <span className="text-xs font-semibold text-slate-500">Filter aktif:</span>
           {activeChips.map((chip) => (
             <button
               key={chip.key}
               type="button"
               onClick={() => clearParams(chip.keys)}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-teal-400/40 bg-teal-400/10 px-3.5 text-sm font-semibold text-teal-200 transition-colors hover:bg-teal-400/20"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-teal-400/40 bg-teal-400/10 px-3.5 text-sm font-semibold text-teal-800 transition-colors hover:bg-teal-400/20"
               title={`Hapus filter ${chip.label}`}
             >
               {chip.label}
@@ -681,7 +708,7 @@ export default function FindingsList({ user }: { user: User }) {
           <button
             type="button"
             onClick={() => clearParams(["q", "status", "prioritas", "plan_status", "due", "cutoff", "cutoff_group", "pic_id", "tipe_risiko", "nama_pt", "risk_level"])}
-            className="inline-flex min-h-[44px] items-center px-3 text-sm font-semibold text-slate-300 transition-colors hover:text-white"
+            className="inline-flex min-h-[44px] items-center px-3 text-sm font-semibold text-slate-600 transition-colors hover:text-slate-900"
           >
             Hapus semua
           </button>
@@ -689,17 +716,17 @@ export default function FindingsList({ user }: { user: User }) {
       )}
 
       {/* Tabel Data */}
-      {loadError && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">{loadError} <button type="button" onClick={load} className="ml-2 underline font-bold">Coba lagi</button></div>}
+      {loadError && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-700">{loadError} <button type="button" onClick={load} className="ml-2 underline font-bold">Coba lagi</button></div>}
       {/* Kartu temuan untuk smartphone — tabel penuh tetap dipakai mulai md */}
       <div className="space-y-3 md:hidden">
         {loading ? (
           <div className="glass-panel space-y-2 rounded-2xl p-4" aria-busy="true" aria-label="Memuat temuan">
-            <div className="h-4 animate-pulse rounded bg-white/5" />
-            <div className="h-4 w-2/3 animate-pulse rounded bg-white/5" />
-            <div className="h-4 w-1/3 animate-pulse rounded bg-white/5" />
+            <div className="h-4 animate-pulse rounded bg-slate-900/5" />
+            <div className="h-4 w-2/3 animate-pulse rounded bg-slate-900/5" />
+            <div className="h-4 w-1/3 animate-pulse rounded bg-slate-900/5" />
           </div>
         ) : items.length === 0 ? (
-          <div className="glass-panel rounded-2xl p-6 text-center text-sm text-slate-300">
+          <div className="glass-panel rounded-2xl p-6 text-center text-sm text-slate-600">
             Tidak ada temuan yang ditemukan.
             {canCreate && !showArchived && (
               <div className="mt-3 flex flex-wrap justify-center gap-2">
@@ -724,11 +751,11 @@ export default function FindingsList({ user }: { user: User }) {
                   </label>
                 )}
                 <div className="min-w-0">
-                  <div className="font-mono text-xs font-semibold text-teal-400">{f.no_laporan}</div>
-                  <h3 className="mt-0.5 line-clamp-2 text-sm font-semibold text-slate-100">{f.judul}</h3>
-                  <p className="mt-0.5 text-xs text-slate-400">{f.nama_pt || "—"}{f.periode ? ` · ${f.periode}` : ""}</p>
+                  <div className="font-mono text-xs font-semibold text-teal-700">{f.no_laporan}</div>
+                  <h3 className="mt-0.5 line-clamp-2 text-sm font-semibold text-slate-800">{f.judul}</h3>
+                  <p className="mt-0.5 text-xs text-slate-500">{f.nama_pt || "—"}{f.periode ? ` · ${f.periode}` : ""}</p>
                   {typeof f.plan_total === "number" && f.plan_total > 0 && (
-                    <p className="mt-0.5 text-xs text-teal-300/80">Action Plan: {f.plan_verified ?? 0}/{f.plan_total} terverifikasi</p>
+                    <p className="mt-0.5 text-xs text-teal-700">Action Plan: {f.plan_verified ?? 0}/{f.plan_total} terverifikasi</p>
                   )}
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1.5">
@@ -736,22 +763,22 @@ export default function FindingsList({ user }: { user: User }) {
                   <StatusPill text={f.status} />
                 </div>
               </div>
-              <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/[0.06] pt-3">
-                <span className="text-sm tabular-nums text-slate-300">
+              <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-900/[0.08] pt-3">
+                <span className="text-sm tabular-nums text-slate-600">
                   {Number(f.nilai_temuan || 0) > 0 ? `Rp ${Number(f.nilai_temuan).toLocaleString("id-ID")}` : "—"}
-                  {(f.comment_count ?? 0) > 0 && <span className="ml-2 text-xs text-slate-400">Komentar {f.comment_count}</span>}
+                  {(f.comment_count ?? 0) > 0 && <span className="ml-2 text-xs text-slate-500">Komentar {f.comment_count}</span>}
                 </span>
                 <span className="flex shrink-0 gap-1">
                   {showArchived ? (
                     canDelete && (
-                      <button onClick={() => handleRestore(f.id)} className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-emerald-300 transition-colors hover:bg-emerald-400/10">Pulihkan</button>
+                      <button onClick={() => handleRestore(f.id)} className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-emerald-700 transition-colors hover:bg-emerald-400/10 lg:min-h-[36px]">Pulihkan</button>
                     )
                   ) : (
                     <>
                       {canCreate && (
-                        <button onClick={() => handleEdit(f.id)} className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-amber-300 transition-colors hover:bg-amber-400/10">Edit</button>
+                        <button onClick={() => handleEdit(f.id)} className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-amber-700 transition-colors hover:bg-amber-400/10 lg:min-h-[36px]">Edit</button>
                       )}
-                      <button onClick={() => openFinding(f.id)} className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-teal-300 transition-colors hover:bg-teal-400/10">Detail</button>
+                      <button onClick={() => openFinding(f.id)} className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-teal-700 transition-colors hover:bg-teal-400/10 lg:min-h-[36px]">Detail</button>
                     </>
                   )}
                 </span>
@@ -764,7 +791,7 @@ export default function FindingsList({ user }: { user: User }) {
       <div className="glass-panel hidden overflow-hidden rounded-2xl md:block">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-left text-sm">
-            <thead className="border-b border-white/[0.06] bg-white/[0.03]">
+            <thead className="border-b border-slate-900/[0.08] bg-slate-900/[0.03]">
               <tr>
                 {canDelete && (
                   <th scope="col" className="th w-12">
@@ -786,23 +813,23 @@ export default function FindingsList({ user }: { user: User }) {
                 <th scope="col" className="th text-right">Aksi</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/5">
+            <tbody className="divide-y divide-slate-900/10">
               {loading ? (
                 <tr><td colSpan={tableColSpan} className="p-10">
                     <div className="flex flex-col items-center gap-4">
-                      <span className="flex items-center gap-2 text-sm font-medium text-slate-200"><Spinner className="h-5 w-5 text-teal-300" />Memuat data…</span>
+                      <span className="flex items-center gap-2 text-sm font-medium text-slate-700"><Spinner className="h-5 w-5 text-teal-700" />Memuat data…</span>
                       <div className="w-full max-w-2xl space-y-2" aria-hidden="true">
                         {[92, 68, 80].map((w) => (
-                          <div key={w} className="h-4 animate-pulse rounded bg-white/5" style={{ width: `${w}%` }} />
+                          <div key={w} className="h-4 animate-pulse rounded bg-slate-900/5" style={{ width: `${w}%` }} />
                         ))}
                       </div>
                     </div>
                   </td></tr>
               ) : items.length === 0 ? (
-                <tr><td colSpan={tableColSpan} className="p-10"><div className="flex flex-col items-center gap-3 text-center text-slate-300"><AppIcon name="list" className="h-8 w-8 text-slate-400" />Tidak ada temuan yang ditemukan.{canCreate && !showArchived && (<div className="flex flex-wrap justify-center gap-2"><button type="button" onClick={() => { setShowForm(true); setEditData(null); scrollKeForm(); }} className="btn-primary px-4">Tambah Temuan</button><Link to="/findings/import" className="btn-secondary px-4">Import Temuan</Link></div>)}</div></td></tr>
+                <tr><td colSpan={tableColSpan} className="p-10"><div className="flex flex-col items-center gap-3 text-center text-slate-600"><AppIcon name="list" className="h-8 w-8 text-slate-500" />Tidak ada temuan yang ditemukan.{canCreate && !showArchived && (<div className="flex flex-wrap justify-center gap-2"><button type="button" onClick={() => { setShowForm(true); setEditData(null); scrollKeForm(); }} className="btn-primary px-4">Tambah Temuan</button><Link to="/findings/import" className="btn-secondary px-4">Import Temuan</Link></div>)}</div></td></tr>
               ) : (
                 items.map((f) => (
-                  <tr key={f.id} className={`hover:bg-white/5 transition-colors ${selectedIds.has(f.id) ? "bg-teal-400/[0.06]" : ""}`}>
+                  <tr key={f.id} className={`hover:bg-slate-900/5 transition-colors ${selectedIds.has(f.id) ? "bg-teal-400/[0.06]" : ""}`}>
                     {canDelete && (
                       <td className="p-4">
                         <input
@@ -814,19 +841,19 @@ export default function FindingsList({ user }: { user: User }) {
                         />
                       </td>
                     )}
-                    <td className="p-4 font-mono text-teal-400">
+                    <td className="p-4 font-mono text-teal-700">
                       {f.no_laporan}<br/>
-                      <span className="text-xs text-slate-300">{f.periode}</span>
+                      <span className="text-xs text-slate-600">{f.periode}</span>
                     </td>
-                    <td className="max-w-[340px] p-4 font-medium text-slate-100">
+                    <td className="max-w-[340px] p-4 font-medium text-slate-800">
                       <span className="line-clamp-2">{f.judul}</span>
-                      <span className="mt-0.5 block text-xs text-slate-400">{f.nama_pt}</span>
+                      <span className="mt-0.5 block text-xs text-slate-500">{f.nama_pt}</span>
                       {typeof f.plan_total === "number" && f.plan_total > 0 && (
-                        <span className="mt-0.5 block text-xs text-teal-300/80">Action Plan: {f.plan_verified ?? 0}/{f.plan_total} terverifikasi</span>
+                        <span className="mt-0.5 block text-xs text-teal-700">Action Plan: {f.plan_verified ?? 0}/{f.plan_total} terverifikasi</span>
                       )}
                       {visibleCols.diskusi && (f.comment_count ?? 0) > 0 && (
-                        <span className="mt-1 inline-flex items-center gap-1.5 text-xs text-slate-400" title={`${f.comment_count} komentar`}>
-                          <AppIcon name="chat" className="h-3.5 w-3.5 text-teal-300" />
+                        <span className="mt-1 inline-flex items-center gap-1.5 text-xs text-slate-500" title={`${f.comment_count} komentar`}>
+                          <AppIcon name="chat" className="h-3.5 w-3.5 text-teal-700" />
                           {f.comment_count} komentar
                         </span>
                       )}
@@ -837,11 +864,11 @@ export default function FindingsList({ user }: { user: User }) {
                       </td>
                     )}
                     {visibleCols.nilai && (
-                      <td className="p-4 text-right tabular-nums text-slate-200">
+                      <td className="p-4 text-right tabular-nums text-slate-700">
                         {Number(f.nilai_temuan || 0) > 0 ? (
                           <>Rp {Number(f.nilai_temuan).toLocaleString("id-ID")}</>
                         ) : (
-                          <span className="text-slate-400">—</span>
+                          <span className="text-slate-500">—</span>
                         )}
                       </td>
                     )}
@@ -854,7 +881,7 @@ export default function FindingsList({ user }: { user: User }) {
                           canDelete && (
                             <button
                               onClick={() => handleRestore(f.id)}
-                              className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-emerald-300 transition-colors hover:bg-emerald-400/10"
+                              className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-emerald-700 transition-colors hover:bg-emerald-400/10 lg:min-h-[36px]"
                             >
                               Pulihkan
                             </button>
@@ -863,7 +890,7 @@ export default function FindingsList({ user }: { user: User }) {
                           <>
                             <button
                               onClick={() => openFinding(f.id)}
-                              className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-teal-300 transition-colors hover:bg-teal-400/10"
+                              className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-teal-700 transition-colors hover:bg-teal-400/10 lg:min-h-[36px]"
                             >
                               Detail
                             </button>
@@ -871,14 +898,14 @@ export default function FindingsList({ user }: { user: User }) {
                               <>
                                 <button
                                   onClick={() => handleEdit(f.id)}
-                                  className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-amber-300 transition-colors hover:bg-amber-400/10"
+                                  className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-amber-700 transition-colors hover:bg-amber-400/10 lg:min-h-[36px]"
                                 >
                                   Edit
                                 </button>
                                 {canDelete && (
                                   <button
                                     onClick={() => handleDelete(f.id)}
-                                    className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-red-300 transition-colors hover:bg-red-400/10"
+                                    className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-bold text-red-700 transition-colors hover:bg-red-400/10 lg:min-h-[36px]"
                                   >
                                     Arsipkan
                                   </button>
@@ -897,7 +924,7 @@ export default function FindingsList({ user }: { user: User }) {
         </div>
         
         {/* Pagination */}
-        <div className="flex items-center justify-between gap-3 border-t border-white/[0.06] bg-black/20 p-4">
+        <div className="flex items-center justify-between gap-3 border-t border-slate-900/[0.08] bg-slate-900/[0.04] p-4">
           <button
             disabled={page <= 1}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
@@ -905,8 +932,8 @@ export default function FindingsList({ user }: { user: User }) {
           >
             Sebelumnya
           </button>
-          <div className="text-sm tabular-nums text-slate-300">
-            Halaman <strong className="text-white">{page}</strong> dari {totalPages}
+          <div className="text-sm tabular-nums text-slate-600">
+            Halaman <strong className="text-slate-900">{page}</strong> dari {totalPages}
           </div>
           <button
             disabled={page >= totalPages}
@@ -1093,9 +1120,9 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
   return (
     <form onSubmit={submit} className="glass-panel p-6 rounded-xl grid md:grid-cols-2 gap-4 animate-fadeIn border-teal-500/30">
       <div className="md:col-span-2">
-        <h3 className="text-white font-bold text-lg">{initialData ? "Edit Temuan" : "Tambah Temuan Baru"}</h3>
-        {masterError && <p role="alert" className="mt-2 text-sm text-red-300">{masterError}. Periksa koneksi atau hak akses data master.</p>}
-        {initialData?.action_plans && initialData.action_plans.length > 1 && <p className="mt-2 text-xs text-amber-300">Temuan ini memiliki beberapa Action Plan. Perubahan PIC, target, atau uraian Action Plan harus dilakukan pada pengelolaan masing-masing Action Plan.</p>}
+        <h3 className="text-slate-900 font-bold text-lg">{initialData ? "Edit Temuan" : "Tambah Temuan Baru"}</h3>
+        {masterError && <p role="alert" className="mt-2 text-sm text-red-700">{masterError}. Periksa koneksi atau hak akses data master.</p>}
+        {initialData?.action_plans && initialData.action_plans.length > 1 && <p className="mt-2 text-xs text-amber-700">Temuan ini memiliki beberapa Action Plan. Perubahan PIC, target, atau uraian Action Plan harus dilakukan pada pengelolaan masing-masing Action Plan.</p>}
       </div>
       
       <div>
@@ -1121,7 +1148,7 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
           <div className="flex gap-2">
             <input id="f-nama-pt" value={newPt} maxLength={150} onChange={e => setNewPt(e.target.value)} className={inputClass} placeholder="Ketik Nama PT Baru" />
             <button type="button" onClick={handleAddPt} className="btn-primary">Simpan</button>
-            <button type="button" onClick={() => setIsAddingPt(false)} className="btn-secondary border-red-400/30 text-red-300 hover:bg-red-400/10">Batal</button>
+            <button type="button" onClick={() => setIsAddingPt(false)} className="btn-secondary border-red-400/30 text-red-700 hover:bg-red-400/10">Batal</button>
           </div>
         )}
       </div>
@@ -1171,11 +1198,11 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
       </div>
 
       {!initialData && (
-        <div className="space-y-3 rounded-xl border border-white/10 bg-white/[0.03] p-4 md:col-span-2">
+        <div className="space-y-3 rounded-xl border border-slate-900/10 bg-slate-900/[0.03] p-4 md:col-span-2">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h3 className="text-sm font-bold text-white">Action Plan</h3>
-              <p className="mt-0.5 text-xs leading-relaxed text-slate-400">Setiap action plan memiliki tindakan, PIC, target, dan bukti sendiri. PIC &amp; target action plan pertama mengikuti field di atas.</p>
+              <h3 className="text-sm font-bold text-slate-900">Action Plan</h3>
+              <p className="mt-0.5 text-xs leading-relaxed text-slate-500">Setiap action plan memiliki tindakan, PIC, target, dan bukti sendiri. PIC &amp; target action plan pertama mengikuti field di atas.</p>
             </div>
             <button
               type="button"
@@ -1190,10 +1217,10 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
               <label htmlFor="f-action-plan" className={labelClass}>Tindakan #1 (utama)</label>
               <textarea id="f-action-plan" required rows={3} maxLength={10000} className={`${inputClass} resize-y`} value={form.action_plan} onChange={(e) => setForm({ ...form, action_plan: e.target.value })} placeholder="Rekomendasi tindakan perbaikan..." />
             </div>
-            <p className="text-xs text-slate-400 md:col-span-2">PIC dan target untuk action plan ini mengikuti field PIC dan Target Tanggal di atas.</p>
+            <p className="text-xs text-slate-500 md:col-span-2">PIC dan target untuk action plan ini mengikuti field PIC dan Target Tanggal di atas.</p>
           </div>
           {extraPlans.map((p, idx) => (
-            <div key={idx} className="grid gap-3 rounded-xl border border-white/10 bg-black/20 p-3 md:grid-cols-2">
+            <div key={idx} className="grid gap-3 rounded-xl border border-slate-900/10 bg-slate-900/[0.04] p-3 md:grid-cols-2">
               <div className="md:col-span-2">
                 <label htmlFor={`extra-tindakan-${idx}`} className={labelClass}>Tindakan #{idx + 2}</label>
                 <textarea
@@ -1258,7 +1285,7 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
         </div>
       )}
       
-      <div className="sticky bottom-4 z-10 flex gap-3 rounded-2xl border border-white/10 bg-surface p-3 shadow-pop md:col-span-2">
+      <div className="sticky bottom-4 z-10 flex gap-3 rounded-2xl border border-slate-900/10 bg-surface p-3 shadow-pop md:col-span-2">
         <button type="submit" disabled={saving || !!masterError} className="btn-primary flex-1">
           {saving ? "Menyimpan…" : "Simpan Data"}
         </button>

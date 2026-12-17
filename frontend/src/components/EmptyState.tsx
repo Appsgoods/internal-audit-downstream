@@ -17,11 +17,11 @@ export default function EmptyState({
 }) {
   return (
     <div className={`flex flex-col items-center gap-2 py-8 text-center ${className}`}>
-      <span className="flex h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-slate-400">
+      <span className="flex h-11 w-11 items-center justify-center rounded-full border border-slate-900/10 bg-slate-900/[0.04] text-slate-500">
         <AppIcon name={icon} className="h-5 w-5" />
       </span>
-      <p className="text-sm font-medium text-slate-300">{title}</p>
-      {desc && <p className="max-w-sm text-xs leading-relaxed text-slate-400">{desc}</p>}
+      <p className="text-sm font-medium text-slate-600">{title}</p>
+      {desc && <p className="max-w-sm text-xs leading-relaxed text-slate-500">{desc}</p>}
       {children}
     </div>
   );
@@ -32,7 +32,7 @@ export function LoadingRows({ rows = 3 }: { rows?: number }) {
   return (
     <div className="space-y-2 p-4" aria-busy="true" aria-label="Memuat data">
       {[...Array(rows)].map((_, i) => (
-        <div key={i} className="h-12 animate-pulse rounded-xl bg-white/5" />
+        <div key={i} className="h-12 animate-pulse rounded-xl bg-slate-900/5" />
       ))}
     </div>
   );

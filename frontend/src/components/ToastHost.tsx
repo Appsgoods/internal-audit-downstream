@@ -17,28 +17,28 @@ const KIND: Record<
 > = {
   success: {
     label: "Berhasil",
-    card: "border-emerald-400/60 bg-emerald-950",
+    card: "border-emerald-400/60 bg-emerald-50",
     accent: "bg-emerald-400",
-    badge: "border-emerald-400/40 bg-emerald-400/15 text-emerald-300",
-    labelCls: "text-emerald-300",
+    badge: "border-emerald-400/40 bg-emerald-400/15 text-emerald-700",
+    labelCls: "text-emerald-700",
     bar: "bg-emerald-400",
     icon: "check",
   },
   error: {
     label: "Gagal",
-    card: "border-red-400/60 bg-red-950",
+    card: "border-red-400/60 bg-red-50",
     accent: "bg-red-400",
-    badge: "border-red-400/40 bg-red-400/15 text-red-300",
-    labelCls: "text-red-300",
+    badge: "border-red-400/40 bg-red-400/15 text-red-700",
+    labelCls: "text-red-700",
     bar: "bg-red-400",
     icon: "alert",
   },
   info: {
     label: "Informasi",
-    card: "border-teal-400/50 bg-[#0d1626]",
+    card: "border-teal-400/50 bg-white",
     accent: "bg-teal-400",
-    badge: "border-teal-400/40 bg-teal-400/15 text-teal-300",
-    labelCls: "text-teal-300",
+    badge: "border-teal-400/40 bg-teal-400/15 text-teal-700",
+    labelCls: "text-teal-700",
     bar: "bg-teal-400",
     icon: "info",
   },
@@ -141,19 +141,19 @@ export default function ToastHost() {
               </span>
               <div className="min-w-0 flex-1">
                 <div className={`text-[10px] font-bold uppercase tracking-[0.12em] ${k.labelCls}`}>{k.label}</div>
-                <p className="mt-0.5 break-words text-[13px] leading-snug text-slate-100">{t.message}</p>
+                <p className="mt-0.5 break-words text-[13px] leading-snug text-slate-800">{t.message}</p>
               </div>
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); if (!t.leaving) dismiss(t.id); }}
                 aria-label="Tutup notifikasi"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/[0.08] hover:text-white"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-900/[0.08] hover:text-slate-900"
               >
                 <AppIcon name="x" className="h-4 w-4" />
               </button>
             </div>
             {/* Bar sisa waktu — berhenti saat hover, sinkron dengan timer JS */}
-            <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[3px] bg-white/[0.08]">
+            <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[3px] bg-slate-900/[0.08]">
               <div
                 key={t.run}
                 className={`h-full origin-left animate-toastBar ${k.bar} ${

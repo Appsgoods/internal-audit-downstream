@@ -203,7 +203,7 @@ export default function FindingsImport({ user }: { user: User }) {
 
   if (!canImport) {
     return (
-      <div className="glass-panel rounded-2xl p-6 text-sm text-red-300" role="alert">
+      <div className="glass-panel rounded-2xl p-6 text-sm text-red-700" role="alert">
         Halaman Import Temuan hanya untuk Auditor dan Admin.
       </div>
     );
@@ -231,7 +231,7 @@ export default function FindingsImport({ user }: { user: User }) {
           </Link>
         </div>
       </div>
-      <p className="max-w-4xl text-sm leading-relaxed text-slate-300">
+      <p className="max-w-4xl text-sm leading-relaxed text-slate-600">
         Cara utama menambah temuan: unggah Excel/CSV, periksa preview &amp; mapping, lalu Import. Temuan dengan
         No. Laporan + Urutan + Judul yang sama akan di-update follow-up-nya (tidak duplikat). Satu file = satu
         transaksi — bila ada baris tidak valid, seluruh file ditolak dan alasannya ditampilkan. Form tambah temuan
@@ -247,20 +247,20 @@ export default function FindingsImport({ user }: { user: User }) {
           const current = step === activeStep;
           return (
             <li key={label} aria-current={current ? "step" : undefined} className="flex items-center gap-2 sm:gap-3">
-              {idx > 0 && <span aria-hidden="true" className="hidden h-px w-6 bg-white/15 sm:block" />}
+              {idx > 0 && <span aria-hidden="true" className="hidden h-px w-6 bg-slate-900/10 sm:block" />}
               <span
                 aria-hidden="true"
                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-sm font-bold ${
                   done
                     ? "border-teal-400 bg-teal-400 text-ink"
                     : current
-                      ? "border-teal-400 bg-teal-400/10 text-teal-300"
-                      : "border-white/15 text-slate-400"
+                      ? "border-teal-400 bg-teal-400/10 text-teal-700"
+                      : "border-slate-900/15 text-slate-500"
                 }`}
               >
                 {done ? <AppIcon name="check" className="h-4 w-4" /> : step}
               </span>
-              <span className={`text-sm ${current ? "font-bold text-white" : done ? "text-teal-200" : "text-slate-400"}`}>{label}</span>
+              <span className={`text-sm ${current ? "font-bold text-slate-900" : done ? "text-teal-800" : "text-slate-500"}`}>{label}</span>
             </li>
           );
         })}
@@ -272,12 +272,12 @@ export default function FindingsImport({ user }: { user: User }) {
         onDragLeave={() => setDragOver(false)}
         onDrop={onDrop}
         className={`glass-panel rounded-2xl border-2 border-dashed p-8 text-center transition-colors print:hidden ${
-          dragOver ? "border-teal-400 bg-teal-500/10" : "border-white/15"
+          dragOver ? "border-teal-400 bg-teal-500/10" : "border-slate-900/15"
         }`}
       >
-        <div className="flex justify-center text-teal-300 mb-2"><AppIcon name="upload" className="h-10 w-10" /></div>
-        <p className="text-white font-bold">Tarik &amp; letakkan file di sini</p>
-        <p className="text-xs text-slate-300 mt-1">atau pilih file secara manual — .xlsx / .csv, maks 10 MB</p>
+        <div className="flex justify-center text-teal-700 mb-2"><AppIcon name="upload" className="h-10 w-10" /></div>
+        <p className="text-slate-900 font-bold">Tarik &amp; letakkan file di sini</p>
+        <p className="text-xs text-slate-600 mt-1">atau pilih file secara manual — .xlsx / .csv, maks 10 MB</p>
         <div className="flex flex-wrap justify-center gap-2 mt-4">
           <button
             type="button"
@@ -309,13 +309,13 @@ export default function FindingsImport({ user }: { user: User }) {
           }}
         />
         {file && (
-          <p className="text-sm text-teal-200 mt-4 break-all">
-            {file.name} <span className="text-slate-300">({formatSize(file.size)})</span>
+          <p className="text-sm text-teal-800 mt-4 break-all">
+            {file.name} <span className="text-slate-600">({formatSize(file.size)})</span>
           </p>
         )}
-        {parsing && <p className="text-xs text-slate-300 mt-2">Membaca file untuk preview…</p>}
-        {fileError && <p role="alert" className="text-sm text-red-300 mt-3">{fileError}</p>}
-        {parseError && <p role="alert" className="text-sm text-red-300 mt-3">{parseError}</p>}
+        {parsing && <p className="text-xs text-slate-600 mt-2">Membaca file untuk preview…</p>}
+        {fileError && <p role="alert" className="text-sm text-red-700 mt-3">{fileError}</p>}
+        {parseError && <p role="alert" className="text-sm text-red-700 mt-3">{parseError}</p>}
       </div>
 
       {/* Preview + mapping */}
@@ -323,39 +323,39 @@ export default function FindingsImport({ user }: { user: User }) {
         <div className="space-y-6">
           <div className="glass-panel rounded-2xl p-5">
             <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-              <span className="text-slate-200">Sheet: <strong className="text-white">{parsed.sheetName}</strong></span>
-              <span className="text-slate-200">Baris header terdeteksi: <strong className="text-white">{parsed.headerRowNumber}</strong></span>
-              <span className="text-slate-200">Baris data terbaca: <strong className="text-white">{parsed.dataRowCount}</strong></span>
+              <span className="text-slate-700">Sheet: <strong className="text-slate-900">{parsed.sheetName}</strong></span>
+              <span className="text-slate-700">Baris header terdeteksi: <strong className="text-slate-900">{parsed.headerRowNumber}</strong></span>
+              <span className="text-slate-700">Baris data terbaca: <strong className="text-slate-900">{parsed.dataRowCount}</strong></span>
             </div>
             {requiredMissing.length > 0 && (
-              <p role="alert" className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+              <p role="alert" className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800">
                 Kolom wajib berikut tidak terdeteksi di file: {requiredMissing.join(", ")}. Server akan menolak file
                 ini — gunakan Unduh Template agar formatnya persis.
               </p>
             )}
             <div className="overflow-x-auto mt-4">
               <table className="w-full text-sm text-left">
-                <thead className="bg-white/5 border-b border-white/10">
+                <thead className="bg-slate-900/5 border-b border-slate-900/10">
                   <tr>
                     <th scope="col" className="th p-3">Kolom Excel</th>
                     <th scope="col" className="th p-3">Kolom Database</th>
                     <th scope="col" className="th p-3">Wajib</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/5">
+                <tbody className="divide-y divide-slate-900/10">
                   {IMPORT_FIELD_DEFS.map((def) => {
                     const excelHeader = parsed.headerTextByField[def.field];
                     return (
-                      <tr key={def.field} className="hover:bg-white/5">
-                        <td className="p-3 text-slate-200">
-                          {excelHeader || <span className="text-slate-400 italic">— tidak ditemukan —</span>}
+                      <tr key={def.field} className="hover:bg-slate-900/5">
+                        <td className="p-3 text-slate-700">
+                          {excelHeader || <span className="text-slate-500 italic">— tidak ditemukan —</span>}
                         </td>
-                        <td className="p-3 font-mono text-teal-300 text-xs">{def.dbColumn}</td>
+                        <td className="p-3 font-mono text-teal-700 text-xs">{def.dbColumn}</td>
                         <td className="p-3">
                           {def.required ? (
-                            <span className="px-2 py-0.5 rounded border text-xs font-bold bg-red-500/15 text-red-300 border-red-500/30">Wajib</span>
+                            <span className="px-2 py-0.5 rounded border text-xs font-bold bg-red-500/15 text-red-700 border-red-500/30">Wajib</span>
                           ) : (
-                            <span className="text-slate-400 text-xs">Opsional</span>
+                            <span className="text-slate-500 text-xs">Opsional</span>
                           )}
                         </td>
                       </tr>
@@ -367,13 +367,13 @@ export default function FindingsImport({ user }: { user: User }) {
           </div>
 
           <div className="glass-panel rounded-2xl overflow-hidden">
-            <div className="px-5 py-3 border-b border-white/10 bg-black/20 flex flex-wrap justify-between items-center gap-2">
-              <span className="text-sm font-bold text-white">Preview 10 Baris Pertama</span>
-              <span className="text-xs text-slate-300">Total {parsed.dataRowCount} baris data terbaca dari file</span>
+            <div className="px-5 py-3 border-b border-slate-900/10 bg-slate-900/[0.04] flex flex-wrap justify-between items-center gap-2">
+              <span className="text-sm font-bold text-slate-900">Preview 10 Baris Pertama</span>
+              <span className="text-xs text-slate-600">Total {parsed.dataRowCount} baris data terbaca dari file</span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left">
-                <thead className="bg-white/5 border-b border-white/10">
+                <thead className="bg-slate-900/5 border-b border-slate-900/10">
                   <tr>
                     <th scope="col" className="th p-3 whitespace-nowrap">Baris</th>
                     {previewFields.map((def) => (
@@ -383,14 +383,14 @@ export default function FindingsImport({ user }: { user: User }) {
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/5">
+                <tbody className="divide-y divide-slate-900/10">
                   {parsed.previewRows.length === 0 ? (
-                    <tr><td colSpan={previewFields.length + 1} className="p-6 text-center text-slate-300">Tidak ada baris data pada file ini.</td></tr>
+                    <tr><td colSpan={previewFields.length + 1} className="p-6 text-center text-slate-600">Tidak ada baris data pada file ini.</td></tr>
                   ) : parsed.previewRows.map((row) => (
-                    <tr key={row.rowNumber} className="hover:bg-white/5">
-                      <td className="p-3 font-mono text-teal-300 whitespace-nowrap">{row.rowNumber}</td>
+                    <tr key={row.rowNumber} className="hover:bg-slate-900/5">
+                      <td className="p-3 font-mono text-teal-700 whitespace-nowrap">{row.rowNumber}</td>
                       {previewFields.map((def) => (
-                        <td key={def.field} className="p-3 text-slate-200 max-w-[220px]">
+                        <td key={def.field} className="p-3 text-slate-700 max-w-[220px]">
                           <span className="block truncate" title={row.values[def.field] || undefined}>{row.values[def.field] || ""}</span>
                         </td>
                       ))}
@@ -410,7 +410,7 @@ export default function FindingsImport({ user }: { user: User }) {
             >
               {uploading ? "Mengimpor…" : "Import"}
             </button>
-            <span className="text-xs text-slate-300">
+            <span className="text-xs text-slate-600">
               Import ulang file yang sama aman: yang sudah ada akan di-update, tidak menjadi dobel.
             </span>
           </div>
@@ -421,24 +421,24 @@ export default function FindingsImport({ user }: { user: User }) {
       {result && (
         <div className="space-y-4 animate-fadeIn">
           <div className="glass-panel rounded-2xl p-5">
-            <h3 className="text-white font-bold">Hasil Import</h3>
-            {result.message && <p className="text-xs text-slate-300 mt-1">{result.message}</p>}
+            <h3 className="text-slate-900 font-bold">Hasil Import</h3>
+            {result.message && <p className="text-xs text-slate-600 mt-1">{result.message}</p>}
             <div className="grid grid-cols-2 gap-3 mt-4 lg:grid-cols-4">
               <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-center">
-                <div className="text-3xl font-bold text-emerald-300">{result.created}</div>
-                <div className="text-xs font-bold uppercase tracking-wide text-emerald-200 mt-1">Baru</div>
+                <div className="text-3xl font-bold text-emerald-700">{result.created}</div>
+                <div className="text-xs font-bold uppercase tracking-wide text-emerald-800 mt-1">Baru</div>
               </div>
               <div className="rounded-xl border border-teal-500/30 bg-teal-500/10 p-4 text-center">
-                <div className="text-3xl font-bold text-teal-300">{result.updated}</div>
-                <div className="text-xs font-bold uppercase tracking-wide text-teal-200 mt-1">Di-update</div>
+                <div className="text-3xl font-bold text-teal-700">{result.updated}</div>
+                <div className="text-xs font-bold uppercase tracking-wide text-teal-800 mt-1">Di-update</div>
               </div>
               <div className="rounded-xl border border-violet-500/30 bg-violet-500/10 p-4 text-center">
-                <div className="text-3xl font-bold text-violet-300">{result.plansCreated}</div>
-                <div className="text-xs font-bold uppercase tracking-wide text-violet-200 mt-1">Action Plan Dibuat</div>
+                <div className="text-3xl font-bold text-violet-700">{result.plansCreated}</div>
+                <div className="text-xs font-bold uppercase tracking-wide text-violet-800 mt-1">Action Plan Dibuat</div>
               </div>
               <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-center">
-                <div className="text-3xl font-bold text-red-300">{result.failed}</div>
-                <div className="text-xs font-bold uppercase tracking-wide text-red-200 mt-1">Gagal</div>
+                <div className="text-3xl font-bold text-red-700">{result.failed}</div>
+                <div className="text-xs font-bold uppercase tracking-wide text-red-800 mt-1">Gagal</div>
               </div>
             </div>
             <div className="flex flex-wrap gap-2 mt-4">
@@ -462,8 +462,8 @@ export default function FindingsImport({ user }: { user: User }) {
 
           {result.warnings.length > 0 && (
             <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
-              <h4 className="text-sm font-bold text-amber-200">Peringatan ({result.warnings.length})</h4>
-              <ul className="mt-2 space-y-1 text-xs text-amber-100/90 list-disc pl-5">
+              <h4 className="text-sm font-bold text-amber-800">Peringatan ({result.warnings.length})</h4>
+              <ul className="mt-2 space-y-1 text-xs text-amber-900 list-disc pl-5">
                 {result.warnings.map((w, i) => (
                   <li key={`${w.row}-${i}`}>Baris {w.row}: {w.reason}</li>
                 ))}
@@ -473,25 +473,25 @@ export default function FindingsImport({ user }: { user: User }) {
 
           {result.failed > 0 && (
             <div className="glass-panel rounded-2xl overflow-hidden">
-              <div className="px-5 py-3 border-b border-white/10 bg-black/20">
-                <span className="text-sm font-bold text-white">Baris Gagal ({result.failed})</span>
-                <span className="text-xs text-slate-300 ml-2">Perbaiki baris berikut pada file, lalu import ulang.</span>
+              <div className="px-5 py-3 border-b border-slate-900/10 bg-slate-900/[0.04]">
+                <span className="text-sm font-bold text-slate-900">Baris Gagal ({result.failed})</span>
+                <span className="text-xs text-slate-600 ml-2">Perbaiki baris berikut pada file, lalu import ulang.</span>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
-                  <thead className="bg-white/5 border-b border-white/10">
+                  <thead className="bg-slate-900/5 border-b border-slate-900/10">
                     <tr>
                       <th scope="col" className="th p-3 whitespace-nowrap">Baris</th>
                       <th scope="col" className="th p-3">Isi Baris</th>
                       <th scope="col" className="th p-3">Alasan Gagal</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-white/5">
+                  <tbody className="divide-y divide-slate-900/10">
                     {groupedErrors.map((g) => (
-                      <tr key={g.row} className="hover:bg-white/5 align-top">
-                        <td className="p-3 font-mono text-red-300 whitespace-nowrap">{g.row}</td>
-                        <td className="p-3 text-slate-200">{g.identity || <span className="text-slate-400">—</span>}</td>
-                        <td className="p-3 text-red-200 text-xs">
+                      <tr key={g.row} className="hover:bg-slate-900/5 align-top">
+                        <td className="p-3 font-mono text-red-700 whitespace-nowrap">{g.row}</td>
+                        <td className="p-3 text-slate-700">{g.identity || <span className="text-slate-500">—</span>}</td>
+                        <td className="p-3 text-red-800 text-xs">
                           <ul className="list-disc pl-4 space-y-0.5">
                             {g.problems.map((p, i) => <li key={i}>{p}</li>)}
                           </ul>
