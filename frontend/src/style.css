@@ -1,0 +1,273 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Design system modern minimalis profesional (Linear/Notion/Jira).
+ * Warna utama dibaca saat runtime dari branding perusahaan yang diatur Admin:
+ * variabel --brand-* diisi BrandingProvider; default navy + biru bila kosong.
+ */
+:root {
+  --brand: #1d4ed8;
+  --brand-strong: #1e3a8a;
+  --brand-soft: #eff6ff;
+  --brand-ink: #172554;
+  --brand-shadow: rgba(29, 78, 216, 0.32);
+}
+
+@layer base {
+  html {
+    font-family: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-app text-slate-800 antialiased;
+    background-image: none;
+  }
+
+  h1, h2, h3, h4 {
+    @apply tracking-tight;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--brand) 20%, transparent);
+  }
+
+  select {
+    color-scheme: light;
+  }
+
+  select option {
+    background-color: #ffffff;
+    color: #0f172a;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-slate-300 hover:bg-slate-400;
+    border: 3px solid transparent;
+    background-clip: padding-box;
+  }
+
+  /* Ring fokus tipis sesuai warna brand */
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+
+  /*
+   * Cetak laporan eksekutif & dokumen formal (Berita Acara / LHA):
+   * tinta gelap di kertas putih, chrome aplikasi disembunyikan via print:hidden.
+   * Dokumen tetap formal seperti kertas A4 berkop.
+   */
+  @media print {
+    *, *::before, *::after {
+      background: transparent !important;
+      color: #111827 !important;
+      border-color: #d1d5db !important;
+      box-shadow: none !important;
+      text-shadow: none !important;
+    }
+    body { @apply bg-white; }
+    main { overflow: visible !important; }
+    html, body, #root { height: auto !important; }
+    .app-shell { display: block !important; height: auto !important; overflow: visible !important; }
+    .app-main-col { height: auto !important; overflow: visible !important; }
+    /* Warna bar chart & progress dipertahankan di kertas. */
+    .bg-emerald-400 { background-color: #4ade80 !important; }
+    .bg-blue-400 { background-color: #38bdf8 !important; }
+    .bg-teal-400 { background-color: #60a5fa !important; }
+    .bg-amber-400 { background-color: #fbbf24 !important; }
+    .bg-red-400 { background-color: #f87171 !important; }
+    .bg-emerald-500 { background-color: #22c55e !important; }
+    .bg-blue-500 { background-color: #0ea5e9 !important; }
+    .bg-teal-500 { background-color: #3b82f6 !important; }
+    .bg-teal-600 { background-color: #2563eb !important; }
+    .bg-amber-500 { background-color: #f59e0b !important; }
+    .bg-red-500 { background-color: #ef4444 !important; }
+    .bg-cyan-500 { background-color: #06b6d4 !important; }
+    .bg-purple-500 { background-color: #8b5cf6 !important; }
+    .detail-print-root { position: static !important; height: auto !important; overflow: visible !important; }
+    .detail-print-area { overflow: visible !important; height: auto !important; max-height: none !important; }
+    .ba-print-root { position: static !important; height: auto !important; overflow: visible !important; }
+    body:has(.ba-print-root) .lha-main-doc { display: none !important; }
+    @page { margin: 12mm; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  /* Permukaan panel standar: kartu putih bersih, garis tipis, shadow lembut. */
+  .glass-panel {
+    @apply rounded-2xl border border-slate-200/80 bg-surface shadow-panel;
+  }
+
+  /* Kartu interaktif dengan lift halus saat hover. */
+  .card-hover {
+    @apply transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-card;
+  }
+
+  .app-shell {
+    @apply flex overflow-hidden bg-app;
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  /* Tombol utama: warna brand runtime (default biru), teks putih, radius lembut. */
+  .btn-primary {
+    @apply inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:-translate-y-px active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 disabled:hover:translate-y-0;
+    background-color: var(--brand);
+  }
+  .btn-primary:hover {
+    background-color: var(--brand-strong);
+  }
+
+  .btn-secondary {
+    @apply inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-sm font-semibold text-slate-700 shadow-sm transition-all duration-150 hover:-translate-y-px hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 disabled:hover:translate-y-0;
+  }
+
+  /* Aksi semantik memakai warna soft, bukan blok warna jenuh. */
+  .btn-success {
+    @apply inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-sm font-semibold text-emerald-800 shadow-sm transition-all duration-150 hover:bg-emerald-100 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-warning {
+    @apply inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-1.5 text-sm font-semibold text-amber-900 shadow-sm transition-all duration-150 hover:bg-amber-100 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-danger {
+    @apply inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-1.5 text-sm font-semibold text-red-700 shadow-sm transition-all duration-150 hover:bg-red-100 hover:text-red-800 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-ghost {
+    @apply inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold text-slate-600 transition-all duration-150 hover:bg-slate-100 hover:text-slate-900 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  @media (pointer: coarse) {
+    .btn-primary, .btn-secondary, .btn-success, .btn-warning, .btn-danger, .btn-ghost, .field {
+      min-height: 44px;
+    }
+  }
+
+  .th {
+    @apply px-4 py-2.5 text-left text-2xs font-semibold uppercase tracking-wider text-slate-500;
+  }
+
+  .field {
+    @apply min-h-[38px] w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 shadow-inner transition-all placeholder:text-slate-400 hover:border-slate-300 focus:border-slate-400 focus:outline-none focus:ring-4 focus:ring-slate-900/[0.06];
+  }
+
+  .field-label {
+    @apply mb-1 block text-xs font-semibold text-slate-600;
+  }
+
+  /* Badge lembut standar (risiko/status): merah, kuning, hijau, biru, abu. */
+  .soft-badge {
+    @apply inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-2xs font-semibold;
+  }
+}
+
+@layer utilities {
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .animate-fadeIn {
+    animation: fadeIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  @keyframes toastIn {
+    from { opacity: 0; transform: translateX(24px) scale(0.98); }
+    to { opacity: 1; transform: translateX(0) scale(1); }
+  }
+  .animate-toastIn {
+    animation: toastIn 0.28s cubic-bezier(0.21, 1.02, 0.73, 1) both;
+  }
+
+  @keyframes toastOut {
+    from { opacity: 1; transform: translateX(0) scale(1); }
+    to { opacity: 0; transform: translateX(20px) scale(0.98); }
+  }
+  .animate-toastOut {
+    animation: toastOut 0.22s ease-in both;
+  }
+
+  @keyframes toastBar {
+    from { transform: scaleX(1); }
+    to { transform: scaleX(0); }
+  }
+  .animate-toastBar {
+    transform-origin: left;
+    animation-name: toastBar;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+  }
+
+  @keyframes dropIn {
+    from { opacity: 0; transform: translateY(-6px) scale(0.99); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .animate-dropIn {
+    animation: dropIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  /* Pola grid tipis untuk panel gelap (sidebar/login). */
+  .bg-grid-dark {
+    background-image:
+      linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+
+  .app-mesh {
+    background-color: #f7f8fa;
+    background-image:
+      radial-gradient(900px 420px at 88% -8%, color-mix(in srgb, var(--brand) 7%, transparent), transparent 62%),
+      radial-gradient(760px 420px at -10% 108%, rgba(148, 163, 184, 0.12), transparent 58%);
+  }
+
+  .select-chevron {
+    appearance: none;
+    padding-right: 2.5rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%2364748b' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 1.15rem 1.15rem;
+  }
+
+  @keyframes slideIn {
+    from { transform: translateX(100%); }
+    to { transform: translateX(0); }
+  }
+  .animate-slideIn {
+    animation: slideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  /* Dokumen formal (A4, kop, tanda tangan) tetap seperti kertas. */
+  .document-paper {
+    font-family: "Inter", Arial, sans-serif;
+    @apply bg-white text-slate-900;
+  }
+}
+
+/* Mouse/trackpad: target 44px inline menjadi 38px agar UI padat; layar sentuh tetap 44px. */
+@media (pointer: fine) {
+  .min-h-\[44px\] {
+    min-height: 38px;
+  }
+}

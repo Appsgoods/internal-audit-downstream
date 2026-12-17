@@ -1,0 +1,597 @@
+import { Hono } from "hono";
+import type { Env } from "../middleware/auth";
+import { allow } from "../middleware/auth";
+import { hashPassword, verifyPassword } from "../lib/password";
+import { writeLog } from "../lib/audit";
+import { createNotification } from "../lib/notifications";
+import { getSafeUploadExtension, validateUploadFileName, validateUploadSignature } from "../lib/validation";
+import {
+  ALLOWED_SIGNATURE_IMAGE_TYPES,
+  MAX_DOCUMENT_SIGNERS,
+  MAX_SIGNATURE_BYTES,
+  SIGNATURE_DOC_TYPE_LABELS,
+  buildDocumentHashInput,
+  generateVerifyToken,
+  isSignatureDocType,
+  sanitizeTemplateSigners,
+  sha256Hex,
+  summarizeDevice,
+  validatePin,
+} from "../lib/signatures";
+
+const app = new Hono<Env>();
+const writeRoles = allow("Admin", "Auditor");
+
+const PIN_MAX_FAILED = 5;
+const PIN_LOCK_MINUTES = 15;
+
+type DocRow = {
+  id: string;
+  doc_type: string;
+  title: string;
+  content: string;
+  assignment_id: string | null;
+  template_id: string | null;
+  status: string;
+  version: number;
+  parent_id: string | null;
+  document_hash: string | null;
+  verify_token: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  locked_at: string | null;
+};
+
+type SignerRow = {
+  id: string;
+  document_id: string;
+  user_id: string;
+  jabatan: string | null;
+  sign_order: number;
+  status: string;
+  reject_reason: string | null;
+  signed_at: string | null;
+  device: string | null;
+  ip: string | null;
+  signature_key: string | null;
+  signature_version: string | null;
+  user_nama?: string;
+  user_email?: string;
+};
+
+function device(c: any): string {
+  return summarizeDevice(c.req.header("user-agent"));
+}
+
+function ip(c: any): string {
+  return c.req.header("cf-connecting-ip") || c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "tidak diketahui";
+}
+
+async function recordEvent(
+  db: D1Database,
+  docId: string,
+  user: { id: string; nama: string; role: string },
+  action: string,
+  detail: string,
+  opts: { signerId?: string | null; device?: string; ip?: string } = {}
+) {
+  const now = new Date().toISOString();
+  await db.prepare(
+    "INSERT INTO signature_events (id, document_id, signer_id, user_id, action, detail, device, ip, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+  ).bind(crypto.randomUUID(), docId, opts.signerId ?? null, user.id, action, detail.slice(0, 2000), opts.device ?? null, opts.ip ?? null, now).run();
+  await writeLog(db, user, `SIGNATURE_${action}`, detail, null);
+}
+
+async function loadDocument(db: D1Database, id: string): Promise<DocRow | null> {
+  return db.prepare("SELECT * FROM signature_documents WHERE id = ?").bind(id).first<DocRow>();
+}
+
+async function loadSigners(db: D1Database, docId: string): Promise<SignerRow[]> {
+  const rows = await db.prepare(
+    `SELECT s.*, u.nama AS user_nama, u.email AS user_email
+     FROM signature_signers s JOIN users u ON u.id = s.user_id
+     WHERE s.document_id = ? ORDER BY s.sign_order ASC`
+  ).bind(docId).all<SignerRow>();
+  return rows.results ?? [];
+}
+
+async function canAccessDocument(
+  db: D1Database,
+  user: { id: string; role: string; access_mode?: string },
+  doc: DocRow
+): Promise<boolean> {
+  if (user.role === "Admin") return true;
+  if (user.role === "Auditor") return true; // Auditor & Manajemen boleh membaca dokumen
+  if (doc.created_by === user.id) return true;
+  const signer = await db.prepare("SELECT id FROM signature_signers WHERE document_id = ? AND user_id = ? LIMIT 1")
+    .bind(doc.id, user.id).first();
+  return Boolean(signer);
+}
+
+async function notifyUser(db: D1Database, userId: string, type: string, title: string, message: string) {
+  await createNotification(db, { userId, type, title, message });
+}
+
+// --- Tanda tangan pribadi -------------------------------------------------
+
+app.get("/me", async (c) => {
+  const user = c.get("user");
+  const row = await c.env.DB.prepare(
+    "SELECT user_id, content_type, size_bytes, version, pin_hash IS NOT NULL AS has_pin, updated_at FROM user_signatures WHERE user_id = ?"
+  ).bind(user.id).first<{ has_pin: number; updated_at: string; content_type: string }>();
+  return c.json({
+    data: {
+      has_signature: Boolean(row),
+      has_pin: Boolean(row?.has_pin),
+      updated_at: row?.updated_at ?? null,
+      content_type: row?.content_type ?? null,
+    },
+  });
+});
+
+// Unggah/gambar ulang tanda tangan sendiri (canvas atau PNG transparan).
+app.put("/me/signature", async (c) => {
+  const user = c.get("user");
+  const form = await c.req.parseBody().catch(() => ({} as Record<string, unknown>));
+  const file = form.file;
+  if (!(file instanceof File)) return c.json({ message: "Berkas tanda tangan wajib diisi" }, 400);
+  if (!(ALLOWED_SIGNATURE_IMAGE_TYPES as readonly string[]).includes(file.type)) {
+    return c.json({ message: "Tanda tangan hanya menerima gambar PNG atau WebP (latar transparan)" }, 400);
+  }
+  if (!file.size || file.size > MAX_SIGNATURE_BYTES) {
+    return c.json({ message: "Ukuran tanda tangan maksimal 1MB" }, 400);
+  }
+  const nameError = validateUploadFileName(file.name, file.type);
+  if (nameError) return c.json({ message: nameError }, 400);
+  const signatureError = await validateUploadSignature(file, file.type);
+  if (signatureError) return c.json({ message: signatureError }, 400);
+
+  const previous = await c.env.DB.prepare("SELECT r2_key FROM user_signatures WHERE user_id = ?")
+    .bind(user.id).first<{ r2_key: string }>();
+  const ext = getSafeUploadExtension(file.type, file.name);
+  const r2Key = `signatures/${user.id}/${crypto.randomUUID()}.${ext}`;
+  await c.env.EVIDENCE_BUCKET.put(r2Key, file.stream(), { httpMetadata: { contentType: file.type } });
+  const now = new Date().toISOString();
+  const version = crypto.randomUUID();
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO user_signatures (user_id, r2_key, content_type, size_bytes, version, pin_hash, pin_failed, pin_locked_until, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, NULL, 0, NULL, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET r2_key = excluded.r2_key, content_type = excluded.content_type,
+         size_bytes = excluded.size_bytes, version = excluded.version, updated_at = excluded.updated_at`
+    ).bind(user.id, r2Key, file.type, file.size, version, now, now).run();
+  } catch (error) {
+    await c.env.EVIDENCE_BUCKET.delete(r2Key).catch(() => undefined);
+    throw error;
+  }
+  if (previous?.r2_key && previous.r2_key !== r2Key) {
+    await c.env.EVIDENCE_BUCKET.delete(previous.r2_key).catch((error) => console.error("Old signature delete failed:", error));
+  }
+  await writeLog(c.env.DB, user, "SIGNATURE_PROFILE_UPDATED", "Memperbarui tanda tangan pribadi (digambar/unggah sendiri)");
+  return c.json({ message: "Tanda tangan berhasil disimpan. Jangan lupa atur PIN tanda tangan." });
+});
+
+app.delete("/me/signature", async (c) => {
+  const user = c.get("user");
+  const row = await c.env.DB.prepare("SELECT r2_key FROM user_signatures WHERE user_id = ?")
+    .bind(user.id).first<{ r2_key: string }>();
+  if (!row) return c.json({ message: "Tanda tangan belum diatur" });
+  await c.env.DB.prepare("DELETE FROM user_signatures WHERE user_id = ?").bind(user.id).run();
+  await c.env.EVIDENCE_BUCKET.delete(row.r2_key).catch((error) => console.error("Signature delete failed:", error));
+  await writeLog(c.env.DB, user, "SIGNATURE_PROFILE_DELETED", "Menghapus tanda tangan & PIN pribadi");
+  return c.json({ message: "Tanda tangan dan PIN dihapus. Dokumen yang sudah ditandatangani tidak berubah (snapshot)." });
+});
+
+// Hanya pemilik yang bisa mengambil berkas tanda tangannya sendiri.
+app.get("/me/image", async (c) => {
+  const user = c.get("user");
+  const row = await c.env.DB.prepare("SELECT r2_key, content_type FROM user_signatures WHERE user_id = ?")
+    .bind(user.id).first<{ r2_key: string; content_type: string }>();
+  if (!row) return c.json({ message: "Tanda tangan belum diatur" }, 404);
+  const object = await c.env.EVIDENCE_BUCKET.get(row.r2_key);
+  if (!object) return c.json({ message: "Berkas tanda tangan tidak ditemukan" }, 404);
+  return new Response(object.body, {
+    headers: {
+      "Content-Type": row.content_type,
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+});
+
+// PIN tanda tangan: wajib PIN lama bila sudah ada (mencegah pengambilalihan sesi).
+app.put("/me/pin", async (c) => {
+  const user = c.get("user");
+  const body = await c.req.json<any>().catch(() => ({}));
+  const pin = String(body.pin ?? "");
+  const currentPin = body.current_pin !== undefined ? String(body.current_pin) : null;
+  const pinError = validatePin(pin);
+  if (pinError) return c.json({ message: pinError }, 400);
+  const row = await c.env.DB.prepare("SELECT pin_hash FROM user_signatures WHERE user_id = ?")
+    .bind(user.id).first<{ pin_hash: string | null }>();
+  if (!row) return c.json({ message: "Atur tanda tangan terlebih dahulu sebelum membuat PIN" }, 400);
+  if (row.pin_hash) {
+    if (!currentPin) return c.json({ message: "PIN lama wajib diisi untuk mengganti PIN" }, 400);
+    if (!(await verifyPassword(currentPin, row.pin_hash))) {
+      return c.json({ message: "PIN lama salah" }, 403);
+    }
+  }
+  const hash = await hashPassword(pin);
+  await c.env.DB.prepare("UPDATE user_signatures SET pin_hash = ?, pin_failed = 0, pin_locked_until = NULL, updated_at = ? WHERE user_id = ?")
+    .bind(hash, new Date().toISOString(), user.id).run();
+  await writeLog(c.env.DB, user, "SIGNATURE_PIN_SET", row.pin_hash ? "Mengganti PIN tanda tangan" : "Membuat PIN tanda tangan");
+  return c.json({ message: row.pin_hash ? "PIN tanda tangan berhasil diganti" : "PIN tanda tangan berhasil dibuat" });
+});
+
+// --- Dokumen tanda tangan -------------------------------------------------
+
+// Kandidat penandatangan (Admin/Auditor yang membuat dokumen).
+app.get("/signers-candidates", writeRoles, async (c) => {
+  const rows = await c.env.DB.prepare(
+    `SELECT id, nama, email, role, departemen, jabatan, access_mode FROM users
+     WHERE is_active = 1 AND is_demo = 0 ORDER BY nama ASC LIMIT 500`
+  ).all();
+  return c.json({ data: rows.results });
+});
+
+app.get("/documents", async (c) => {
+  const user = c.get("user");
+  const isPic = user.role === "PIC";
+  const sql = `SELECT d.*, u.nama AS created_by_nama,
+      (SELECT COUNT(*) FROM signature_signers s WHERE s.document_id = d.id) AS signer_total,
+      (SELECT COUNT(*) FROM signature_signers s WHERE s.document_id = d.id AND s.status = 'signed') AS signer_signed,
+      (SELECT s.status FROM signature_signers s WHERE s.document_id = d.id AND s.user_id = ?) AS my_status,
+      (SELECT s.sign_order FROM signature_signers s WHERE s.document_id = d.id AND s.user_id = ?) AS my_order,
+      (SELECT MIN(s.sign_order) FROM signature_signers s WHERE s.document_id = d.id AND s.status = 'pending') AS next_order
+    FROM signature_documents d LEFT JOIN users u ON u.id = d.created_by
+    ${isPic ? "WHERE EXISTS (SELECT 1 FROM signature_signers s2 WHERE s2.document_id = d.id AND s2.user_id = ?)" : ""}
+    ORDER BY d.created_at DESC LIMIT 300`;
+  const binds = isPic ? [user.id, user.id, user.id] : [user.id, user.id];
+  const rows = await c.env.DB.prepare(sql).bind(...binds).all<any>();
+  const data = (rows.results ?? []).map((row) => ({
+    ...row,
+    my_turn: row.my_status === "pending" && row.my_order === row.next_order,
+  }));
+  return c.json({ data });
+});
+
+app.get("/documents/:id", async (c) => {
+  const user = c.get("user");
+  const doc = await loadDocument(c.env.DB, c.req.param("id") ?? "");
+  if (!doc) return c.json({ message: "Dokumen tanda tangan tidak ditemukan" }, 404);
+  if (!(await canAccessDocument(c.env.DB, user, doc))) return c.json({ message: "Akses ditolak" }, 403);
+  const signers = await loadSigners(c.env.DB, doc.id);
+  const mySigner = signers.find((s) => s.user_id === user.id) ?? null;
+  const nextOrder = Math.min(...signers.filter((s) => s.status === "pending").map((s) => s.sign_order), Infinity);
+  const events = user.role === "Admin" || doc.created_by === user.id
+    ? (await c.env.DB.prepare(
+        `SELECT e.*, u.nama AS user_nama FROM signature_events e LEFT JOIN users u ON u.id = e.user_id
+         WHERE e.document_id = ? ORDER BY e.created_at DESC LIMIT 100`
+      ).bind(doc.id).all()).results ?? []
+    : [];
+  return c.json({
+    data: {
+      ...doc,
+      signers,
+      events,
+      my_signer: mySigner,
+      my_turn: Boolean(mySigner && mySigner.status === "pending" && mySigner.sign_order === nextOrder),
+    },
+  });
+});
+
+type SignerInput = { user_id: string; jabatan?: string | null };
+
+async function validateSigners(db: D1Database, input: unknown): Promise<{ signers: Array<{ user_id: string; jabatan: string | null }>; errors: string[] }> {
+  const errors: string[] = [];
+  const raw: unknown[] = Array.isArray(input) ? input : [];
+  if (!raw.length) errors.push("Minimal satu penandatangan wajib dipilih");
+  if (raw.length > MAX_DOCUMENT_SIGNERS) errors.push(`Maksimal ${MAX_DOCUMENT_SIGNERS} penandatangan`);
+  const seen = new Set<string>();
+  const signers: Array<{ user_id: string; jabatan: string | null }> = [];
+  for (const item of raw) {
+    const s = (item ?? {}) as SignerInput;
+    const userId = String(s.user_id || "").trim();
+    if (!userId || seen.has(userId)) {
+      errors.push("Penandatangan harus diisi dan tidak boleh duplikat");
+      continue;
+    }
+    seen.add(userId);
+    const jabatan = s.jabatan ? String(s.jabatan).replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) : null;
+    const exists = await db.prepare("SELECT id FROM users WHERE id = ? AND is_active = 1").bind(userId).first();
+    if (!exists) errors.push("Salah satu penandatangan tidak ditemukan atau tidak aktif");
+    signers.push({ user_id: userId, jabatan: jabatan || null });
+  }
+  return { signers, errors };
+}
+
+app.post("/documents", writeRoles, async (c) => {
+  const user = c.get("user");
+  const body = await c.req.json<any>().catch(() => ({}));
+  const docType = String(body.doc_type || "");
+  if (!isSignatureDocType(docType)) return c.json({ message: "Jenis dokumen tidak valid" }, 400);
+  const title = String(body.title || "").trim().slice(0, 250);
+  const content = typeof body.content === "string" ? body.content.trim() : "";
+  if (!title) return c.json({ message: "Judul dokumen wajib diisi" }, 400);
+  if (!content) return c.json({ message: "Isi dokumen wajib diisi" }, 400);
+  if (content.length > 200000) return c.json({ message: "Isi dokumen terlalu panjang" }, 400);
+  const assignmentId = body.assignment_id ? String(body.assignment_id) : null;
+  if (assignmentId) {
+    const assignment = await c.env.DB.prepare("SELECT id FROM audit_assignments WHERE id = ?").bind(assignmentId).first();
+    if (!assignment) return c.json({ message: "Penugasan audit tidak ditemukan" }, 400);
+  }
+  const templateId = body.template_id ? String(body.template_id) : null;
+  if (templateId) {
+    const template = await c.env.DB.prepare("SELECT id FROM audit_templates WHERE id = ?").bind(templateId).first();
+    if (!template) return c.json({ message: "Template tidak ditemukan" }, 400);
+  }
+  const { signers, errors } = await validateSigners(c.env.DB, body.signers);
+  if (errors.length) return c.json({ message: errors.join("; ") }, 400);
+
+  const now = new Date().toISOString();
+  const id = crypto.randomUUID();
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO signature_documents (id, doc_type, title, content, assignment_id, template_id, status, version, parent_id, document_hash, verify_token, created_by, created_at, updated_at, locked_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'in_progress', 1, NULL, NULL, NULL, ?, ?, ?, NULL)`
+    ).bind(id, docType, title, content, assignmentId, templateId, user.id, now, now),
+    ...signers.map((s, idx) =>
+      c.env.DB.prepare(
+        "INSERT INTO signature_signers (id, document_id, user_id, jabatan, sign_order, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?)"
+      ).bind(crypto.randomUUID(), id, s.user_id, s.jabatan, idx + 1, now)
+    ),
+  ]);
+  await recordEvent(c.env.DB, id, user, "DOCUMENT_CREATED",
+    `Membuat dokumen tanda tangan ${SIGNATURE_DOC_TYPE_LABELS[docType]}: ${title} (${signers.length} penandatangan)`,
+    { device: device(c), ip: ip(c) });
+  await notifyUser(c.env.DB, signers[0].user_id, "SIGNATURE_REQUEST", "Menunggu tanda tangan Anda",
+    `${title} (${SIGNATURE_DOC_TYPE_LABELS[docType]}) menunggu tanda tangan Anda.`);
+  return c.json({ id, message: "Dokumen tanda tangan dibuat dan penandatangan pertama dinotifikasi" }, 201);
+});
+
+app.put("/documents/:id", writeRoles, async (c) => {
+  const user = c.get("user");
+  const doc = await loadDocument(c.env.DB, c.req.param("id") ?? "");
+  if (!doc) return c.json({ message: "Dokumen tanda tangan tidak ditemukan" }, 404);
+  if (doc.status !== "in_progress") return c.json({ message: "Dokumen yang sudah final/revisi tidak dapat diubah. Buat versi baru." }, 409);
+  const anySigned = await c.env.DB.prepare(
+    "SELECT id FROM signature_signers WHERE document_id = ? AND status != 'pending' LIMIT 1"
+  ).bind(doc.id).first();
+  if (anySigned) return c.json({ message: "Sudah ada tanda tangan/tolak; buat versi baru untuk revisi." }, 409);
+
+  const body = await c.req.json<any>().catch(() => ({}));
+  const title = String(body.title || doc.title).trim().slice(0, 250);
+  const content = typeof body.content === "string" && body.content.trim() ? body.content.trim() : doc.content;
+  if (!title || !content) return c.json({ message: "Judul dan isi dokumen wajib diisi" }, 400);
+  if (content.length > 200000) return c.json({ message: "Isi dokumen terlalu panjang" }, 400);
+  const { signers, errors } = await validateSigners(c.env.DB, body.signers ?? []);
+  if (body.signers === undefined) {
+    const existingSigners = await loadSigners(c.env.DB, doc.id);
+    if (!existingSigners.length) return c.json({ message: "Minimal satu penandatangan" }, 400);
+    await c.env.DB.prepare("UPDATE signature_documents SET title = ?, content = ?, updated_at = ? WHERE id = ?")
+      .bind(title, content, new Date().toISOString(), doc.id).run();
+  } else {
+    if (errors.length) return c.json({ message: errors.join("; ") }, 400);
+    const now = new Date().toISOString();
+    await c.env.DB.batch([
+      c.env.DB.prepare("DELETE FROM signature_signers WHERE document_id = ?").bind(doc.id),
+      c.env.DB.prepare("UPDATE signature_documents SET title = ?, content = ?, updated_at = ? WHERE id = ?").bind(title, content, now, doc.id),
+      ...signers.map((s, idx) =>
+        c.env.DB.prepare(
+          "INSERT INTO signature_signers (id, document_id, user_id, jabatan, sign_order, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?)"
+        ).bind(crypto.randomUUID(), doc.id, s.user_id, s.jabatan, idx + 1, now)
+      ),
+    ]);
+  }
+  await recordEvent(c.env.DB, doc.id, user, "DOCUMENT_UPDATED", `Memperbarui dokumen tanda tangan: ${title}`, { device: device(c), ip: ip(c) });
+  return c.json({ message: "Dokumen tanda tangan diperbarui" });
+});
+
+app.delete("/documents/:id", allow("Admin"), async (c) => {
+  const user = c.get("user");
+  const doc = await loadDocument(c.env.DB, c.req.param("id") ?? "");
+  if (!doc) return c.json({ message: "Dokumen tanda tangan tidak ditemukan" }, 404);
+  // Admin boleh menghapus permanen (bukan sekadar arsip), termasuk dokumen
+  // yang sudah bertanda tangan. Snapshot tanda tangan di R2 ikut dibersihkan;
+  // versi turunan tetap ada tetapi tautan induknya dilepas.
+  const signed = await c.env.DB.prepare(
+    "SELECT signature_key FROM signature_signers WHERE document_id = ? AND signature_key IS NOT NULL"
+  ).bind(doc.id).all<{ signature_key: string }>();
+  for (const row of signed.results ?? []) {
+    await c.env.EVIDENCE_BUCKET.delete(row.signature_key).catch((error) =>
+      console.error("Signature snapshot delete failed (cleanup manual bila perlu):", row.signature_key, error)
+    );
+  }
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE signature_documents SET parent_id = NULL WHERE parent_id = ?").bind(doc.id),
+    c.env.DB.prepare("DELETE FROM signature_events WHERE document_id = ?").bind(doc.id),
+    c.env.DB.prepare("DELETE FROM signature_signers WHERE document_id = ?").bind(doc.id),
+    c.env.DB.prepare("DELETE FROM signature_documents WHERE id = ?").bind(doc.id),
+  ]);
+  await writeLog(c.env.DB, user, "SIGNATURE_DOCUMENT_DELETED",
+    `Menghapus permanen dokumen tanda tangan: ${doc.title} (${doc.status}, ${(signed.results ?? []).length} snapshot tanda tangan dibersihkan)`);
+  return c.json({ message: "Dokumen tanda tangan dihapus permanen" });
+});
+
+// Menandatangani: hanya penandatangan yang sedang giliran, PIN diverifikasi
+// terhadap hash milik pengguna sendiri (Admin tidak bisa mewakili orang lain).
+app.post("/documents/:id/sign", async (c) => {
+  const user = c.get("user");
+  const doc = await loadDocument(c.env.DB, c.req.param("id") ?? "");
+  if (!doc) return c.json({ message: "Dokumen tanda tangan tidak ditemukan" }, 404);
+  if (doc.status !== "in_progress") return c.json({ message: "Dokumen sudah dikunci atau ditolak. Buat versi baru untuk revisi." }, 409);
+  const signers = await loadSigners(c.env.DB, doc.id);
+  const mine = signers.find((s) => s.user_id === user.id);
+  if (!mine) return c.json({ message: "Anda bukan penandatangan dokumen ini" }, 403);
+  if (mine.status !== "pending") return c.json({ message: `Status tanda tangan Anda sudah '${mine.status}'` }, 409);
+  const nextOrder = Math.min(...signers.filter((s) => s.status === "pending").map((s) => s.sign_order), Infinity);
+  if (mine.sign_order !== nextOrder) return c.json({ message: "Bukan giliran Anda. Menunggu penandatangan sebelumnya." }, 409);
+
+  const body = await c.req.json<any>().catch(() => ({}));
+  const pin = String(body.pin ?? "");
+  const pinError = validatePin(pin);
+  if (pinError) return c.json({ message: pinError }, 400);
+
+  const sig = await c.env.DB.prepare("SELECT * FROM user_signatures WHERE user_id = ?")
+    .bind(user.id).first<{ r2_key: string; content_type: string; version: string; pin_hash: string | null; pin_failed: number; pin_locked_until: string | null }>();
+  if (!sig) return c.json({ message: "Atur tanda tangan dan PIN di profil terlebih dahulu" }, 400);
+  if (!sig.pin_hash) return c.json({ message: "Buat PIN tanda tangan di profil terlebih dahulu" }, 400);
+  const now = new Date();
+  if (sig.pin_locked_until && sig.pin_locked_until > now.toISOString()) {
+    const minutes = Math.ceil((new Date(sig.pin_locked_until).getTime() - now.getTime()) / 60000);
+    return c.json({ message: `PIN terkunci sementara. Coba lagi dalam ${minutes} menit.` }, 429);
+  }
+  if (!(await verifyPassword(pin, sig.pin_hash))) {
+    const failed = (sig.pin_locked_until && sig.pin_locked_until <= now.toISOString() ? 0 : sig.pin_failed) + 1;
+    const lockedUntil = failed >= PIN_MAX_FAILED ? new Date(now.getTime() + PIN_LOCK_MINUTES * 60000).toISOString() : null;
+    await c.env.DB.prepare("UPDATE user_signatures SET pin_failed = ?, pin_locked_until = ? WHERE user_id = ?")
+      .bind(failed, lockedUntil, user.id).run();
+    await recordEvent(c.env.DB, doc.id, user, "SIGN_ATTEMPT_FAILED", "Percobaan tanda tangan dengan PIN salah", { signerId: mine.id, device: device(c), ip: ip(c) });
+    return c.json({ message: lockedUntil ? `PIN salah ${failed}x. PIN terkunci ${PIN_LOCK_MINUTES} menit.` : "PIN tanda tangan salah" }, 401);
+  }
+  await c.env.DB.prepare("UPDATE user_signatures SET pin_failed = 0, pin_locked_until = NULL WHERE user_id = ?")
+    .bind(user.id).run();
+
+  // Snapshot tanda tangan: dokumen lama tetap sama walau tanda tangan di profil diganti.
+  const source = await c.env.EVIDENCE_BUCKET.get(sig.r2_key);
+  if (!source) return c.json({ message: "Berkas tanda tangan Anda tidak ditemukan. Unggah ulang di profil." }, 400);
+  const ext = sig.content_type === "image/webp" ? "webp" : "png";
+  const snapshotKey = `signed-signatures/${doc.id}/${mine.id}.${ext}`;
+  await c.env.EVIDENCE_BUCKET.put(snapshotKey, source.body, { httpMetadata: { contentType: sig.content_type } });
+
+  const dev = device(c);
+  const remoteIp = ip(c);
+  const signedAt = new Date().toISOString();
+  await c.env.DB.prepare(
+    `UPDATE signature_signers SET status = 'signed', signed_at = ?, device = ?, ip = ?, signature_key = ?, signature_version = ?
+     WHERE id = ?`
+  ).bind(signedAt, dev, remoteIp, snapshotKey, sig.version, mine.id).run();
+  await recordEvent(c.env.DB, doc.id, user, "SIGNED",
+    `${user.nama} menandatangani "${doc.title}" sebagai ${mine.jabatan || "penandatangan"}`,
+    { signerId: mine.id, device: dev, ip: remoteIp });
+
+  const remaining = await c.env.DB.prepare(
+    "SELECT id, user_id, jabatan, sign_order FROM signature_signers WHERE document_id = ? AND status = 'pending' ORDER BY sign_order ASC"
+  ).bind(doc.id).all<{ id: string; user_id: string; jabatan: string | null; sign_order: number }>();
+  if ((remaining.results ?? []).length === 0) {
+    const finalSigners = await loadSigners(c.env.DB, doc.id);
+    const hashInput = buildDocumentHashInput(
+      doc,
+      finalSigners.map((s) => ({
+        user_id: s.user_id, user_nama: s.user_nama ?? "", jabatan: s.jabatan,
+        sign_order: s.sign_order, status: s.status, signed_at: s.signed_at,
+        signature_version: s.signature_version,
+      }))
+    );
+    const documentHash = await sha256Hex(hashInput);
+    const verifyToken = generateVerifyToken();
+    await c.env.DB.prepare(
+      "UPDATE signature_documents SET status = 'signed_all', document_hash = ?, verify_token = ?, locked_at = ?, updated_at = ? WHERE id = ?"
+    ).bind(documentHash, verifyToken, signedAt, signedAt, doc.id).run();
+    await recordEvent(c.env.DB, doc.id, user, "DOCUMENT_LOCKED",
+      `Semua tanda tangan selesai. Dokumen dikunci dengan hash SHA-256 ${documentHash.slice(0, 16)}…`,
+      { device: dev, ip: remoteIp });
+    if (doc.created_by && doc.created_by !== user.id) {
+      await notifyUser(c.env.DB, doc.created_by, "DOCUMENT_LOCKED", "Dokumen selesai ditandatangani",
+        `${doc.title} telah ditandatangani lengkap dan dikunci (hash SHA-256).`);
+    }
+    return c.json({ message: "Tanda tangan tersimpan. Semua penandatangan selesai — dokumen dikunci.", document_hash: documentHash, verify_token: verifyToken, status: "signed_all" });
+  }
+  const next = (remaining.results ?? [])[0];
+  await notifyUser(c.env.DB, next.user_id, "SIGNATURE_REQUEST", "Menunggu tanda tangan Anda",
+    `${doc.title} menunggu tanda tangan Anda sebagai ${next.jabatan || "penandatangan"}.`);
+  return c.json({ message: "Tanda tangan tersimpan. Giliran penandatangan berikutnya.", status: "in_progress" });
+});
+
+app.post("/documents/:id/reject", async (c) => {
+  const user = c.get("user");
+  const doc = await loadDocument(c.env.DB, c.req.param("id") ?? "");
+  if (!doc) return c.json({ message: "Dokumen tanda tangan tidak ditemukan" }, 404);
+  if (doc.status !== "in_progress") return c.json({ message: "Dokumen sudah final/ditolak" }, 409);
+  const body = await c.req.json<any>().catch(() => ({}));
+  const reason = String(body.reason || "").trim().slice(0, 1000);
+  if (reason.length < 3) return c.json({ message: "Alasan penolakan wajib diisi (minimal 3 karakter)" }, 400);
+  const signers = await loadSigners(c.env.DB, doc.id);
+  const mine = signers.find((s) => s.user_id === user.id);
+  if (!mine || mine.status !== "pending") return c.json({ message: "Anda bukan penandatangan yang sedang menunggu" }, 403);
+  const nextOrder = Math.min(...signers.filter((s) => s.status === "pending").map((s) => s.sign_order), Infinity);
+  if (mine.sign_order !== nextOrder) return c.json({ message: "Bukan giliran Anda untuk menolak" }, 409);
+  const now = new Date().toISOString();
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE signature_signers SET status = 'rejected', reject_reason = ?, signed_at = ?, device = ?, ip = ? WHERE id = ?")
+      .bind(reason, now, device(c), ip(c), mine.id),
+    c.env.DB.prepare("UPDATE signature_documents SET status = 'rejected', updated_at = ? WHERE id = ?").bind(now, doc.id),
+  ]);
+  await recordEvent(c.env.DB, doc.id, user, "REJECTED", `${user.nama} menolak menandatangani "${doc.title}": ${reason}`,
+    { signerId: mine.id, device: device(c), ip: ip(c) });
+  if (doc.created_by && doc.created_by !== user.id) {
+    await notifyUser(c.env.DB, doc.created_by, "SIGNATURE_REJECTED", "Tanda tangan ditolak",
+      `${doc.title} ditolak oleh ${user.nama}. Alasan: ${reason}`);
+  }
+  return c.json({ message: "Penolakan tercatat. Pembuat dokumen mendapat notifikasi." });
+});
+
+// Revisi selalu versi BARU (dokumen lama tidak berubah) dan tanda tangan diulang.
+app.post("/documents/:id/revise", writeRoles, async (c) => {
+  const user = c.get("user");
+  const doc = await loadDocument(c.env.DB, c.req.param("id") ?? "");
+  if (!doc) return c.json({ message: "Dokumen tanda tangan tidak ditemukan" }, 404);
+  if (!["rejected", "signed_all"].includes(doc.status)) {
+    return c.json({ message: "Revisi hanya untuk dokumen yang ditolak atau sudah lengkap. Dokumen berjalan bisa diedit selama belum ada tanda tangan." }, 409);
+  }
+  const oldSigners = await loadSigners(c.env.DB, doc.id);
+  const body = await c.req.json<any>().catch(() => ({}));
+  const title = String(body.title || doc.title).trim().slice(0, 250);
+  const content = typeof body.content === "string" && body.content.trim() ? body.content.trim() : doc.content;
+  const signersInput = Array.isArray(body.signers) && body.signers.length
+    ? body.signers
+    : oldSigners.map((s) => ({ user_id: s.user_id, jabatan: s.jabatan }));
+  const { signers, errors } = await validateSigners(c.env.DB, signersInput);
+  if (errors.length) return c.json({ message: errors.join("; ") }, 400);
+
+  const newId = crypto.randomUUID();
+  const now = new Date().toISOString();
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO signature_documents (id, doc_type, title, content, assignment_id, template_id, status, version, parent_id, document_hash, verify_token, created_by, created_at, updated_at, locked_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'in_progress', ?, ?, NULL, NULL, ?, ?, ?, NULL)`
+    ).bind(newId, doc.doc_type, title, content, doc.assignment_id, doc.template_id, doc.version + 1, doc.id, user.id, now, now),
+    ...signers.map((s, idx) =>
+      c.env.DB.prepare(
+        "INSERT INTO signature_signers (id, document_id, user_id, jabatan, sign_order, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?)"
+      ).bind(crypto.randomUUID(), newId, s.user_id, s.jabatan, idx + 1, now)
+    ),
+    c.env.DB.prepare("UPDATE signature_documents SET status = CASE WHEN status = 'rejected' THEN 'superseded' ELSE status END WHERE id = ?").bind(doc.id),
+  ]);
+  await recordEvent(c.env.DB, newId, user, "DOCUMENT_REVISED",
+    `Membuat versi ${doc.version + 1} dari "${title}" (dokumen lama ${doc.id})`,
+    { device: device(c), ip: ip(c) });
+  await notifyUser(c.env.DB, signers[0].user_id, "SIGNATURE_REQUEST", "Menunggu tanda tangan Anda",
+    `Versi ${doc.version + 1} dari ${title} menunggu tanda tangan Anda.`);
+  return c.json({ id: newId, message: `Versi ${doc.version + 1} dibuat. Semua penandatangan harus menandatangani ulang.` }, 201);
+});
+
+// Snapshot tanda tangan pada dokumen: hanya peserta dokumen & Admin pembaca.
+app.get("/documents/:id/signers/:signerId/image", async (c) => {
+  const user = c.get("user");
+  const doc = await loadDocument(c.env.DB, c.req.param("id") ?? "");
+  if (!doc) return c.json({ message: "Dokumen tidak ditemukan" }, 404);
+  if (!(await canAccessDocument(c.env.DB, user, doc))) return c.json({ message: "Akses ditolak" }, 403);
+  const signer = await c.env.DB.prepare("SELECT signature_key, status FROM signature_signers WHERE id = ? AND document_id = ?")
+    .bind(c.req.param("signerId"), doc.id).first<{ signature_key: string | null; status: string }>();
+  if (!signer || signer.status !== "signed" || !signer.signature_key) {
+    return c.json({ message: "Tanda tangan belum tersedia" }, 404);
+  }
+  const object = await c.env.EVIDENCE_BUCKET.get(signer.signature_key);
+  if (!object) return c.json({ message: "Berkas tanda tangan tidak ditemukan" }, 404);
+  return new Response(object.body, {
+    headers: {
+      "Content-Type": object.httpMetadata?.contentType || "image/png",
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+});
+
+export default app;
