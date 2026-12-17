@@ -68,13 +68,20 @@ export default function Notifications() {
 
   useEffect(() => { load(); }, [load]);
 
-  async function openItem(item: NotificationItem) {
+  // Klik harus langsung terasa: request tandai-baca dikirim tanpa menunggu
+  // (dulu di-await dulu — bila jaringan lambat/gantung, navigasi tidak jalan
+  // dan baris terasa "tidak bisa diklik").
+  function openItem(item: NotificationItem) {
     if (!item.is_read) {
       setItems((prev) => prev.map((n) => n.id === item.id ? { ...n, is_read: 1 } : n));
       setUnread((u) => Math.max(0, u - 1));
-      try { await api(`/api/notifications/${item.id}/read`, { method: "PATCH" }); } catch { /* tetap lanjutkan */ }
+      api(`/api/notifications/${item.id}/read`, { method: "PATCH" }).catch(() => { /* best-effort */ });
     }
-    if (item.finding_id) navigate(`/findings?open=${encodeURIComponent(item.finding_id)}`);
+    if (item.finding_id) {
+      navigate(`/findings?open=${encodeURIComponent(item.finding_id)}`);
+    } else {
+      notify.info("Notifikasi ditandai telah dibaca");
+    }
   }
 
   async function markAll() {
@@ -132,20 +139,20 @@ export default function Notifications() {
                 <button
                   key={n.id}
                   type="button"
-                  onClick={() => void openItem(n)}
-                  className={`flex w-full gap-4 px-5 py-4 text-left transition-colors hover:bg-white/[0.05] ${
+                  onClick={() => openItem(n)}
+                  className={`flex w-full cursor-pointer gap-3 px-4 py-3 text-left transition-colors hover:bg-white/[0.05] ${
                     n.is_read ? "" : "bg-teal-500/[0.06] shadow-[inset_2px_0_0_#2dd4bf]"
                   }`}
                 >
                   <span
                     aria-hidden="true"
-                    className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${s.cls}`}
+                    className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${s.cls}`}
                   >
-                    <AppIcon name={s.icon} className="h-5 w-5" />
+                    <AppIcon name={s.icon} className="h-4 w-4" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-bold text-white">{n.title}</span>
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="text-sm font-bold leading-snug text-white">{n.title}</span>
                       <span className={`rounded-full border px-2 py-0.5 text-[11px] font-bold ${s.cls}`}>
                         {TYPE_LABELS[n.type] ?? n.type.replace(/_/g, " ")}
                       </span>
@@ -153,17 +160,14 @@ export default function Notifications() {
                         <span className="rounded-full bg-teal-400 px-2 py-0.5 text-[11px] font-bold text-ink">Baru</span>
                       )}
                       <span
-                        className="ml-auto flex items-center gap-1 text-xs text-slate-400"
+                        className="ml-auto flex shrink-0 items-center gap-1 text-xs text-slate-400"
                         title={fmtDateTime(n.created_at)}
                       >
                         <AppIcon name="clock" className="h-3.5 w-3.5" />
                         {waktuRelatif(n.created_at)}
                       </span>
                     </span>
-                    <span className="mt-1 block break-words text-sm leading-relaxed text-slate-300">{n.message}</span>
-                    <span className="mt-1 block text-xs text-slate-500" title={fmtDateTime(n.created_at)}>
-                      {fmtDateTime(n.created_at)}
-                    </span>
+                    <span className="mt-0.5 block break-words text-[13px] leading-snug text-slate-300">{n.message}</span>
                   </span>
                 </button>
               );

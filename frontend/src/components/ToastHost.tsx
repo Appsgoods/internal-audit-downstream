@@ -106,7 +106,7 @@ export default function ToastHost() {
   // Detail Temuan (portal z-100) maupun modal lain (maks. z-150).
   return createPortal(
     <div
-      className="pointer-events-none fixed right-4 top-4 z-[300] flex w-[min(92vw,380px)] flex-col gap-2.5"
+      className="pointer-events-none fixed right-4 top-4 z-[300] flex w-[min(92vw,340px)] flex-col gap-2"
       aria-label="Notifikasi sistem"
     >
       {toasts.map((t) => {
@@ -115,6 +115,8 @@ export default function ToastHost() {
           <div
             key={t.id}
             role={t.kind === "error" ? "alert" : "status"}
+            onClick={() => { if (!t.leaving) dismiss(t.id); }}
+            title="Klik untuk menutup"
             onMouseEnter={() => {
               if (t.leaving) return;
               const timer = timersRef.current.get(t.id);
@@ -125,27 +127,27 @@ export default function ToastHost() {
               if (t.leaving) return;
               armTimer(t.id);
             }}
-            className={`pointer-events-auto group relative overflow-hidden rounded-xl border shadow-pop ${
+            className={`pointer-events-auto group relative cursor-pointer overflow-hidden rounded-xl border shadow-pop ${
               t.leaving ? "animate-toastOut" : "animate-toastIn"
             } ${k.card}`}
           >
             <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-1 ${k.accent}`} />
-            <div className="flex items-start gap-3 py-3.5 pl-5 pr-2">
+            <div className="flex items-start gap-2.5 py-2.5 pl-4 pr-1.5">
               <span
                 aria-hidden="true"
-                className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${k.badge}`}
+                className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${k.badge}`}
               >
-                <AppIcon name={k.icon} className="h-[18px] w-[18px]" />
+                <AppIcon name={k.icon} className="h-4 w-4" />
               </span>
               <div className="min-w-0 flex-1">
-                <div className={`text-[11px] font-bold uppercase tracking-[0.14em] ${k.labelCls}`}>{k.label}</div>
-                <p className="mt-0.5 break-words text-sm leading-snug text-slate-100">{t.message}</p>
+                <div className={`text-[10px] font-bold uppercase tracking-[0.12em] ${k.labelCls}`}>{k.label}</div>
+                <p className="mt-0.5 break-words text-[13px] leading-snug text-slate-100">{t.message}</p>
               </div>
               <button
                 type="button"
-                onClick={() => dismiss(t.id)}
+                onClick={(e) => { e.stopPropagation(); if (!t.leaving) dismiss(t.id); }}
                 aria-label="Tutup notifikasi"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/[0.08] hover:text-white"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/[0.08] hover:text-white"
               >
                 <AppIcon name="x" className="h-4 w-4" />
               </button>
