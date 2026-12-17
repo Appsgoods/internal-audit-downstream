@@ -920,7 +920,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                           aria-label="Filter jenis aktivitas"
                           value={activityFilter}
                           onChange={(e) => setActivityFilter(e.target.value)}
-                          className="min-h-[44px] rounded-lg border border-slate-900/15 bg-slate-900/[0.05] px-3 py-2 text-sm text-slate-700 focus:outline-none focus:border-teal-300"
+                          className="min-h-[44px] rounded-lg border border-slate-900/15 bg-slate-900/[0.05] px-3 py-2 text-sm text-slate-700 focus:outline-none focus:border-teal-500"
                         >
                           <option value="semua">Semua jenis</option>
                           {activityTypes.map((type) => (
@@ -1232,7 +1232,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                       type="date"
                       required
                       className="field"
-                      style={{ colorScheme: "dark" }}
+                      style={{ colorScheme: "light" }}
                       value={planForm.target_tanggal}
                       onChange={(e) => setPlanForm((f) => ({ ...f, target_tanggal: e.target.value }))}
                     />
@@ -1328,7 +1328,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                         type="date"
                         required
                         className="field"
-                        style={{ colorScheme: "dark" }}
+                        style={{ colorScheme: "light" }}
                         value={row.target_tanggal}
                         onChange={(e) => setSplitRows((ps) => ps.map((x, i) => (i === idx ? { ...x, target_tanggal: e.target.value } : x)))}
                       />

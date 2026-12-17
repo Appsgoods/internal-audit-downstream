@@ -1,4 +1,4 @@
-// Satu komponen pill status/prioritas untuk semua halaman tema gelap,
+// Satu komponen pill status/prioritas untuk semua halaman tema terang,
 // menggantikan definisi lokal yang warnanya tidak konsisten antar halaman.
 
 const PRIORITY_STYLES: Record<string, string> = {

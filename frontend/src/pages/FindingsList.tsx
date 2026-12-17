@@ -1194,7 +1194,7 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
       </div>
       <div>
         <label htmlFor="f-target" className={labelClass}>Target Tanggal</label>
-        <input id="f-target" type="date" required value={form.target_tanggal} onChange={e => setForm({...form, target_tanggal: e.target.value})} className={inputClass} style={{colorScheme: "dark"}} />
+        <input id="f-target" type="date" required value={form.target_tanggal} onChange={e => setForm({...form, target_tanggal: e.target.value})} className={inputClass} style={{colorScheme: "light"}} />
       </div>
 
       {!initialData && (
@@ -1254,7 +1254,7 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
                   type="date"
                   required
                   className={inputClass}
-                  style={{ colorScheme: "dark" }}
+                  style={{ colorScheme: "light" }}
                   value={p.target_tanggal}
                   onChange={(e) => setExtraPlans((ps) => ps.map((x, i) => (i === idx ? { ...x, target_tanggal: e.target.value } : x)))}
                 />
