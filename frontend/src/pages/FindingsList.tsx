@@ -529,7 +529,7 @@ export default function FindingsList({ user }: { user: User }) {
           <div className="mt-3 flex flex-wrap gap-2">
             {([["prioritas", "Prioritas"], ["nilai", "Nilai Temuan"], ["diskusi", "Diskusi"]] as const).map(([key, label]) => (
               <label key={key} className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-slate-900/10 bg-slate-900/[0.04] px-3 text-sm font-semibold text-slate-700">
-                <input type="checkbox" className="h-6 w-6 accent-teal-400" checked={visibleCols[key]} onChange={(e) => toggleCol(key, e.target.checked)} />
+                <input type="checkbox" className="h-4 w-4 accent-teal-700" checked={visibleCols[key]} onChange={(e) => toggleCol(key, e.target.checked)} />
                 {label}
               </label>
             ))}
@@ -743,7 +743,7 @@ export default function FindingsList({ user }: { user: User }) {
                   <label className="-ml-1 flex min-h-[44px] shrink-0 items-center pr-1">
                     <input
                       type="checkbox"
-                      className="h-6 w-6 accent-teal-400"
+                      className="h-4 w-4 accent-teal-700"
                       checked={selectedIds.has(f.id)}
                       onChange={() => toggleSelect(f.id)}
                       aria-label={`Pilih temuan ${f.no_laporan}`}
@@ -776,7 +776,7 @@ export default function FindingsList({ user }: { user: User }) {
                   ) : (
                     <>
                       {canCreate && (
-                        <button onClick={() => handleEdit(f.id)} className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-amber-700 transition-colors hover:bg-amber-50 lg:min-h-[32px]">Edit</button>
+                        <button onClick={() => handleEdit(f.id)} className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-900/[0.05] lg:min-h-[32px]">Edit</button>
                       )}
                       <button onClick={() => openFinding(f.id)} className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-teal-700 transition-colors hover:bg-teal-50 lg:min-h-[32px]">Detail</button>
                     </>
@@ -797,7 +797,7 @@ export default function FindingsList({ user }: { user: User }) {
                   <th scope="col" className="th w-12">
                     <input
                       type="checkbox"
-                      className="h-6 w-6 accent-teal-400"
+                      className="h-4 w-4 accent-teal-700"
                       checked={allPageSelected}
                       ref={(el) => { if (el) el.indeterminate = !allPageSelected && selectedIds.size > 0; }}
                       onChange={toggleSelectAll}
@@ -834,7 +834,7 @@ export default function FindingsList({ user }: { user: User }) {
                       <td className="px-4 py-3">
                         <input
                           type="checkbox"
-                          className="h-6 w-6 accent-teal-400"
+                          className="h-4 w-4 accent-teal-700"
                           checked={selectedIds.has(f.id)}
                           onChange={() => toggleSelect(f.id)}
                           aria-label={`Pilih temuan ${f.no_laporan}`}
@@ -898,7 +898,7 @@ export default function FindingsList({ user }: { user: User }) {
                               <>
                                 <button
                                   onClick={() => handleEdit(f.id)}
-                                  className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-amber-700 transition-colors hover:bg-amber-50 lg:min-h-[32px]"
+                                  className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-900/[0.05] lg:min-h-[32px]"
                                 >
                                   Edit
                                 </button>

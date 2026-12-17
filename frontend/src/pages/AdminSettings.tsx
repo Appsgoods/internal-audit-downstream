@@ -459,7 +459,7 @@ export default function AdminSettings({ user }: { user: User }) {
 
       {/* Tabel User (Kaca) */}
       <div className="glass-panel rounded-xl overflow-hidden mt-5">
-        <div className="flex flex-wrap items-end justify-between gap-3 p-5 border-b border-slate-900/10 bg-slate-900/5">
+        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-900/[0.08] bg-slate-900/[0.03] px-4 py-3">
           <div>
             <h3 className="text-slate-900 font-bold">Daftar Pengguna</h3>
             <p className="mt-0.5 text-xs text-slate-500">{filteredUsers.length} dari {users.length} pengguna</p>
@@ -574,7 +574,7 @@ export default function AdminSettings({ user }: { user: User }) {
 
       {/* Backup & Penyimpanan Bukti */}
       <section className="glass-panel rounded-xl overflow-hidden">
-        <div className="flex flex-col gap-3 border-b border-slate-900/10 bg-slate-900/5 p-5 md:flex-row md:items-center md:justify-between">
+        <div className="flex flex-col gap-3 border-b border-slate-900/[0.08] bg-slate-900/[0.03] px-4 py-3 md:flex-row md:items-center md:justify-between">
           <div>
             <h3 className="text-slate-900 font-bold">Backup & Penyimpanan Bukti</h3>
             <p className="mt-1 text-xs text-slate-600">Unduh seluruh data (tanpa password) beserta file bukti asli sebagai ZIP, lalu kelola file bukti di penyimpanan R2.</p>
@@ -582,7 +582,7 @@ export default function AdminSettings({ user }: { user: User }) {
           <button
             onClick={downloadBackup}
             disabled={backupBusy}
-            className="btn-primary rounded-xl"
+            className="btn-primary"
           >
             {backupBusy ? (backupProgress ?? "Menyiapkan backup…") : "Unduh Backup ZIP (termasuk bukti)"}
           </button>
@@ -590,15 +590,15 @@ export default function AdminSettings({ user }: { user: User }) {
 
         <div className="grid grid-cols-2 gap-3 border-b border-slate-900/10 p-5 sm:grid-cols-3">
           <div className="rounded-xl border border-slate-900/10 bg-slate-900/[0.04] p-3">
-            <div className="text-xs font-bold uppercase tracking-widest text-slate-500">Jumlah File Bukti</div>
+            <div className="text-2xs font-bold uppercase tracking-wider text-slate-500">Jumlah File Bukti</div>
             <div className="mt-1 text-xl font-bold text-slate-900">{evidenceTotals.count}</div>
           </div>
           <div className="rounded-xl border border-slate-900/10 bg-slate-900/[0.04] p-3">
-            <div className="text-xs font-bold uppercase tracking-widest text-slate-500">Total Ukuran R2</div>
+            <div className="text-2xs font-bold uppercase tracking-wider text-slate-500">Total Ukuran R2</div>
             <div className="mt-1 text-xl font-bold text-teal-700">{formatBytes(evidenceTotals.bytes)}</div>
           </div>
           <div className="col-span-2 rounded-xl border border-slate-900/10 bg-slate-900/[0.04] p-3 sm:col-span-1">
-            <div className="text-xs font-bold uppercase tracking-widest text-slate-500">Aksi</div>
+            <div className="text-2xs font-bold uppercase tracking-wider text-slate-500">Aksi</div>
             <button onClick={loadEvidence} disabled={evidenceLoading} className="inline-flex min-h-[44px] items-center text-sm font-bold text-teal-700 hover:text-teal-800 disabled:opacity-50">
               {evidenceLoading ? "Memuat…" : "Muat ulang daftar"}
             </button>
@@ -634,7 +634,7 @@ export default function AdminSettings({ user }: { user: User }) {
                       <label className="flex min-h-[44px] cursor-pointer items-center justify-center">
                         <input
                           type="checkbox"
-                          className="h-6 w-6 accent-teal-400"
+                          className="h-4 w-4 accent-teal-700"
                           aria-label="Pilih semua bukti yang sudah diunduh"
                           checked={allEligibleSelected}
                           ref={(el) => { if (el) el.indeterminate = !allEligibleSelected && someEligibleSelected; }}
@@ -660,7 +660,7 @@ export default function AdminSettings({ user }: { user: User }) {
                           <label className="flex min-h-[44px] cursor-pointer items-center justify-center">
                             <input
                               type="checkbox"
-                              className="h-6 w-6 accent-teal-400"
+                              className="h-4 w-4 accent-teal-700"
                               aria-label={`Pilih ${row.file_name} untuk dihapus`}
                               checked={selectedIds.has(row.id)}
                               onChange={() => toggleSelect(row.id)}

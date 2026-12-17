@@ -14,7 +14,7 @@ function BrandMark() {
   return (
     <div className="flex items-center gap-3">
       {logoError ? (
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/10 text-sm font-bold text-[#5EEAD4]" aria-hidden="true">IA</div>
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/10 text-sm font-bold text-teal-300" aria-hidden="true">IA</div>
       ) : (
         <img
           src="/assets/logo.png"
@@ -24,8 +24,8 @@ function BrandMark() {
         />
       )}
       <div>
-        <div className="text-lg font-bold leading-tight tracking-wide text-[#F8FAFC]">IA-DS</div>
-        <div className="text-xs font-bold uppercase tracking-[0.22em] text-[#5EEAD4]">Internal Audit</div>
+        <div className="text-lg font-bold leading-tight tracking-wide text-slate-50">IA-DS</div>
+        <div className="text-xs font-bold uppercase tracking-[0.22em] text-teal-300">Internal Audit</div>
       </div>
     </div>
   );
@@ -116,34 +116,34 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
         <div className="relative z-10 flex min-h-full flex-col justify-between p-8 xl:p-10">
           <div className="flex items-center justify-between gap-4">
             <BrandMark />
-            <span className="rounded-full border border-white/25 bg-black/40 px-3 py-1 text-xs font-bold uppercase tracking-[0.18em] text-[#F1F5F9]">
+            <span className="rounded-full border border-white/25 bg-black/40 px-3 py-1 text-xs font-bold uppercase tracking-[0.18em] text-slate-100">
               Internal Use
             </span>
           </div>
 
           <div>
-            <h1 className="max-w-xl text-4xl font-bold leading-[1.15] text-[#F8FAFC] xl:text-5xl">
+            <h1 className="max-w-xl text-4xl font-bold leading-[1.15] text-slate-50 xl:text-5xl">
               Kendali tindak lanjut audit dalam satu tempat.
             </h1>
-            <p className="mt-4 max-w-lg text-base leading-relaxed text-[#CBD5E1]">
+            <p className="mt-4 max-w-lg text-base leading-relaxed text-slate-300">
               Pantau temuan, tindak lanjut PIC, bukti pendukung, dan proses verifikasi secara transparan dan akuntabel.
             </p>
 
             <ul className="mt-10 space-y-5">
               {FEATURES.map((f) => (
                 <li key={f.title} className="flex max-w-lg gap-4">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/10 text-[#5EEAD4] backdrop-blur-sm">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/10 text-teal-300 backdrop-blur-sm">
                     <AppIcon name={f.icon} className="h-5 w-5" />
                   </span>
                   <div>
-                    <div className="text-sm font-bold text-[#F8FAFC]">{f.title}</div>
-                    <div className="mt-0.5 text-sm leading-relaxed text-[#94A3B8]">{f.desc}</div>
+                    <div className="text-sm font-bold text-slate-50">{f.title}</div>
+                    <div className="mt-0.5 text-sm leading-relaxed text-slate-400">{f.desc}</div>
                   </div>
                 </li>
               ))}
             </ul>
 
-            <p className="mt-12 border-t border-white/15 pt-5 text-xs text-[#94A3B8]">
+            <p className="mt-12 border-t border-white/15 pt-5 text-xs text-slate-400">
               © {new Date().getFullYear()} Internal Audit — Downstream. Seluruh aktivitas tercatat dalam audit trail sistem.
             </p>
           </div>
@@ -158,7 +158,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
             <div className="absolute inset-0 bg-gradient-to-t from-deep via-deep/85 to-deep/60" />
             <div className="relative p-5">
               <BrandMark />
-              <p className="mt-4 text-sm leading-relaxed text-[#CBD5E1]">
+              <p className="mt-4 text-sm leading-relaxed text-slate-300">
                 Kendali tindak lanjut audit dalam satu tempat — pantau temuan, action plan, dan verifikasi.
               </p>
             </div>

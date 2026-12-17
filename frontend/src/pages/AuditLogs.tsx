@@ -60,8 +60,9 @@ export default function AuditLogs() {
     <div className="space-y-5 animate-fadeIn">
       <div className="flex flex-wrap justify-between items-center gap-3">
         <h2 className="sr-only">Jejak Audit</h2>
+        <p className="text-sm text-slate-500">Riwayat aktivitas pengguna dan perubahan data temuan.</p>
         <div className="flex flex-wrap items-center gap-3">
-          <span className="text-xs text-slate-500">{total} aktivitas</span>
+          <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-2xs font-semibold text-slate-600">{total} aktivitas</span>
         </div>
       </div>
 

@@ -254,7 +254,7 @@ export default function FindingsImport({ user }: { user: User }) {
                   done
                     ? "border-teal-700 bg-teal-700 text-white"
                     : current
-                      ? "border-teal-400 bg-teal-50 text-teal-700"
+                      ? "border-teal-600 bg-teal-50 text-teal-800"
                       : "border-slate-900/15 text-slate-500"
                 }`}
               >
@@ -271,8 +271,8 @@ export default function FindingsImport({ user }: { user: User }) {
         onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
         onDragLeave={() => setDragOver(false)}
         onDrop={onDrop}
-        className={`glass-panel rounded-xl border-2 border-dashed p-8 text-center transition-colors print:hidden ${
-          dragOver ? "border-teal-400 bg-teal-50" : "border-slate-900/15"
+        className={`glass-panel rounded-xl border-2 border-dashed p-6 text-center transition-colors print:hidden ${
+          dragOver ? "border-teal-600 bg-teal-50" : "border-slate-900/15"
         }`}
       >
         <div className="flex justify-center text-teal-700 mb-2"><AppIcon name="upload" className="h-10 w-10" /></div>

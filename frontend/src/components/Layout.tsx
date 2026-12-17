@@ -58,7 +58,7 @@ export default function Layout({ user, onLogout, children }: { user: User; onLog
 
   return (
     <div className="app-shell">
-      <a href="#konten-utama" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[130] focus:inline-flex focus:min-h-[44px] focus:items-center focus:rounded-xl focus:bg-teal-400 focus:px-4 focus:text-sm focus:font-bold focus:text-ink">
+      <a href="#konten-utama" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[130] focus:inline-flex focus:min-h-[44px] focus:items-center focus:rounded-lg focus:bg-teal-700 focus:px-4 focus:text-sm focus:font-semibold focus:text-white">
         Lewati ke konten utama
       </a>
 
@@ -267,7 +267,7 @@ function NotificationsBell() {
       >
         <AppIcon name="bell" className={`h-5 w-5 transition-transform duration-200 ${open ? "rotate-12" : ""}`} />
         {unread > 0 && (
-          <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-surface bg-red-500 px-0.5 text-2xs font-bold leading-none text-[#FFFFFF]">
+          <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-surface bg-red-500 px-0.5 text-2xs font-bold leading-none text-white">
             {unread > 99 ? "99+" : unread}
           </span>
         )}
@@ -333,7 +333,7 @@ function NotificationsBell() {
                       <span className="min-w-0 flex-1">
                         <span className="flex items-start gap-2">
                           <span className="flex-1 text-sm font-bold leading-snug text-slate-800">{n.title}</span>
-                          {!n.is_read && <span aria-label="Belum dibaca" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-teal-400" />}
+                          {!n.is_read && <span aria-label="Belum dibaca" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-teal-500" />}
                         </span>
                         <span className="mt-0.5 block break-words text-sm leading-snug text-slate-500 line-clamp-2">{n.message}</span>
                         <span className="mt-1 flex items-center gap-1 text-2xs text-slate-500" title={fmtDateTime(n.created_at)}>

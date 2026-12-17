@@ -106,7 +106,7 @@ export default function Notifications() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-slate-900/10 bg-slate-900/[0.04] px-3 text-sm font-semibold text-slate-700">
-            <input type="checkbox" className="h-6 w-6 accent-teal-400" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} />
+            <input type="checkbox" className="h-4 w-4 accent-teal-700" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} />
             Hanya yang belum dibaca
           </label>
           <button type="button" onClick={markAll} disabled={unread === 0} className="btn-secondary px-4 disabled:opacity-50">
