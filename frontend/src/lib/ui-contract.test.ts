@@ -1,0 +1,227 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+
+// Uji kontrak UI dari sumber (tanpa DOM/browser): memastikan perbaikan P0/P1
+// tidak diam-diam kembali lagi di kemudian hari.
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const read = (rel: string) => readFileSync(path.join(root, rel), "utf8");
+
+test("manifest PWA statis, bukan blob URL runtime", () => {
+  const branding = read("src/lib/branding.tsx");
+  assert.equal(branding.includes("createObjectURL"), false);
+  assert.equal(branding.includes('link[rel="manifest"]'), false);
+  const html = read("index.html");
+  assert.match(html, /rel="manifest" href="\/manifest\.webmanifest"/);
+});
+
+test("kartu KPI berupa link dan hanya memakai phrasing content (<span>)", () => {
+  const dashboard = read("src/pages/Dashboard.tsx");
+  const start = dashboard.indexOf("KPI_CARDS.map");
+  assert.ok(start > 0);
+  const end = dashboard.indexOf("</Link>", start);
+  assert.ok(end > start);
+  const block = dashboard.slice(start, end);
+  assert.match(block, /<Link/);
+  assert.equal(block.includes("<button"), false);
+  assert.equal(block.includes("<div"), false);
+  assert.equal(block.includes("type=\"button\""), false);
+  // Target link KPI level temuan sesuai filter status (overdue bukan KPI temuan).
+  for (const filter of ["status=open", "status=Menunggu%20Verifikasi", "status=Closed"]) {
+    assert.ok(dashboard.includes(filter), `filter KPI hilang: ${filter}`);
+  }
+  assert.equal(block.includes("status=overdue"), false);
+  assert.match(block, /aria-describedby=/);
+  // Fokus tetap terlihat di terang & gelap (ring biru muda kontras di latar gelap).
+  assert.match(block, /focus-visible:ring-2 focus-visible:ring-brand/);
+  assert.match(block, /dark:focus-visible:ring-blue-300/);
+});
+
+test("KPI level temuan dibedakan dari metrik Action Plan Terlambat", () => {
+  const dashboard = read("src/pages/Dashboard.tsx");
+  const start = dashboard.indexOf("const KPI_CARDS");
+  const end = dashboard.indexOf("];", start);
+  assert.ok(start > 0 && end > start);
+  const def = dashboard.slice(start, end);
+  for (const label of ["Total Temuan", "Belum Ditutup", "Menunggu Verifikasi", "Ditutup"]) {
+    assert.ok(def.includes(`label: "${label}"`), `label KPI hilang: ${label}`);
+  }
+  assert.equal(def.includes('key: "overdue"'), false);
+  assert.equal(def.includes("Terlambat"), false);
+  // Belum Ditutup + Ditutup = Total Temuan.
+  assert.match(dashboard, /key === "open"\) return data\.total_findings - data\.closed_count/);
+  assert.match(dashboard, /key === "closed"\) return data\.closed_count/);
+  // Metrik action plan ditampilkan terpisah dan definisinya sama dengan banner.
+  assert.match(dashboard, /Action Plan Terlambat/);
+  assert.match(dashboard, /action plan<\/strong> melewati target tanggal dan belum terverifikasi/);
+});
+
+test("banner overdue memakai tautan ke status=overdue, bukan button", () => {
+  const dashboard = read("src/pages/Dashboard.tsx");
+  const start = dashboard.indexOf("OVERDUE ALERT");
+  const end = dashboard.indexOf("GILIRAN TANDA TANGAN", start);
+  const block = dashboard.slice(start, end);
+  assert.match(block, /Action Plan Terlambat/);
+  assert.match(block, /<Link[\s\S]*?to="\/findings\?status=overdue"/);
+  assert.match(block, /Lihat <AppIcon/);
+  assert.equal(block.includes("<button"), false);
+});
+
+test("golongan menu mengikuti siklus audit, label baku, dan ikon unik", () => {
+  const layout = read("src/components/Layout.tsx");
+  const start = layout.indexOf("const NAV_TREE");
+  const end = layout.indexOf("const NAV_LEAVES", start);
+  assert.ok(start > 0 && end > start);
+  const tree = layout.slice(start, end);
+  const expected = [
+    'label: "Dashboard"',
+    'label: "Perencanaan"',
+    'label: "Temuan"',
+    'label: "Tindak Lanjut & Verifikasi"',
+    'label: "Laporan & Arsip"',
+    'label: "Analitik"',
+    'label: "Pengaturan"',
+    'label: "Perencanaan Audit"',
+    'label: "Penugasan Audit"',
+    'label: "Template Audit"',
+    'label: "Daftar Temuan"',
+    'label: "Import Temuan"',
+    'label: "Tindak Lanjut (Action Plan)"',
+    'label: "Menunggu Verifikasi"',
+    'label: "Tanda Tangan"',
+    'label: "Laporan Hasil Audit & Arsip"',
+    'label: "Format Laporan Audit"',
+    'label: "Analitik Red Flag"',
+    'label: "Profil Auditor"',
+    'label: "Admin"',
+    'label: "Jejak Audit"',
+  ];
+  for (const label of expected) assert.ok(tree.includes(label), `label menu hilang: ${label}`);
+  // Urutan golongan sesuai siklus audit.
+  const order = [
+    'label: "Dashboard"',
+    'label: "Perencanaan"',
+    'label: "Temuan"',
+    'label: "Tindak Lanjut & Verifikasi"',
+    'label: "Laporan & Arsip"',
+    'label: "Analitik"',
+    'label: "Pengaturan"',
+  ];
+  const positions = order.map((label) => tree.indexOf(label));
+  for (let i = 1; i < positions.length; i++) {
+    assert.ok(positions[i] > positions[i - 1], `urutan golongan salah di ${order[i]}`);
+  }
+  // Verifikasi bukan lagi tautan top-level tanpa induk.
+  assert.equal(tree.includes('key: "verifikasi"'), false);
+  assert.equal(tree.includes('label: "Verifikasi"'), false);
+  for (const old of ['label: "Report Audit"', 'label: "Analytics Red Flag"', 'label: "Berita Acara & Arsip"']) {
+    assert.equal(tree.includes(old), false, `label lama masih dipakai: ${old}`);
+  }
+  // Ikon antarmenù tidak duplikat.
+  const icons = [...tree.matchAll(/icon: "([^"]+)"/g)].map((match) => match[1]);
+  assert.equal(new Set(icons).size, icons.length, `ikon menu duplikat: ${icons.join(", ")}`);
+  // Semua rute lama tetap ada di pohon menu.
+  for (const route of ['"/perencanaan"', '"/penugasan"', '"/templates"', '"/findings"', '"/findings/import"', '"/tanda-tangan"', '"/laporan"', '"/report-format"', '"/analytics"', '"/profil-auditor"', '"/admin"', '"/audit-logs"']) {
+    assert.ok(tree.includes(`to: ${route}`), `rute menu hilang: ${route}`);
+  }
+  // Semua grup selain Dashboard tetap accordion (termasuk Analitik).
+  assert.match(layout, /if \(children\.length === 1 && section\.key === "dashboard"\)/);
+});
+
+test("label halaman dan menu memakai istilah baku", () => {
+  const layout = read("src/components/Layout.tsx");
+  assert.match(layout, /"\/laporan": "Laporan Hasil Audit & Arsip"/);
+  assert.match(layout, /"\/report-format": "Format Laporan Audit"/);
+  assert.match(layout, /"\/analytics": "Analitik Red Flag"/);
+  assert.match(read("src/lib/menuPermissions.ts"), /analytics: "Analitik Red Flag"/);
+  assert.match(read("src/pages/ReportFormat.tsx"), />Format Laporan Audit</);
+  assert.match(read("src/pages/Analytics.tsx"), />Analitik Red Flag</);
+  assert.match(read("src/pages/Laporan.tsx"), /Laporan Hasil Audit &amp; Arsip/);
+});
+
+test("accordion sidebar default tertutup kecuali grup yang berisi route aktif", () => {
+  const layout = read("src/components/Layout.tsx");
+  assert.match(layout, /const expanded = openSections\[section\.key\] \?\? sectionActive;/);
+  assert.equal(layout.includes("collapsedSections"), false);
+});
+
+test("panel aria-controls selalu ada di DOM dengan hidden + aria-hidden", () => {
+  const layout = read("src/components/Layout.tsx");
+  assert.match(layout, /aria-controls=\{panelId\}/);
+  assert.match(layout, /id=\{panelId\} hidden=\{!expanded\} aria-hidden=\{!expanded\}/);
+  assert.match(layout, /id="profil-menu"[\s\S]*?hidden=\{!open\}[\s\S]*?aria-hidden=\{!open\}/);
+  assert.match(layout, /aria-controls="profil-menu"/);
+  assert.match(layout, /id="lonceng-notifikasi-panel"[\s\S]*?hidden=\{!open\}[\s\S]*?aria-hidden=\{!open\}/);
+  assert.match(layout, /aria-haspopup="menu"/);
+  assert.equal(layout.includes('aria-haspopup="true"'), false);
+
+  const dashboard = read("src/pages/Dashboard.tsx");
+  assert.match(dashboard, /id="dashboard-customize-panel" hidden=\{!isSuperAdmin \|\| !showCustomize\} aria-hidden=\{!isSuperAdmin \|\| !showCustomize\}/);
+  assert.equal(dashboard.includes("{isSuperAdmin && (\n        <section id=\"dashboard-customize-panel\""), false);
+  assert.match(dashboard, /<section hidden=\{isPIC \|\| !dashSections\.analysis\} aria-hidden=\{isPIC \|\| !dashSections\.analysis\}/);
+  assert.match(dashboard, /id="dashboard-analysis-panel" hidden=\{!showAnalysis\} aria-hidden=\{!showAnalysis\}/);
+  assert.equal(dashboard.includes("{dashSections.analysis && !isPIC && ("), false);
+});
+
+test("kontrol sidebar & topbar memiliki atribut aksesibilitas yang diminta", () => {
+  const layout = read("src/components/Layout.tsx");
+  // Hamburger: type="button" + aria-controls/expanded.
+  assert.match(layout, /<button type="button" onClick=\{\(\) => setSidebarOpen\(true\)\}/);
+  // Collapse sidebar: aria-expanded + aria-controls + label dinamis.
+  assert.match(layout, /aria-label=\{sidebarCollapsed \? "Perluas sidebar" : "Ciutkan sidebar"\}[\s\S]*?aria-expanded=\{!sidebarCollapsed\}[\s\S]*?aria-controls="sidebar-drawer"/);
+  // Dark mode toggle: label dinamis.
+  assert.match(layout, /aria-label=\{resolved === "dark" \? "Aktifkan mode terang" : "Aktifkan mode gelap"\}/);
+  // Touch target sidebar 44px di mobile.
+  assert.match(layout, /min-h-\[44px\] items-center gap-2\.5 rounded-lg px-3 py-1\.5 text-\[13px\][\s\S]*?lg:min-h-\[38px\]/);
+  assert.match(layout, /min-h-\[44px\] w-full items-center gap-2\.5 rounded-lg px-3 py-1\.5 text-\[13px\][\s\S]*?lg:min-h-\[40px\]/);
+});
+
+test("judul tab dinamis per rute", () => {
+  const layout = read("src/components/Layout.tsx");
+  assert.match(layout, /document\.title = pageMeta \? `\$\{pageMeta\} \| \$\{branding\.app_name\}` : branding\.app_name;/);
+  assert.match(layout, /location\.pathname\.startsWith\("\/verify\/"\) \? "Verifikasi Dokumen"/);
+  assert.match(layout, /"\/": "Dashboard"/);
+  assert.match(layout, /"\/findings": "Daftar Temuan"/);
+});
+
+test("area utama memiliki dark counterpart dan tidak memakai slate terbalik secara keliru", () => {
+  for (const rel of ["src/pages/Dashboard.tsx", "src/components/Layout.tsx", "src/components/EmptyState.tsx", "src/App.tsx"]) {
+    const src = read(rel);
+    assert.ok(src.includes("dark:"), `${rel} tidak memiliki kelas dark:`);
+  }
+  const dashboard = read("src/pages/Dashboard.tsx");
+  // Token slate dibalik di dark mode; kelas berikut akan menghasilkan latar terang/teks gelap.
+  for (const bad of ["dark:bg-slate-900", "dark:text-slate-100", "dark:text-slate-200", "dark:text-slate-300"]) {
+    assert.equal(dashboard.includes(bad), false, `Dashboard memakai kelas bermasalah: ${bad}`);
+  }
+  const css = read("src/style.css");
+  assert.match(css, /\.glass-panel[\s\S]*?dark:/);
+  assert.match(css, /\.btn-secondary[\s\S]*?dark:/);
+});
+
+test("meta theme-color light/dark, color-scheme, dan noscript tersedia", () => {
+  const html = read("index.html");
+  assert.match(html, /<meta name="theme-color" media="\(prefers-color-scheme: light\)" content="#EAEFF1" \/>/);
+  assert.match(html, /<meta name="theme-color" media="\(prefers-color-scheme: dark\)" content="#090E1A" \/>/);
+  assert.match(html, /<meta name="color-scheme" content="light dark" \/>/);
+  assert.ok(html.includes("<noscript>Aplikasi memerlukan JavaScript. Aktifkan JavaScript di browser Anda.</noscript>"));
+});
+
+test("theme-color disinkronkan ke semua meta saat tema berubah", () => {
+  for (const rel of ["public/theme-init.js", "public/boot-shell.js"]) {
+    const js = read(rel);
+    assert.match(js, /querySelectorAll\('meta\[name="theme-color"\]'\)/, `${rel} tidak memperbarui semua meta`);
+    assert.ok(js.includes("#090E1A") && js.includes("#EAEFF1"), `${rel} harus memakai warna light/dark tetap`);
+  }
+  const theme = read("src/lib/theme.tsx");
+  assert.match(theme, /querySelectorAll\('meta\[name="theme-color"\]'\)/);
+  const branding = read("src/lib/branding.tsx");
+  assert.match(branding, /export function applyThemeColorMeta/);
+});
+
+test("footer sidebar tetap memakai creator/branding footer dari pengaturan", () => {
+  const layout = read("src/components/Layout.tsx");
+  assert.match(layout, /branding\.footer_text/);
+});
