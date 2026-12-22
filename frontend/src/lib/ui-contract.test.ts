@@ -158,9 +158,9 @@ test("panel aria-controls selalu ada di DOM dengan hidden + aria-hidden", () => 
   assert.equal(layout.includes('aria-haspopup="true"'), false);
 
   const dashboard = read("src/pages/Dashboard.tsx");
-  assert.match(dashboard, /id="dashboard-customize-panel" hidden=\{!isSuperAdmin \|\| !showCustomize\} aria-hidden=\{!isSuperAdmin \|\| !showCustomize\}/);
+  assert.match(dashboard, /id="dashboard-customize-panel" hidden=\{!showCustomize\} aria-hidden=\{!showCustomize\}/);
   assert.equal(dashboard.includes("{isSuperAdmin && (\n        <section id=\"dashboard-customize-panel\""), false);
-  assert.match(dashboard, /<section hidden=\{isPIC \|\| !dashSections\.analysis\} aria-hidden=\{isPIC \|\| !dashSections\.analysis\}/);
+  assert.match(dashboard, /<section hidden=\{isPIC \|\| !sectionVisible\("analysis"\)\} aria-hidden=\{isPIC \|\| !sectionVisible\("analysis"\)\}/);
   assert.match(dashboard, /id="dashboard-analysis-panel" hidden=\{!showAnalysis\} aria-hidden=\{!showAnalysis\}/);
   assert.equal(dashboard.includes("{dashSections.analysis && !isPIC && ("), false);
 });
@@ -255,4 +255,13 @@ test("panel demo menampilkan status artefak dan reset akun/data demo", () => {
   assert.match(cards, /\/api\/admin\/demo\/status/);
   assert.match(cards, /has_artifacts/);
   assert.match(cards, /Reset Akun &(amp;)? Data Demo/);
+});
+
+test("preferensi UI per pengguna dan blok TTD kontekstual terhubung", () => {
+  const prefs = read("src/lib/userPreferences.tsx");
+  assert.match(prefs, /\/api\/preferences/);
+  assert.match(read("src/pages/Dashboard.tsx"), /useUserPreferences/);
+  assert.match(read("src/pages/FindingsList.tsx"), /showFilters/);
+  assert.match(read("src/components/FindingDetail.tsx"), /\/api\/signatures\/entity\/finding\//);
+  assert.match(read("src/pages/TandaTangan.tsx"), /\/api\/signatures\/inbox/);
 });

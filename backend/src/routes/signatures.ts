@@ -5,6 +5,13 @@ import { hashPassword, verifyPassword } from "../lib/password";
 import { writeLog } from "../lib/audit";
 import { createNotification } from "../lib/notifications";
 import { canAccessCreatorWorld, demoFlag } from "../lib/demo-scope";
+import { resolveActing } from "../lib/access-control";
+import {
+  isSignatureEntityType,
+  isSignatureMethod,
+  SIGNATURE_ENTITY_LABELS,
+  signatureStatement,
+} from "../lib/document-signatures";
 import { getSafeUploadExtension, validateUploadFileName, validateUploadSignature } from "../lib/validation";
 import {
   ALLOWED_SIGNATURE_IMAGE_TYPES,
@@ -619,6 +626,192 @@ app.get("/documents/:id/signers/:signerId/image", async (c) => {
       "X-Content-Type-Options": "nosniff",
     },
   });
+});
+
+// --- TTD terpusat lintas entitas (document_signatures) --------------------
+
+async function canReadEntitySignatures(
+  db: D1Database,
+  user: { id: string; role: string; is_demo?: number },
+  entityType: string,
+  entityId: string
+): Promise<boolean> {
+  if (entityType === "finding") {
+    const finding = await db.prepare("SELECT is_demo, created_by FROM findings WHERE id = ?").bind(entityId)
+      .first<{ is_demo: number; created_by: string }>();
+    if (!finding) return false;
+    if (user.role === "Admin") return true;
+    if (Number(finding.is_demo) !== demoFlag(user)) return false;
+    if (user.role === "Auditor") return true;
+    const assigned = await db.prepare(
+      "SELECT 1 FROM action_plans WHERE finding_id = ? AND pic_id = ? AND archived_at IS NULL LIMIT 1"
+    ).bind(entityId, user.id).first();
+    return Boolean(assigned);
+  }
+  if (user.role === "Admin" || user.role === "Auditor") return true;
+  const own = await db.prepare(
+    "SELECT 1 FROM document_signatures WHERE entity_type = ? AND entity_id = ? AND signer_user_id = ? LIMIT 1"
+  ).bind(entityType, entityId, user.id).first();
+  return Boolean(own);
+}
+
+// Inbox giliran TTD: baris pending milik pengguna yang login.
+app.get("/inbox", async (c) => {
+  const user = c.get("user");
+  const rows = await c.env.DB.prepare(
+    `SELECT ds.*, u.nama AS signer_nama_akun
+     FROM document_signatures ds LEFT JOIN users u ON u.id = ds.signer_user_id
+     WHERE ds.signer_user_id = ? AND ds.status = 'pending'
+     ORDER BY ds.created_at DESC LIMIT 100`
+  ).bind(user.id).all();
+  return c.json({ data: rows.results ?? [] });
+});
+
+// Riwayat TTD satu entitas (dipakai blok TTD kontekstual di halaman detail).
+app.get("/entity/:entityType/:entityId", async (c) => {
+  const user = c.get("user");
+  const entityType = c.req.param("entityType");
+  const entityId = c.req.param("entityId");
+  if (!isSignatureEntityType(entityType)) return c.json({ message: "Jenis entitas TTD tidak valid" }, 400);
+  if (!(await canReadEntitySignatures(c.env.DB, user, entityType, entityId))) {
+    return c.json({ message: "Akses ditolak" }, 403);
+  }
+  const rows = await c.env.DB.prepare(
+    `SELECT ds.*, u.nama AS signer_nama_akun
+     FROM document_signatures ds LEFT JOIN users u ON u.id = ds.signer_user_id
+     WHERE ds.entity_type = ? AND ds.entity_id = ?
+     ORDER BY ds.document_version DESC, ds.created_at ASC LIMIT 200`
+  ).bind(entityType, entityId).all();
+  return c.json({ data: rows.results ?? [], label: SIGNATURE_ENTITY_LABELS[entityType] });
+});
+
+// Ajukan permintaan TTD (internal dan/atau eksternal).
+app.post("/request", writeRoles, async (c) => {
+  const user = c.get("user");
+  const body = await c.req.json<any>().catch(() => ({}));
+  const entityType = String(body.entity_type || "");
+  const entityId = String(body.entity_id || "").trim().slice(0, 100);
+  const versionRaw = Number(body.document_version ?? 1);
+  const documentVersion = Number.isInteger(versionRaw) && versionRaw >= 1 ? versionRaw : 1;
+  if (!isSignatureEntityType(entityType)) return c.json({ message: "Jenis entitas TTD tidak valid" }, 400);
+  if (!entityId) return c.json({ message: "ID entitas wajib diisi" }, 400);
+  const rawSigners = Array.isArray(body.signers) ? body.signers : [];
+  if (!rawSigners.length || rawSigners.length > 10) {
+    return c.json({ message: "Isi 1–10 penandatangan" }, 400);
+  }
+
+  const statements: D1PreparedStatement[] = [];
+  const seen = new Set<string>();
+  for (const raw of rawSigners) {
+    const userId = raw?.user_id ? String(raw.user_id) : "";
+    const method = String(raw?.signature_method || "digital");
+    if (!isSignatureMethod(method)) return c.json({ message: "Metode TTD tidak valid" }, 400);
+    if (userId) {
+      if (seen.has(`u:${userId}`)) return c.json({ message: "Penandatangan duplikat" }, 400);
+      seen.add(`u:${userId}`);
+      const signer = await c.env.DB.prepare(
+        "SELECT id, nama, role FROM users WHERE id = ? AND is_active = 1 AND is_demo = ?"
+      ).bind(userId, demoFlag(user)).first<{ id: string; nama: string; role: string }>();
+      if (!signer) return c.json({ message: "Salah satu penandatangan tidak ditemukan atau tidak aktif" }, 400);
+      statements.push(signatureStatement(c.env.DB, {
+        entityType, entityId, documentVersion,
+        signerUserId: signer.id, signerName: signer.nama, signerRole: signer.role,
+        signerType: "internal", signatureMethod: method,
+      }));
+    } else {
+      const name = String(raw?.signer_name || "").trim().slice(0, 200);
+      if (!name) return c.json({ message: "Nama penandatangan eksternal wajib diisi" }, 400);
+      if (method === "digital") return c.json({ message: "TTD eksternal memakai metode upload_basah atau otp_email" }, 400);
+      const key = `e:${name.toLowerCase()}`;
+      if (seen.has(key)) return c.json({ message: "Penandatangan duplikat" }, 400);
+      seen.add(key);
+      statements.push(signatureStatement(c.env.DB, {
+        entityType, entityId, documentVersion,
+        signerUserId: null, signerName: name,
+        signerRole: String(raw?.signer_role || "Eksternal").slice(0, 60),
+        signerType: "external", signatureMethod: method,
+      }));
+    }
+  }
+  await c.env.DB.batch(statements);
+  await writeLog(c.env.DB, user, "SIGNATURE_REQUESTED",
+    `Mengajukan ${statements.length} TTD untuk ${SIGNATURE_ENTITY_LABELS[entityType]} ${entityId} (versi ${documentVersion})`);
+  return c.json({ message: `${statements.length} permintaan TTD dibuat`, requested: statements.length }, 201);
+});
+
+// Tanda tangani giliran saya (internal, digital).
+app.post("/:id/sign", async (c) => {
+  const user = c.get("user");
+  const id = c.req.param("id");
+  const body = await c.req.json<any>().catch(() => ({}));
+  const row = await c.env.DB.prepare("SELECT * FROM document_signatures WHERE id = ?").bind(id).first<any>();
+  if (!row) return c.json({ message: "Permintaan TTD tidak ditemukan" }, 404);
+  if (row.status !== "pending") return c.json({ message: "TTD ini sudah diproses" }, 409);
+  if (!row.signer_user_id || row.signer_user_id !== user.id) {
+    return c.json({ message: "Bukan giliran TTD Anda" }, 403);
+  }
+  const acting = await resolveActing(c.env.DB, user, body.acting_as, body.delegation_id);
+  if (!acting.ok) return c.json({ message: acting.message }, 400);
+  const note = typeof body.note === "string" ? body.note.trim().slice(0, 2000) : "";
+  const now = new Date().toISOString();
+  const updated = await c.env.DB.prepare(
+    `UPDATE document_signatures
+     SET status = 'signed', signature_method = 'digital', signed_at = ?, note = ?,
+         acting_as = ?, delegation_id = ?
+     WHERE id = ? AND status = 'pending'`
+  ).bind(now, note || null, acting.actingAs, acting.delegation?.id ?? null, id).run();
+  if ((updated.meta?.changes ?? 0) < 1) return c.json({ message: "TTD berubah oleh pengguna lain. Muat ulang." }, 409);
+  await writeLog(c.env.DB, user, "SIGNATURE_SIGNED",
+    `Menandatangani ${SIGNATURE_ENTITY_LABELS[row.entity_type as keyof typeof SIGNATURE_ENTITY_LABELS] || row.entity_type} ${row.entity_id}` +
+    `${acting.actingAs ? ` sebagai ${acting.actingAs} (delegasi ${acting.delegation?.id})` : ""}${note ? ` — catatan: ${note}` : ""}`);
+  return c.json({ message: "TTD tercatat", status: "signed" });
+});
+
+// Tolak TTD (wajib alasan).
+app.post("/:id/reject", async (c) => {
+  const user = c.get("user");
+  const id = c.req.param("id");
+  const body = await c.req.json<any>().catch(() => ({}));
+  const note = typeof body.note === "string" ? body.note.trim().slice(0, 2000) : "";
+  if (!note) return c.json({ message: "Alasan penolakan wajib diisi" }, 400);
+  const row = await c.env.DB.prepare("SELECT * FROM document_signatures WHERE id = ?").bind(id).first<any>();
+  if (!row) return c.json({ message: "Permintaan TTD tidak ditemukan" }, 404);
+  if (row.status !== "pending") return c.json({ message: "TTD ini sudah diproses" }, 409);
+  if (!row.signer_user_id || row.signer_user_id !== user.id) return c.json({ message: "Bukan giliran TTD Anda" }, 403);
+  const now = new Date().toISOString();
+  await c.env.DB.prepare(
+    "UPDATE document_signatures SET status = 'rejected', signed_at = ?, note = ? WHERE id = ? AND status = 'pending'"
+  ).bind(now, note, id).run();
+  await writeLog(c.env.DB, user, "SIGNATURE_REJECTED",
+    `Menolak TTD ${row.entity_type} ${row.entity_id}: ${note}`);
+  return c.json({ message: "Penolakan TTD tercatat", status: "rejected" });
+});
+
+// Catat hasil TTD eksternal (scan basah / OTP email) oleh staf yang mengelola dokumen.
+app.post("/:id/external", writeRoles, async (c) => {
+  const user = c.get("user");
+  const id = c.req.param("id");
+  const body = await c.req.json<any>().catch(() => ({}));
+  const method = String(body.signature_method || "");
+  const signatureRef = String(body.signature_ref || "").trim().slice(0, 500);
+  const note = typeof body.note === "string" ? body.note.trim().slice(0, 2000) : "";
+  if (!["upload_basah", "otp_email"].includes(method)) {
+    return c.json({ message: "Metode TTD eksternal harus upload_basah atau otp_email" }, 400);
+  }
+  if (!signatureRef) return c.json({ message: "Referensi bukti TTD (file/OTP) wajib diisi" }, 400);
+  const row = await c.env.DB.prepare("SELECT * FROM document_signatures WHERE id = ?").bind(id).first<any>();
+  if (!row) return c.json({ message: "Permintaan TTD tidak ditemukan" }, 404);
+  if (row.status !== "pending") return c.json({ message: "TTD ini sudah diproses" }, 409);
+  if (row.signer_user_id) return c.json({ message: "TTD ini milik pengguna internal, bukan eksternal" }, 400);
+  const now = new Date().toISOString();
+  await c.env.DB.prepare(
+    `UPDATE document_signatures
+     SET status = 'signed', signature_method = ?, signature_ref = ?, signed_at = ?, note = ?
+     WHERE id = ? AND status = 'pending'`
+  ).bind(method, signatureRef, now, note || null, id).run();
+  await writeLog(c.env.DB, user, "SIGNATURE_EXTERNAL_RECORDED",
+    `Mencatat TTD eksternal (${method}) untuk ${row.entity_type} ${row.entity_id} oleh ${row.signer_name} — ref ${signatureRef.slice(0, 120)}`);
+  return c.json({ message: "TTD eksternal tercatat", status: "signed" });
 });
 
 export default app;

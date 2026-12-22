@@ -8,6 +8,7 @@ import { notify } from "../lib/toast";
 import type { DashboardData, Finding, SignatureDocument, User } from "../types";
 import { waktuRelatif } from "../lib/format";
 import { useDisplaySettings, type DashSection } from "../lib/displaySettings";
+import { useUserPreferences } from "../lib/userPreferences";
 
 type ColorKey = "teal" | "blue" | "red" | "amber" | "emerald";
 const SECTION_LABELS: Record<DashSection, string> = {
@@ -82,19 +83,20 @@ export default function Dashboard({ user }: { user: User }) {
   // cut-off terakhir) — laporan komite lengkap & analisis hanya untuk Auditor/Admin.
   const isPIC = user.role === "PIC";
   const [showCustomize, setShowCustomize] = useState(false);
-  const { settings: displaySettings, updateDashboardSections } = useDisplaySettings();
+  const { settings: displaySettings } = useDisplaySettings();
+  const { preferences, updatePreferences } = useUserPreferences();
   const dashSections = displaySettings.dashboard_sections;
+  const sectionVisible = (key: DashSection) => dashSections[key] && !preferences.hidden_sections.includes(key);
   function toggleSection(key: DashSection, value: boolean) {
-    if (!value && Object.values(dashSections).filter(Boolean).length <= 1) {
-      notify.info("Minimal satu seksi dashboard harus tetap tampil.");
-      return;
-    }
-    void updateDashboardSections({ ...dashSections, [key]: value })
-      .catch((err) => notify.error(err instanceof Error ? err.message : "Gagal menyimpan pengaturan tampilan"));
+    const hidden = value
+      ? preferences.hidden_sections.filter((item) => item !== key)
+      : [...new Set([...preferences.hidden_sections, key])];
+    void updatePreferences({ hidden_sections: hidden })
+      .catch((err) => notify.error(err instanceof Error ? err.message : "Gagal menyimpan preferensi tampilan"));
   }
   function resetSections() {
-    void updateDashboardSections({ banner: true, kpi: true, worklist: true, cutoff: true, analysis: true })
-      .catch((err) => notify.error(err instanceof Error ? err.message : "Gagal menyimpan pengaturan tampilan"));
+    void updatePreferences({ hidden_sections: [] })
+      .catch((err) => notify.error(err instanceof Error ? err.message : "Gagal menyimpan preferensi tampilan"));
   }
 
   const load = (limitOverride?: number) => {
@@ -178,18 +180,16 @@ export default function Dashboard({ user }: { user: User }) {
           {user.role !== "PIC" && (
             <Link to="/findings/import" className="btn-secondary px-4"><AppIcon name="upload" className="h-4 w-4" />Import Temuan</Link>
           )}
-          {isSuperAdmin && (
-            <button type="button" onClick={() => setShowCustomize((v) => !v)} aria-expanded={showCustomize} aria-controls="dashboard-customize-panel" className="btn-secondary px-4">
-              <AppIcon name="sliders" className="h-4 w-4" /> Atur Tampilan
-            </button>
-          )}
+          <button type="button" onClick={() => setShowCustomize((v) => !v)} aria-expanded={showCustomize} aria-controls="dashboard-customize-panel" className="btn-secondary px-4">
+            <AppIcon name="sliders" className="h-4 w-4" /> Atur Tampilan
+          </button>
         </div>
       </section>
 
       {/* Panel selalu ada di DOM agar aria-controls="dashboard-customize-panel" valid. */}
-      <section id="dashboard-customize-panel" hidden={!isSuperAdmin || !showCustomize} aria-hidden={!isSuperAdmin || !showCustomize} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Atur tampilan dashboard">
+      <section id="dashboard-customize-panel" hidden={!showCustomize} aria-hidden={!showCustomize} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Atur tampilan dashboard">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white">Atur Tampilan Dashboard (Super Admin)</h3>
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white">Atur Tampilan Dashboard (Milik Anda)</h3>
           <button
             type="button"
             onClick={resetSections}
@@ -199,7 +199,8 @@ export default function Dashboard({ user }: { user: User }) {
           </button>
         </div>
         <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-          Pilih seksi yang tampil di dashboard. Pilihan Super Admin tersimpan di server dan langsung diikuti semua pengguna (Auditor &amp; PIC). PIC selalu melihat versi ringkas: KPI &amp; worklist miliknya plus snapshot cut-off terakhir — Laporan Cut-off lengkap dan Analisis khusus Auditor/Admin.
+          Pilihan ini tersimpan per akun Anda (tidak mengubah pengguna lain). Seksi yang disembunyikan Super Admin secara global tetap tidak tampil.
+          PIC selalu melihat versi ringkas: KPI &amp; worklist miliknya plus snapshot cut-off terakhir.
         </p>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
           {(Object.keys(SECTION_LABELS) as DashSection[]).map((key) => (
@@ -207,17 +208,21 @@ export default function Dashboard({ user }: { user: User }) {
               <input
                 type="checkbox"
                 className="h-4 w-4 accent-teal-700 dark:accent-teal-400"
-                checked={dashSections[key]}
+                checked={!preferences.hidden_sections.includes(key)}
+                disabled={!dashSections[key]}
                 onChange={(e) => toggleSection(key, e.target.checked)}
               />
-              {SECTION_LABELS[key]}
+              <span>
+                {SECTION_LABELS[key]}
+                {!dashSections[key] && <span className="block text-[10px] font-normal text-slate-500">disembunyikan global</span>}
+              </span>
             </label>
           ))}
         </div>
       </section>
 
       {/* KPI GRID — level temuan: Total, Belum Ditutup, Menunggu Verifikasi, Ditutup */}
-      {dashSections.kpi && (
+      {sectionVisible("kpi") && (
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {KPI_CARDS.map((kpi) => {
           const c = COLOR_MAP[kpi.color];
@@ -251,7 +256,7 @@ export default function Dashboard({ user }: { user: User }) {
       )}
 
       {/* OVERDUE ALERT — metrik tindakan terpisah: Action Plan Terlambat, bukan KPI temuan. */}
-      {dashSections.banner && (
+      {sectionVisible("banner") && (
         <section
           aria-label="Metrik tindakan: Action Plan Terlambat"
           className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-sm ${
@@ -332,7 +337,7 @@ export default function Dashboard({ user }: { user: User }) {
       </div>
 
       {/* WORKLIST */}
-      {dashSections.worklist && (
+      {sectionVisible("worklist") && (
       <Panel
         title={user.role === "PIC" ? "Worklist Saya (Prioritas)" : "Worklist Prioritas"}
         action={
@@ -375,7 +380,7 @@ export default function Dashboard({ user }: { user: User }) {
       )}
 
       {/* MENDEKATI JATUH TEMPO — plan belum terverifikasi dengan target <= 7 hari */}
-      {dashSections.worklist && (
+      {sectionVisible("worklist") && (
       <Panel
         title="Mendekati Jatuh Tempo (7 Hari)"
         action={
@@ -413,7 +418,7 @@ export default function Dashboard({ user }: { user: User }) {
       )}
 
       {/* LAPORAN SNAPSHOT CUT-OFF — PIC: snapshot terakhir saja; Auditor/Admin: laporan lengkap */}
-      {dashSections.cutoff && (isPIC ? (
+      {sectionVisible("cutoff") && (isPIC ? (
       <Panel
         title="Snapshot Cut-off Terakhir"
         action={lastCutoff ? (
@@ -490,7 +495,7 @@ export default function Dashboard({ user }: { user: User }) {
 
       {/* ANALISIS & DISTRIBUSI — accordion agar monitoring harian tetap di atas; khusus Auditor/Admin.
           Section & panel tetap di DOM (hidden) agar aria-controls selalu punya target. */}
-      <section hidden={isPIC || !dashSections.analysis} aria-hidden={isPIC || !dashSections.analysis} className="glass-panel rounded-xl" aria-label="Analisis dan distribusi">
+      <section hidden={isPIC || !sectionVisible("analysis")} aria-hidden={isPIC || !sectionVisible("analysis")} className="glass-panel rounded-xl" aria-label="Analisis dan distribusi">
         <button
           type="button"
           onClick={() => setShowAnalysis((v) => !v)}

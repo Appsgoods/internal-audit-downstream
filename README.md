@@ -335,6 +335,29 @@ Admin → Template Audit, lalu dipakai saat membuat dokumen tanda tangan.
   tetap memakai CPU saat login (semua hash produksi sudah PBKDF2; bcrypt
   hanya fallback lama yang di-rehash saat login).
 
+## RBAC berjenjang, acting, dan TTD terpusat
+
+- `users.job_level` (`staff`/`supervisor`/`manager`/`admin`/`pic`) melengkapi
+  role lama tanpa mengubah `CHECK(role)` di D1.
+- Manager dapat mendelegasikan wewenang final approval lewat `delegations`
+  (berlaku sampai tanggal tertentu). Acting wajib menyertakan delegasi aktif;
+  self-approval selalu ditolak, dan Admin Sistem (`job_level=admin`) tidak
+  dapat approve/close temuan.
+- `document_signatures` menyimpan TTD lintas entitas (perencanaan, penugasan,
+  kertas kerja, temuan, action plan, verifikasi, penutupan, laporan, berita
+  acara, executive summary, format laporan) beserta metode
+  (`digital`/`upload_basah`/`otp_email`), `signature_ref`, `acting_as`, dan
+  `delegation_id`.
+- Endpoint terkait: `GET /api/signatures/inbox`,
+  `GET /api/signatures/entity/:type/:id`, `POST /api/signatures/request`,
+  `POST /api/signatures/:id/sign|reject|external`, `GET/POST /api/delegations`,
+  `GET /api/delegations/active`, `DELETE /api/delegations/:id`, dan
+  `GET/PUT /api/preferences`.
+- Preferensi UI per pengguna (`user_preferences`) menyimpan seksi dashboard
+  tersembunyi, mode ringkas, state sidebar, filter lanjutan, dan accordion.
+- Data lama tidak diisi TTD palsu: `document_signatures` hanya berisi aksi
+  nyata setelah migrasi.
+
 ## Catatan operasional
 
 - `main` dipertahankan sebagai **satu commit konsolidasi**; riwayat penuh

@@ -78,7 +78,7 @@ app.get("/", async (c) => {
     : runQuery(
         c.env.DB,
         `SELECT ap.status, COUNT(*) AS n,
-                COALESCE(SUM(CASE WHEN ap.target_tanggal < ? THEN 1 ELSE 0 END), 0) AS overdue_n
+                COALESCE(SUM(CASE WHEN ap.target_tanggal < ? AND f.status IN ('Open', 'In Progress') THEN 1 ELSE 0 END), 0) AS overdue_n
            FROM action_plans ap
            JOIN findings f ON f.id = ap.finding_id
            WHERE ap.archived_at IS NULL AND f.archived_at IS NULL ${scopePlan}

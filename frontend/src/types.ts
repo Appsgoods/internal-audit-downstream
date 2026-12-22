@@ -9,6 +9,7 @@ export type User = {
   jabatan?: string | null;
   is_demo?: number;
   access_mode?: string;
+  job_level?: string | null;
 };
 
 export type AuditTemplate = {

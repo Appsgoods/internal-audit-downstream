@@ -148,7 +148,15 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
   }, []);
-  const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem("ia_ds_sidebar_sections");
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
   const collapsedRail = sidebarCollapsed && isDesktopLayout;
 
   const navAllowed = (item: NavLeaf) =>
@@ -351,7 +359,11 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
                 <div key={section.key} className="mb-1 last:mb-0">
                   <button
                     type="button"
-                    onClick={() => setOpenSections((prev) => ({ ...prev, [section.key]: !expanded }))}
+                    onClick={() => setOpenSections((prev) => {
+                      const next = { ...prev, [section.key]: !expanded };
+                      try { localStorage.setItem("ia_ds_sidebar_sections", JSON.stringify(next)); } catch { /* abaikan */ }
+                      return next;
+                    })}
                     aria-expanded={expanded}
                     aria-controls={panelId}
                     className="flex min-h-[44px] w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-900/[0.04] hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.05] dark:hover:text-white lg:min-h-[40px]"

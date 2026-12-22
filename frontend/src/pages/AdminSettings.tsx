@@ -51,6 +51,7 @@ export default function AdminSettings({ user }: { user: User }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<string>("PIC");
+  const [jobLevel, setJobLevel] = useState<string>("pic");
   const [departemen, setDepartemen] = useState("");
   const [jabatan, setJabatan] = useState("");
   const [saving, setSaving] = useState(false);
@@ -59,6 +60,7 @@ export default function AdminSettings({ user }: { user: User }) {
   const [editNama, setEditNama] = useState("");
   const [editEmail, setEditEmail] = useState("");
   const [editRole, setEditRole] = useState<string>("PIC");
+  const [editJobLevel, setEditJobLevel] = useState<string>("staff");
   const [editDepartemen, setEditDepartemen] = useState("");
   const [editJabatan, setEditJabatan] = useState("");
   const [editPassword, setEditPassword] = useState("");
@@ -320,6 +322,7 @@ export default function AdminSettings({ user }: { user: User }) {
           nama, email, password, departemen, jabatan,
           role: role === "ManajemenRO" ? "Auditor" : role,
           access_mode: role === "ManajemenRO" ? "readonly" : "normal",
+          job_level: jobLevel,
         }),
       });
       setNama("");
@@ -328,6 +331,7 @@ export default function AdminSettings({ user }: { user: User }) {
       setDepartemen("");
       setJabatan("");
       setRole("PIC");
+      setJobLevel("pic");
       notify.success("Pengguna baru ditambahkan");
       load();
     } catch (e) {
@@ -382,6 +386,7 @@ export default function AdminSettings({ user }: { user: User }) {
     setEditNama(u.nama || "");
     setEditEmail(u.email || "");
     setEditRole(u.access_mode === "readonly" ? "ManajemenRO" : ((u.role as Role) || "PIC"));
+    setEditJobLevel(u.job_level || (u.role === "PIC" ? "pic" : u.role === "Admin" ? "manager" : "staff"));
     setEditDepartemen(u.departemen || "");
     setEditJabatan(u.jabatan || "");
     setEditPassword("");
@@ -405,6 +410,7 @@ export default function AdminSettings({ user }: { user: User }) {
         email: editEmail,
         role: editRole === "ManajemenRO" ? "Auditor" : editRole,
         access_mode: editRole === "ManajemenRO" ? "readonly" : "normal",
+        job_level: editJobLevel,
         departemen: editDepartemen,
         jabatan: editJabatan,
       };
@@ -472,11 +478,21 @@ export default function AdminSettings({ user }: { user: User }) {
         </div>
         <div>
           <label htmlFor="a-role" className="field-label">Role / Hak Akses</label>
-          <select id="a-role" value={role} onChange={(e) => setRole(e.target.value as Role)} className={`${inputClass} select-chevron`}>
+          <select id="a-role" value={role} onChange={(e) => { const next = e.target.value; setRole(next); setJobLevel(next === "PIC" ? "pic" : next === "Admin" ? "manager" : "staff"); }} className={`${inputClass} select-chevron`}>
             <option value="PIC">PIC</option>
             <option value="Auditor">Internal Auditor</option>
             <option value="Admin">Administrator</option>
             <option value="ManajemenRO">Manajemen (Read-only)</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="a-job-level" className="field-label">Level Jabatan</label>
+          <select id="a-job-level" value={jobLevel} onChange={(e) => setJobLevel(e.target.value)} className={`${inputClass} select-chevron`}>
+            <option value="staff">Staff</option>
+            <option value="supervisor">Supervisor</option>
+            <option value="manager">Manager</option>
+            <option value="admin">Admin Sistem</option>
+            <option value="pic">PIC</option>
           </select>
         </div>
         <div>
@@ -543,6 +559,16 @@ export default function AdminSettings({ user }: { user: User }) {
                               <option value="Auditor">Auditor</option>
                               <option value="Admin">Admin</option>
                               <option value="ManajemenRO">Manajemen (Read-only)</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label htmlFor={`edit-job-level-${u.id}`} className="field-label">Level Jabatan</label>
+                            <select id={`edit-job-level-${u.id}`} className={`${inputClass} select-chevron`} value={editJobLevel} onChange={(e) => setEditJobLevel(e.target.value)}>
+                              <option value="staff">Staff</option>
+                              <option value="supervisor">Supervisor</option>
+                              <option value="manager">Manager</option>
+                              <option value="admin">Admin Sistem</option>
+                              <option value="pic">PIC</option>
                             </select>
                           </div>
                           <div>

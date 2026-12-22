@@ -12,6 +12,21 @@ import ConfirmDialog from "./ConfirmDialog";
 import StatusPill from "./StatusPill";
 import AppIcon from "./icons";
 
+type SignatureRecord = {
+  id: string;
+  signer_name: string;
+  signer_role: string;
+  signer_type: string;
+  signature_method: string;
+  status: string;
+  signed_at: string | null;
+  note: string | null;
+  acting_as: string | null;
+  delegation_id: string | null;
+  document_version: number;
+  created_at: string;
+};
+
 const PRIORITY: Record<string, { desc: string }> = {
   Tinggi: {
     desc: "Perlu tindak lanjut segera. Berpotensi berdampak signifikan pada operasional, kepatuhan, atau keuangan.",
@@ -112,6 +127,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   const [finding, setFinding] = useState<Finding | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
   const [versions, setVersions] = useState<FindingVersion[]>([]);
+  const [signatures, setSignatures] = useState<SignatureRecord[]>([]);
   const { onlineById, loaded: presenceLoaded } = usePicPresence(user.role !== "PIC");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -207,12 +223,15 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
       const versionsReq = user.role !== "PIC"
         ? api<{ data: FindingVersion[] }>(`/api/findings/${findingId}/versions`).catch(() => ({ data: [] as FindingVersion[] }))
         : Promise.resolve({ data: [] as FindingVersion[] });
+      const signaturesReq = api<{ data: SignatureRecord[] }>(`/api/signatures/entity/finding/${findingId}`)
+        .catch(() => ({ data: [] as SignatureRecord[] }));
 
-      const [findingRes, commentsRes, versionsRes] = await Promise.all([findingReq, commentsReq, versionsReq]);
+      const [findingRes, commentsRes, versionsRes, signaturesRes] = await Promise.all([findingReq, commentsReq, versionsReq, signaturesReq]);
       if (loadSeqRef.current !== seq) return;
       setFinding(findingRes.data);
       setComments(commentsRes.data || []);
       setVersions(versionsRes.data || []);
+      setSignatures(signaturesRes.data || []);
       setError(null);
     } catch (e) {
       if (loadSeqRef.current !== seq) return;
@@ -1154,6 +1173,45 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                       )}
                     </section>
                   )}
+
+                  {/* TTD & persetujuan */}
+                  <section id="detail-ttd" className="scroll-mt-4 p-5 glass-panel">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-slate-900">TTD &amp; Persetujuan</h3>
+                      <span className="text-xs font-semibold text-slate-500">{signatures.length} catatan</span>
+                    </div>
+                    <p className="mb-3 text-xs text-slate-500">
+                      Jejak tanda tangan digital dari transisi temuan. Nama, metode, dan waktu dicatat sistem — tidak dapat diketik manual.
+                    </p>
+                    {signatures.length === 0 ? (
+                      <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-slate-600">
+                        <AppIcon name="penLine" className="h-8 w-8 text-slate-500" />Belum ada catatan TTD.
+                      </div>
+                    ) : (
+                      <ul className="divide-y divide-slate-900/10">
+                        {signatures.map((sig) => (
+                          <li key={sig.id} className="py-2.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center gap-1 rounded-full border border-slate-900/10 bg-slate-900/[0.04] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-700">
+                                {sig.status === "signed" ? "✓ Ditandatangani" : sig.status === "rejected" ? "✕ Ditolak" : "… Menunggu"}
+                              </span>
+                              <span className="text-xs font-semibold text-slate-900">{sig.signer_name}</span>
+                              <span className="text-xs text-slate-500">{sig.signer_role}</span>
+                              {sig.acting_as && (
+                                <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                  Acting {sig.acting_as}
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-0.5 text-xs text-slate-500">
+                              {sig.signed_at ? fmtDate(sig.signed_at) : fmtDate(sig.created_at)} · {sig.signature_method} · versi {sig.document_version}
+                            </div>
+                            {sig.note && <p className="mt-1 text-xs text-slate-600 whitespace-pre-wrap break-words">{sig.note}</p>}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
                 </>
               )}
             </div>

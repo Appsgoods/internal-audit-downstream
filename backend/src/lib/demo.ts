@@ -601,6 +601,24 @@ export async function deleteDemoData(
     db.prepare(`UPDATE action_plans SET verified_by = NULL WHERE verified_by IN ${demoUsers}`),
     db.prepare(`UPDATE comments SET deleted_by = NULL WHERE deleted_by IN ${demoUsers}`),
     db.prepare(`UPDATE audit_checklist_items SET is_done = 0, done_by = NULL, done_at = NULL WHERE done_by IN ${demoUsers}`),
+    // Referensi baru dari fondasi RBAC/TTD (migrasi 0026).
+    db.prepare(`DELETE FROM action_plan_updates
+      WHERE finding_id IN ${demoFindings} OR action_plan_id IN ${demoPlans} OR updated_by IN ${demoUsers}`),
+    db.prepare(`DELETE FROM document_signatures
+      WHERE signer_user_id IN ${demoUsers} OR entity_id IN ${demoFindings} OR entity_id IN ${demoPlans}
+         OR delegation_id IN (SELECT id FROM delegations WHERE delegator_id IN ${demoUsers} OR delegate_id IN ${demoUsers})`),
+    ...["reviewed_by", "approved_by", "plan_committed_by", "plan_reviewed_by", "plan_approved_by",
+      "verification_submitted_by", "closure_recommended_by", "closure_approved_by", "reopened_by"]
+      .map((column) => db.prepare(`UPDATE findings SET ${column} = NULL WHERE ${column} IN ${demoUsers}`)),
+    ...["issued_by", "received_by", "auditee_ack_by", "team_leader_id"]
+      .map((column) => db.prepare(`UPDATE audit_assignments SET ${column} = NULL WHERE ${column} IN ${demoUsers}`)),
+    ...["prepared_by", "reviewed_by", "approved_by", "received_by"]
+      .map((column) => db.prepare(`UPDATE audit_reports SET ${column} = NULL WHERE ${column} IN ${demoUsers}`)),
+    db.prepare(`UPDATE audit_reports SET delegation_id = NULL
+      WHERE delegation_id IN (SELECT id FROM delegations WHERE delegator_id IN ${demoUsers} OR delegate_id IN ${demoUsers})`),
+    ...["drafted_by", "reviewed_by", "approved_by"]
+      .map((column) => db.prepare(`UPDATE audit_templates SET ${column} = NULL WHERE ${column} IN ${demoUsers}`)),
+    db.prepare(`DELETE FROM delegations WHERE delegator_id IN ${demoUsers} OR delegate_id IN ${demoUsers}`),
     // Hapus data demo dari yang paling anak ke induk.
     db.prepare(`DELETE FROM notifications WHERE user_id IN ${demoUsers} OR finding_id IN ${demoFindings} OR action_plan_id IN ${demoPlans}`),
     db.prepare(`DELETE FROM comments WHERE user_id IN ${demoUsers} OR finding_id IN ${demoFindings} OR action_plan_id IN ${demoPlans}`),
@@ -678,6 +696,8 @@ export async function resetCompanyData(
   // branding/pengaturan, dan jejak audit dipertahankan.
   await db.prepare("UPDATE audit_reports SET parent_id = NULL").run();
   await db.batch([
+    db.prepare("DELETE FROM document_signatures"),
+    db.prepare("DELETE FROM action_plan_updates"),
     db.prepare("DELETE FROM audit_report_followups"),
     db.prepare("DELETE FROM audit_reports"),
     db.prepare("DELETE FROM notifications WHERE finding_id IS NOT NULL OR action_plan_id IS NOT NULL"),

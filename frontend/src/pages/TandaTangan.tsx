@@ -59,11 +59,37 @@ function blobToDataUrl(blob: Blob): Promise<string> {
  * dengan PIN mereka sendiri. Setelah lengkap dokumen dikunci dengan hash
  * SHA-256, dan revisi selalu membuat versi baru dengan tanda tangan ulang.
  */
+type CentralSignature = {
+  id: string;
+  entity_type: string;
+  entity_id: string;
+  signer_role: string;
+  status: string;
+  note: string | null;
+  created_at: string;
+};
+
+const CENTRAL_ENTITY_LABELS: Record<string, string> = {
+  perencanaan: "Perencanaan",
+  penugasan: "Penugasan",
+  kertas_kerja: "Kertas Kerja",
+  finding: "Temuan",
+  action_plan: "Action Plan",
+  verifikasi: "Verifikasi",
+  penutupan: "Penutupan",
+  laporan: "Laporan (LHA)",
+  berita_acara: "Berita Acara",
+  executive_summary: "Executive Summary",
+  format_laporan: "Format Laporan",
+};
+
 export default function TandaTangan({ user }: { user: User }) {
   const { branding, logoUrl } = useBranding();
   const canManage = (user.role === "Admin" || user.role === "Auditor") && !isReadOnly(user);
 
   const [docs, setDocs] = useState<SignatureDocument[]>([]);
+  const [inbox, setInbox] = useState<CentralSignature[]>([]);
+  const [inboxBusy, setInboxBusy] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [onlyMine, setOnlyMine] = useState(false);
 
@@ -110,15 +136,25 @@ export default function TandaTangan({ user }: { user: User }) {
     }
   }, []);
 
+  const loadInbox = useCallback(async () => {
+    try {
+      const res = await api<{ data: CentralSignature[] }>("/api/signatures/inbox");
+      setInbox(res.data || []);
+    } catch {
+      setInbox([]);
+    }
+  }, []);
+
   useEffect(() => {
     void loadDocs();
+    void loadInbox();
     api<{ data: MySignatureStatus }>("/api/signatures/me").then((r) => setMyStatus(r.data)).catch(() => undefined);
     api<{ data: AuditAssignment[] }>("/api/planning/assignments").then((r) => setAssignments(r.data || [])).catch(() => undefined);
     api<{ data: AuditTemplate[] }>("/api/templates").then((r) => setTemplates(r.data || [])).catch(() => undefined);
     if (user.role !== "PIC") {
       api<{ data: Candidate[] }>("/api/signatures/signers-candidates").then((r) => setCandidates(r.data || [])).catch(() => undefined);
     }
-  }, [loadDocs, user.role]);
+  }, [loadDocs, loadInbox, user.role]);
 
   async function openDetail(id: string) {
     setDetailBusy(true);
@@ -334,6 +370,19 @@ export default function TandaTangan({ user }: { user: User }) {
   }
 
   const visibleDocs = onlyMine ? docs.filter((d) => d.my_turn) : docs;
+  async function signInbox(id: string) {
+    if (inboxBusy) return;
+    setInboxBusy(id);
+    try {
+      await api(`/api/signatures/${id}/sign`, { method: "POST", body: JSON.stringify({}) });
+      notify.success("TTD tercatat");
+      await Promise.all([loadInbox(), loadDocs()]);
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal mencatat TTD");
+    } finally {
+      setInboxBusy(null);
+    }
+  }
   const candidatesForRow = (rowUserId: string) =>
     candidates.filter((c) => c.id === rowUserId || !signerRows.some((r) => r.user_id === c.id));
 
@@ -453,6 +502,35 @@ export default function TandaTangan({ user }: { user: User }) {
             </div>
           </form>
         )}
+
+        <div className="mt-5 rounded-2xl border border-teal-700/20 bg-teal-50/40 p-4" aria-label="Inbox tanda tangan terpusat">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-slate-800">Inbox Giliran TTD</h3>
+            <span className="text-xs font-semibold text-slate-500">{inbox.length} menunggu</span>
+          </div>
+          <p className="mt-1 text-xs leading-relaxed text-slate-600">
+            Permintaan TTD lintas entitas (temuan, action plan, laporan, dst.) yang menunggu giliran Anda.
+          </p>
+          {inbox.length === 0 ? (
+            <p className="mt-2 text-xs italic text-slate-500">Tidak ada permintaan TTD untuk Anda.</p>
+          ) : (
+            <ul className="mt-2 divide-y divide-slate-900/10">
+              {inbox.map((item) => (
+                <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-800">{CENTRAL_ENTITY_LABELS[item.entity_type] || item.entity_type}</p>
+                    <p className="text-xs text-slate-500">
+                      {item.signer_role} · {formatTanggal(item.created_at)} · ID {item.entity_id.slice(0, 8)}…
+                    </p>
+                  </div>
+                  <button type="button" className="btn-primary px-4" disabled={inboxBusy !== null} onClick={() => void signInbox(item.id)}>
+                    {inboxBusy === item.id ? "Menyimpan…" : "Tandatangani"}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
 
         {loading ? (
           <div className="flex items-center justify-center gap-2 p-8 font-medium text-slate-600"><Spinner className="h-5 w-5 text-teal-700" />Memuat dokumen tanda tangan…</div>

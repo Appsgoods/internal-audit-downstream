@@ -6,6 +6,7 @@ import Login from "./pages/Login";
 import { api, getToken, setToken } from "./lib/api";
 import type { User } from "./types";
 import { DisplaySettingsProvider } from "./lib/displaySettings";
+import { UserPreferencesProvider } from "./lib/userPreferences";
 import { BrandingProvider, useBranding } from "./lib/branding";
 import { ThemeProvider } from "./lib/theme";
 import { notify } from "./lib/toast";
@@ -226,6 +227,7 @@ function AppShell() {
   return (
     <>
       <DisplaySettingsProvider>
+      <UserPreferencesProvider>
       <Layout user={user} onLogout={handleLogout} onUserUpdated={setUser}>
         <Suspense fallback={<PageFallback />}>
         <Routes>
@@ -254,6 +256,7 @@ function AppShell() {
         </Routes>
         </Suspense>
       </Layout>
+      </UserPreferencesProvider>
       </DisplaySettingsProvider>
       <ToastHost />
     </>

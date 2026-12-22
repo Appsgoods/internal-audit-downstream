@@ -23,6 +23,8 @@ import reportsRoutes from "./routes/reports";
 import signaturesRoutes from "./routes/signatures";
 import verifyRoutes from "./routes/verify";
 import reportFormatRoutes from "./routes/report-format";
+import preferencesRoutes from "./routes/preferences";
+import delegationsRoutes from "./routes/delegations";
 
 const app = new Hono<Env>();
 
@@ -121,6 +123,10 @@ app.use("/api/signatures", auth);
 app.use("/api/signatures/*", auth);
 app.use("/api/report-format", auth);
 app.use("/api/report-format/*", auth);
+app.use("/api/preferences", auth);
+app.use("/api/preferences/*", auth);
+app.use("/api/delegations", auth);
+app.use("/api/delegations/*", auth);
 // Import massal temuan: hanya Auditor dan Super Admin (role "Admin" pada model role yang ada).
 app.use("/api/findings/import", auth, allow("Auditor", "Admin"));
 
@@ -141,6 +147,8 @@ app.route("/api/analytics", analyticsRoutes);
 app.route("/api/reports", reportsRoutes);
 app.route("/api/signatures", signaturesRoutes);
 app.route("/api/report-format", reportFormatRoutes);
+app.route("/api/preferences", preferencesRoutes);
+app.route("/api/delegations", delegationsRoutes);
 
 app.notFound((c) => c.json({ message: "Endpoint tidak ditemukan" }, 404));
 app.onError((err, c) => {

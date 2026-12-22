@@ -35,3 +35,9 @@ test("middleware tidak menulis log JSON untuk setiap request", () => {
   const index = read("../index.ts");
   assert.match(index, /status >= 500 \|\| ms > 1000/);
 });
+
+test("definisi overdue konsisten di filter, dashboard, dan stats", () => {
+  assert.match(read("../routes/findings.ts"), /f\.status IN \('Open', 'In Progress'\)/);
+  assert.match(read("../routes/dashboard.ts"), /f\.status IN \('Open', 'In Progress'\)/);
+  assert.match(read("./dashboard-stats.ts"), /status IN \('Open', 'In Progress'\)/);
+});

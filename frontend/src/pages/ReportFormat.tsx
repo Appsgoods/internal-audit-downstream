@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, apiFetchBlob, apiUpload } from "../lib/api";
 import { notify } from "../lib/toast";
 import { printHtmlDocument } from "../lib/printHtml";
-import { REPORT_CSS, buildReportPages, type ReportContext, type ReportOptions } from "../lib/reportHtml";
+import { REPORT_CSS, buildReportPages, type ReportContext, type ReportOptions, type ReportSignature } from "../lib/reportHtml";
 import {
   contextToDraft,
   draftToContext,
@@ -89,6 +89,7 @@ export default function ReportFormat({ user }: { user: User }) {
   const [reportStatus, setReportStatus] = useState<"none" | "draft" | "final">("none");
   const [reportVersion, setReportVersion] = useState(0);
   const [reportHash, setReportHash] = useState<string | null>(null);
+  const [signatures, setSignatures] = useState<ReportSignature[]>([]);
   const [followups, setFollowups] = useState<ReportFollowup[]>([]);
   const [busy, setBusy] = useState(false);
   const [confirmAction, setConfirmAction] = useState<null | "finalize" | "delete">(null);
@@ -166,6 +167,19 @@ export default function ReportFormat({ user }: { user: User }) {
       .then((res) => setCandidates(res.data || []))
       .catch(() => setCandidates([]));
   }, [loadContext]);
+
+  // Blok TTD laporan diambil dari document_signatures (bukan diketik manual).
+  useEffect(() => {
+    if (!reportId) {
+      setSignatures([]);
+      return;
+    }
+    let active = true;
+    api<{ data: ReportSignature[] }>(`/api/signatures/entity/laporan/${reportId}`)
+      .then((res) => { if (active) setSignatures(res.data ?? []); })
+      .catch(() => { if (active) setSignatures([]); });
+    return () => { active = false; };
+  }, [reportId]);
 
   async function resolvePhoto(key: string) {
     if (!key || photoUrls[key]) return;
@@ -329,7 +343,11 @@ export default function ReportFormat({ user }: { user: User }) {
   }
 
   const previewCtx = context
-    ? draftToContext(context, { header: options, findings }, (key) => photoUrls[key])
+    ? {
+        ...draftToContext(context, { header: options, findings }, (key) => photoUrls[key]),
+        signatures,
+        report_meta: { document_hash: reportHash, version: reportVersion },
+      }
     : null;
   const pagesHtml = previewCtx ? buildReportPages(previewCtx, options) : "";
 

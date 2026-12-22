@@ -41,6 +41,18 @@ export type ReportFinding = {
   konfirmasi_isi?: string | null;
 };
 
+export type ReportSignature = {
+  id?: string;
+  signer_name: string;
+  signer_role: string;
+  status: string;
+  signed_at?: string | null;
+  signature_method?: string | null;
+  acting_as?: string | null;
+  delegation_id?: string | null;
+  note?: string | null;
+};
+
 export type ReportContext = {
   template: ReportTemplateConfig;
   branding: { company_name: string; company_city: string; app_name: string; app_subtitle: string };
@@ -55,6 +67,8 @@ export type ReportContext = {
     nomor_laporan: string; audit_title: string; periode: string; tanggal_pemeriksaan: string;
     dasar: string[]; scope: string[]; tujuan: string[]; teknik: string[]; latar: string; overview: string; sumber_data: string;
   };
+  signatures?: ReportSignature[];
+  report_meta?: { document_hash?: string | null; version?: number };
 };
 
 export type ReportOptions = {
@@ -126,6 +140,34 @@ function fill(text: string, vars: Record<string, string>): string {
 
 function riskChip(label: string): string {
   return `<span class="risk-chip risk-${label.toLowerCase()}">(Indikasi Risiko : ${esc(label)})</span>`;
+}
+
+function signatureStatusLabel(status: string | undefined): string {
+  if (status === "signed") return "Ditandatangani";
+  if (status === "rejected") return "Ditolak";
+  return "Belum Ditandatangani";
+}
+
+function signatureMethodLabel(method: string | null | undefined): string {
+  if (method === "upload_basah") return "Scan basah";
+  if (method === "otp_email") return "OTP email";
+  if (method === "digital") return "Digital";
+  return "";
+}
+
+function managerSignatureBlock(ctx: ReportContext, kotaTanggal: string): string {
+  const sig = (ctx.signatures ?? []).find((item) => /manager/i.test(item.signer_role));
+  const status = signatureStatusLabel(sig?.status);
+  return `<div class="exec-signature">
+    <p>${esc(kotaTanggal)}</p>
+    <p class="sig-role">Manager Audit</p>
+    ${sig?.status !== "signed" ? `<div class="sig-stamp">${sig?.status === "rejected" ? "DITOLAK" : "BELUM DITANDATANGANI"}</div>` : ""}
+    <div class="sig-space" aria-label="Ruang tanda tangan Manager"></div>
+    <p class="sig-name">${esc(sig?.signer_name || "……………………………")}</p>
+    <p class="sig-title">${esc(sig?.signer_role || "Manager Audit")}</p>
+    <p class="sig-meta">${esc(status)}${sig?.signed_at ? ` · ${esc(formatTanggalId(sig.signed_at))}` : ""}${sig?.signature_method ? ` · ${esc(signatureMethodLabel(sig.signature_method))}` : ""}</p>
+    ${sig?.acting_as ? `<p class="sig-meta">Acting ${esc(sig.acting_as)}${sig.delegation_id ? ` · Ref. Delegasi ${esc(sig.delegation_id.slice(0, 8))}` : ""}</p>` : ""}
+  </div>`;
 }
 
 const summaryClamp = (text: string, max = 900): string => {
@@ -219,6 +261,7 @@ function executiveSummary(ctx: ReportContext, opts: ReportOptions, page: number,
     ${hasMedium ? `<p>${esc(t.closing_risk)}</p>` : ""}
     <p>${esc(t.closing_main)}</p>
     <p>${esc(t.thanks)}</p>
+    ${managerSignatureBlock(ctx, kotaTanggal)}
   `;
   return pageShell(body, page, total);
 }
@@ -348,29 +391,63 @@ function findingBlock(ctx: ReportContext, finding: ReportFinding, index: number)
 // --- Halaman tanda tangan -------------------------------------------------
 
 function signaturePage(ctx: ReportContext, opts: ReportOptions, page: number, total: number): string {
-  const slots: Array<{ nama: string; jabatan: string }> = [];
-  slots.push({ nama: ctx.team.penanggung_jawab.nama || "-", jabatan: ctx.team.penanggung_jawab.jabatan || ctx.template.signers[0]?.jabatan || "Penanggung Jawab" });
-  slots.push({ nama: ctx.team.team_leader.nama || "-", jabatan: ctx.template.signers[1]?.jabatan || "Team Leader" });
-  for (const member of ctx.team.anggota) {
-    slots.push({ nama: member.nama, jabatan: member.jabatan || ctx.template.signers[2]?.jabatan || "Auditor" });
+  type Slot = {
+    nama: string;
+    jabatan: string;
+    status?: string;
+    method?: string | null;
+    signedAt?: string | null;
+    acting?: string | null;
+    delegation?: string | null;
+  };
+  let slots: Slot[] = [];
+  const signatures = ctx.signatures ?? [];
+  if (signatures.length) {
+    // Sumber tunggal: document_signatures (bukan diketik manual di laporan).
+    slots = signatures.slice(0, 8).map((sig) => ({
+      nama: sig.signer_name,
+      jabatan: sig.signer_role,
+      status: sig.status,
+      method: sig.signature_method,
+      signedAt: sig.signed_at,
+      acting: sig.acting_as,
+      delegation: sig.delegation_id,
+    }));
+  } else {
+    slots.push({ nama: ctx.team.penanggung_jawab.nama || "-", jabatan: ctx.team.penanggung_jawab.jabatan || ctx.template.signers[0]?.jabatan || "Penanggung Jawab" });
+    slots.push({ nama: ctx.team.team_leader.nama || "-", jabatan: ctx.template.signers[1]?.jabatan || "Team Leader" });
+    for (const member of ctx.team.anggota) {
+      slots.push({ nama: member.nama, jabatan: member.jabatan || ctx.template.signers[2]?.jabatan || "Auditor" });
+    }
+    for (const extra of ctx.template.signers.slice(slots.length)) {
+      slots.push({ nama: "……………………………", jabatan: extra.jabatan });
+    }
+    slots = slots.map((slot) => ({ ...slot, status: "pending" }));
   }
-  for (const extra of ctx.template.signers.slice(slots.length)) {
-    slots.push({ nama: "……………………………", jabatan: extra.jabatan });
-  }
-  const cellWidth = Math.max(16, Math.floor(100 / Math.max(1, slots.length)));
-  const cells = slots.map((slot) => `<td style="width:${cellWidth}%">
-    <div class="sig-role">Tim Pemeriksa</div>
-    <div class="sig-space" aria-label="Ruang tanda tangan online"></div>
-    <div class="sig-name">${esc(slot.nama)}</div>
-    <div class="sig-title">${esc(slot.jabatan)}</div>
-  </td>`).join("");
+  const cellWidth = Math.max(16, Math.floor(100 / Math.min(4, Math.max(1, slots.length))));
+  const rows: Slot[][] = [];
+  for (let i = 0; i < slots.length; i += 4) rows.push(slots.slice(i, i + 4));
+  const cells = rows.map((row) => `<tr>${row.map((slot) => {
+    const status = signatureStatusLabel(slot.status);
+    return `<td style="width:${cellWidth}%">
+      <div class="sig-role">${esc(slot.jabatan)}</div>
+      ${slot.status !== "signed" ? `<div class="sig-stamp">${slot.status === "rejected" ? "DITOLAK" : "BELUM DITANDATANGANI"}</div>` : ""}
+      <div class="sig-space" aria-label="Ruang tanda tangan online"></div>
+      <div class="sig-name">${esc(slot.nama)}</div>
+      <div class="sig-title">${esc(slot.jabatan)}</div>
+      <div class="sig-meta">${esc(status)}${slot.signedAt ? ` · ${esc(formatTanggalId(slot.signedAt))}` : ""}${slot.method ? ` · ${esc(signatureMethodLabel(slot.method))}` : ""}</div>
+      ${slot.acting ? `<div class="sig-meta">Acting ${esc(slot.acting)}${slot.delegation ? ` · Ref. Delegasi ${esc(slot.delegation.slice(0, 8))}` : ""}</div>` : ""}
+    </td>`;
+  }).join("")}</tr>`).join("");
 
+  const meta = ctx.report_meta;
   const body = `
     <h1 class="report-title">LEMBAR TANDA TANGAN</h1>
     <p><strong>${esc(ctx.branding.company_name)}</strong>${ctx.branding.company_city ? `, ${esc(ctx.branding.company_city)}` : ""} · ${esc(formatTanggalId(opts.tanggal))}</p>
     <p>Audit Report No. ${esc(opts.nomor_laporan)} · ${esc(ctx.assignment.judul)}</p>
-    <table class="signature-table"><tr>${cells}</tr></table>
-    <p class="signature-note">Tanda tangan dilakukan secara elektronik melalui modul Tanda Tangan Online Internal aplikasi. Keaslian dokumen diverifikasi melalui QR code pada dokumen final.</p>
+    <table class="signature-table">${cells}</table>
+    ${meta?.document_hash ? `<p class="signature-note mono">Hash SHA-256: ${esc(meta.document_hash)} · Versi dokumen ${meta.version ?? 1}</p>` : ""}
+    <p class="signature-note">Tanda tangan dilakukan secara elektronik melalui modul Tanda Tangan aplikasi. Keaslian dokumen diverifikasi melalui QR code pada dokumen final.</p>
   `;
   return pageShell(body, page, total);
 }
@@ -448,6 +525,12 @@ export const REPORT_CSS = `
 .sig-name { font-weight: bold; text-decoration: underline; }
 .sig-title { margin-top: 0.5mm; }
 .signature-note { margin-top: 6mm !important; font-size: 7.5pt; color: #374151; }
+.sig-stamp { display: inline-block; margin: 0 0 1mm; padding: 0.5mm 2mm; border: 0.5pt solid #111; font-size: 7pt; font-weight: bold; letter-spacing: 0.5pt; }
+.sig-meta { font-size: 7.5pt; color: #374151; margin-top: 0.5mm; }
+.exec-signature { margin-top: 6mm; width: 70mm; margin-left: auto; page-break-inside: avoid; break-inside: avoid; text-align: left; }
+.exec-signature .sig-space { height: 22mm; }
+.signature-table td { break-inside: avoid; }
+.mono { font-family: "Courier New", monospace; }
 .avoid-break { page-break-inside: avoid; }
 @media screen {
   .report-page { box-shadow: 0 1px 3px rgba(15, 23, 42, 0.10); }

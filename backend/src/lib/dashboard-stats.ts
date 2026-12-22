@@ -54,7 +54,8 @@ export function dashboardStatsStatement(db: D1Database, demo: 0 | 1): D1Prepared
       (SELECT COUNT(*) FROM f WHERE status = 'Menunggu Verifikasi'),
       (SELECT COUNT(*) FROM f WHERE status = 'Perlu Perbaikan'),
       (SELECT COUNT(*) FROM f WHERE status = 'Closed'),
-      (SELECT COUNT(*) FROM p WHERE status != 'Terverifikasi' AND target_tanggal < '${today}'),
+      (SELECT COUNT(*) FROM p WHERE status != 'Terverifikasi' AND target_tanggal < '${today}'
+        AND finding_id IN (SELECT id FROM f WHERE status IN ('Open', 'In Progress'))),
       (SELECT COUNT(*) FROM p WHERE status = 'Selesai'),
       (SELECT COUNT(*) FROM f WHERE prioritas = 'Tinggi'),
       (SELECT COUNT(*) FROM f WHERE prioritas = 'Sedang'),

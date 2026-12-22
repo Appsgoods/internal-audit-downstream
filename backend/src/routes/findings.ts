@@ -8,6 +8,8 @@ import { getWorkflowRules } from "../lib/workflow-rules";
 import { canCrossDemoWorld, demoColumnCondition, demoCreatorCondition, demoFlag, isDemoActor } from "../lib/demo-scope";
 import { dashboardStatsStatement } from "../lib/dashboard-stats";
 import { cacheGetJson, cachePutJson } from "../lib/cache";
+import { isManager, jobLevel, resolveActing } from "../lib/access-control";
+import { actionSignatureStatement } from "../lib/document-signatures";
 
 const app = new Hono<Env>();
 const STATUSES = ["Open", "In Progress", "Menunggu Verifikasi", "Perlu Perbaikan", "Closed"];
@@ -139,6 +141,9 @@ function buildFindingFilters(
     }).formatToParts(new Date());
     const part = (type: string) => dateParts.find((item) => item.type === type)?.value || "";
     const today = `${part("year")}-${part("month")}-${part("day")}`;
+    // Definisi resmi overdue: temuan Open/In Progress dengan Action Plan lewat
+    // due date dan belum Terverifikasi. Dipakai juga oleh banner & dashboard.
+    where.push("f.status IN ('Open', 'In Progress')");
     where.push(`EXISTS (
       SELECT 1 FROM action_plans ap3 WHERE ap3.finding_id = f.id AND ap3.archived_at IS NULL
       AND ap3.status != 'Terverifikasi' AND ap3.target_tanggal < ?
@@ -618,10 +623,10 @@ app.post("/", async (c) => {
   const nomor = `${isDemoActor(user) ? "DEMO-IA" : "IA"}-${now.slice(0,10).replace(/-/g,"")}-${crypto.randomUUID().slice(0,8).toUpperCase()}`;
   await c.env.DB.batch([
     c.env.DB.prepare(`INSERT INTO findings
-      (id, nomor, no_laporan, periode, nama_pt, judul, deskripsi, action_plan, prioritas, tipe_risiko, nilai_temuan, status, created_by, created_at, updated_at, assignment_id, kriteria, faktor_penyebab, indikasi_risiko, rekomendasi, is_demo)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Open', ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      (id, nomor, no_laporan, periode, nama_pt, judul, deskripsi, action_plan, prioritas, tipe_risiko, nilai_temuan, status, created_by, created_at, updated_at, assignment_id, kriteria, faktor_penyebab, indikasi_risiko, rekomendasi, is_demo, due_date)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(findingId, nomor, noLaporan, periode, namaPt, judul, deskripsi, actionPlan || planInputs[0].tindakan, priority, risk, amount, user.id, now, now, assignmentId,
-        kriteria || null, faktorPenyebab || null, indikasiRisiko || null, rekomendasi || null, demoFlag(user)),
+        kriteria || null, faktorPenyebab || null, indikasiRisiko || null, rekomendasi || null, demoFlag(user), target),
     ...planInputs.map((p, i) => c.env.DB.prepare(`INSERT INTO action_plans
       (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, 'Belum Jalan', ?, ?)`)
@@ -630,6 +635,10 @@ app.post("/", async (c) => {
       (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
       VALUES (?, ?, ?, ?, 'FINDING_CREATE', ?, 'Open', ?)`)
       .bind(crypto.randomUUID(), findingId, user.id, user.role, `Temuan dibuat: ${judul}`, now),
+    actionSignatureStatement(c.env.DB, {
+      entityType: "finding", entityId: findingId, user, note: `Temuan dibuat: ${judul}`,
+      signatureRef: `finding-create:${findingId}:${now}`,
+    }),
     dashboardStatsStatement(c.env.DB, demoFlag(user)),
   ]);
   await writeLog(c.env.DB, user, "CREATE_FINDING", `Membuat temuan: ${findingAuditLabel({ no_laporan: noLaporan, judul })}`, findingId);
@@ -844,12 +853,31 @@ app.post("/:id/workflow", async (c) => {
     return c.json({ message: "Aksi alur temuan tidak valid" }, 400);
   // Aturan transisi dapat diubah Super Admin (Admin → Aturan Alur Kerja).
   const workflowRules = await getWorkflowRules(c.env.DB);
+  const acting = action === "close" || action === "reopen"
+    ? await resolveActing(c.env.DB, user, body.acting_as, body.delegation_id)
+    : { ok: true as const, actingAs: null, delegation: null };
+  if (!acting.ok) return c.json({ message: acting.message }, 400);
+  const actingManager = acting.actingAs === "manager";
   if (action === "verify" && user.role === "Auditor" && !workflowRules.auditor_can_verify)
     return c.json({ message: "Verifikasi temuan sedang hanya untuk Super Admin (atur di Pengaturan Admin)" }, 403);
-  if (action === "close" && user.role !== "Admin" && !(user.role === "Auditor" && workflowRules.auditor_can_close))
+  if (action === "close" && !actingManager && !isManager(user) && user.role !== "Admin" && !(user.role === "Auditor" && workflowRules.auditor_can_close))
     return c.json({ message: "Hanya Admin yang dapat menutup temuan secara manual" }, 403);
-  if (action === "reopen" && user.role !== "Admin" && !(user.role === "Auditor" && workflowRules.auditor_can_reopen))
+  if (action === "reopen" && !actingManager && !isManager(user) && user.role !== "Admin" && !(user.role === "Auditor" && workflowRules.auditor_can_reopen))
     return c.json({ message: "Hanya Super Admin yang dapat membuka kembali temuan" }, 403);
+  if ((action === "close" || action === "reopen") && !isManager(user) && !actingManager) {
+    return c.json({ message: "Hanya Manager (atau Supervisor dengan delegasi aktif) yang dapat menutup/membuka temuan" }, 403);
+  }
+  if (action === "reopen" && !note) {
+    return c.json({ message: "Catatan wajib diisi saat membuka kembali temuan" }, 400);
+  }
+  if ((action === "close" || action === "reopen") && finding.created_by === user.id) {
+    return c.json({ message: "Self-approval ditolak: Anda tidak dapat menutup/membuka temuan yang Anda buat sendiri" }, 403);
+  }
+  if (action === "verify" && jobLevel(user) === "staff" && finding.created_by === user.id) {
+    return c.json({ message: "Self-approval ditolak: Staff tidak dapat memverifikasi temuan yang dibuatnya sendiri" }, 403);
+  }
+  const actingAs = acting.actingAs;
+  const delegationId = acting.delegation?.id ?? null;
 
   const now = new Date().toISOString();
   const plans = await c.env.DB.prepare(
@@ -866,12 +894,17 @@ app.post("/:id/workflow", async (c) => {
     await c.env.DB.batch([
       c.env.DB.prepare(
         `UPDATE findings SET status = 'Closed', verified_by = ?, verified_at = ?, closed_by = ?,
-         closed_at = ?, revision_note = NULL, updated_at = ? WHERE id = ? AND archived_at IS NULL`
-      ).bind(user.id, now, user.id, now, now, id),
+         closed_at = ?, review_note = ?, verification_result = 'verified', reviewed_by = ?, reviewed_at = ?,
+         revision_note = NULL, updated_at = ? WHERE id = ? AND archived_at IS NULL`
+      ).bind(user.id, now, user.id, now, note || null, user.id, now, now, id),
       c.env.DB.prepare(
         `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
          VALUES (?, ?, ?, ?, 'FINDING_VERIFY', ?, 'Closed', ?)`
       ).bind(crypto.randomUUID(), id, user.id, user.role, note || "Temuan diverifikasi dan ditutup", now),
+      actionSignatureStatement(c.env.DB, {
+        entityType: "verifikasi", entityId: id, user, note,
+        actingAs, delegationId, signatureRef: `finding-verify:${id}:${now}`,
+      }),
       dashboardStatsStatement(c.env.DB, finding.is_demo === 1 ? 1 : 0),
     ]);
     const verifyRef = await getFindingRef(c.env.DB, id);
@@ -892,16 +925,21 @@ app.post("/:id/workflow", async (c) => {
     if (finding.status === "Closed") return c.json({ message: "Temuan sudah berstatus Closed" }, 409);
     await c.env.DB.batch([
       c.env.DB.prepare(
-        "UPDATE findings SET status = 'Closed', closed_by = ?, closed_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL"
-      ).bind(user.id, now, now, id),
+        `UPDATE findings SET status = 'Closed', closed_by = ?, closed_at = ?,
+         closure_approved_by = ?, closure_approved_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL`
+      ).bind(user.id, now, user.id, now, now, id),
       c.env.DB.prepare(
         `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
          VALUES (?, ?, ?, ?, 'FINDING_CLOSE', ?, 'Closed', ?)`
       ).bind(crypto.randomUUID(), id, user.id, user.role, note || "Temuan ditutup oleh Admin", now),
+      actionSignatureStatement(c.env.DB, {
+        entityType: "penutupan", entityId: id, user, note,
+        actingAs, delegationId, signatureRef: `finding-close:${id}:${now}`,
+      }),
       dashboardStatsStatement(c.env.DB, finding.is_demo === 1 ? 1 : 0),
     ]);
     const closeRef = await getFindingRef(c.env.DB, id);
-    await writeLog(c.env.DB, user, "CLOSE_FINDING", `Menutup temuan ${findingAuditLabel(closeRef)}`, id);
+    await writeLog(c.env.DB, user, "CLOSE_FINDING", `Menutup temuan ${findingAuditLabel(closeRef)}${actingAs ? ` sebagai ${actingAs} (delegasi ${delegationId})` : ""}`, id);
     const closePicRows = await c.env.DB.prepare(
       "SELECT DISTINCT ap.pic_id FROM action_plans ap WHERE ap.finding_id = ? AND ap.archived_at IS NULL"
     ).bind(id).all<{ pic_id: string }>();
@@ -925,17 +963,22 @@ app.post("/:id/workflow", async (c) => {
     await c.env.DB.batch([
       c.env.DB.prepare(
         `UPDATE findings SET status = 'In Progress', verified_by = NULL, verified_at = NULL,
-         closed_by = NULL, closed_at = NULL, revision_note = NULL, updated_at = ?
-         WHERE id = ? AND archived_at IS NULL`
-      ).bind(now, id),
+         closed_by = NULL, closed_at = NULL, revision_note = NULL, reopened_by = ?, reopened_at = ?,
+         updated_at = ? WHERE id = ? AND archived_at IS NULL`
+      ).bind(user.id, now, now, id),
       c.env.DB.prepare(
         `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
          VALUES (?, ?, ?, ?, 'FINDING_REOPEN', ?, 'In Progress', ?)`
-      ).bind(crypto.randomUUID(), id, user.id, user.role, note || "Temuan dibuka kembali oleh Super Admin", now),
+      ).bind(crypto.randomUUID(), id, user.id, user.role, note || "Temuan dibuka kembali oleh Manager", now),
+      actionSignatureStatement(c.env.DB, {
+        entityType: "finding", entityId: id, user, note,
+        actingAs, delegationId, signatureRef: `finding-reopen:${id}:${now}`,
+      }),
       dashboardStatsStatement(c.env.DB, finding.is_demo === 1 ? 1 : 0),
     ]);
     const reopenRef = await getFindingRef(c.env.DB, id);
-    await writeLog(c.env.DB, user, "REOPEN_FINDING", `Membuka kembali temuan ${findingAuditLabel(reopenRef)}`, id);
+    await writeLog(c.env.DB, user, "REOPEN_FINDING",
+      `Membuka kembali temuan ${findingAuditLabel(reopenRef)}${actingAs ? ` sebagai ${actingAs} (delegasi ${delegationId})` : ""} — catatan: ${note}`, id);
     if (finding.created_by && finding.created_by !== user.id) {
       await createNotification(c.env.DB, {
         userId: finding.created_by,
@@ -1377,13 +1420,42 @@ app.patch("/:id/action-plans/:planId", async (c) => {
       SET status = ?, verified_by = ?, verified_at = ?, verification_note = ?, updated_at = ?
       WHERE id = ? AND finding_id = ? AND archived_at IS NULL AND status = ?`)
       .bind(nextStatus, verifiedBy, verifiedAt, note || null, now, planId, findingId, plan.status);
-  const transition = await c.env.DB.batch([
+  const transitionStatements: D1PreparedStatement[] = [
     update,
     c.env.DB.prepare(`INSERT INTO action_plan_activities
       (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
       SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE changes() > 0`)
       .bind(crypto.randomUUID(), planId, user.id, user.role, activityType, detail, nextStatus, now),
-  ]);
+  ];
+  // Riwayat progres terstruktur + TTD digital aksi (bukan tanda tangan basah).
+  // Keduanya dijaga `changes()/EXISTS` agar transisi yang kalah balapan tidak
+  // pernah meninggalkan jejak atau tanda tangan palsu.
+  const planUpdateId = crypto.randomUUID();
+  transitionStatements.push(
+    c.env.DB.prepare(`INSERT INTO action_plan_updates
+      (id, finding_id, action_plan_id, updated_by, progress, note, evidence_refs, created_at)
+      SELECT ?, ?, ?, ?, ?, ?, NULL, ? WHERE changes() > 0`)
+      .bind(planUpdateId, findingId, planId, user.id, nextStatus, note || detail, now),
+    c.env.DB.prepare(`INSERT INTO document_signatures
+      (id, entity_type, entity_id, document_version, signer_user_id, signer_name, signer_role,
+       signer_type, signature_method, signature_ref, acting_as, delegation_id, status, signed_at, note, created_at)
+      SELECT ?, 'action_plan', ?, 1, ?, ?, ?, 'internal', 'digital', ?, NULL, NULL, 'signed', ?, ?, ?
+      WHERE EXISTS (SELECT 1 FROM action_plan_updates WHERE id = ?)`)
+      .bind(crypto.randomUUID(), planId, user.id, user.nama, user.role, `action-plan:${planId}:${nextStatus}:${now}`, now, note || detail, now, planUpdateId)
+  );
+  if (isPic && nextStatus === "Selesai") {
+    transitionStatements.push(
+      c.env.DB.prepare("UPDATE findings SET plan_committed_by = ?, plan_committed_at = ? WHERE id = ?")
+        .bind(user.id, now, findingId)
+    );
+  }
+  if (!isPic && nextStatus === "Terverifikasi") {
+    transitionStatements.push(
+      c.env.DB.prepare("UPDATE findings SET plan_reviewed_by = ?, plan_reviewed_at = ? WHERE id = ?")
+        .bind(user.id, now, findingId)
+    );
+  }
+  const transition = await c.env.DB.batch(transitionStatements);
   if ((transition[0]?.meta?.changes ?? 0) !== 1) {
     return c.json({ message: "Status Action Plan berubah oleh pengguna lain. Muat ulang data dan coba kembali." }, 409);
   }

@@ -13,13 +13,14 @@ import { deleteDemoData, generateTempPassword, getDemoStatus, resetCompanyData, 
 import { restoreBackup } from "../lib/restore";
 import { CACHE_KEYS, cacheDelete } from "../lib/cache";
 import { dashboardStatsStatement } from "../lib/dashboard-stats";
+import { isJobLevel } from "../lib/access-control";
 
 const app = new Hono<Env>();
 
 // GET /api/admin/users
 app.get("/users", async (c) => {
   const rows = await c.env.DB.prepare(
-    "SELECT id, nama, email, role, departemen, jabatan, is_active, is_demo, access_mode, created_at FROM users ORDER BY created_at DESC"
+    "SELECT id, nama, email, role, departemen, jabatan, is_active, is_demo, access_mode, job_level, created_at FROM users ORDER BY created_at DESC"
   ).all();
   return c.json({ data: rows.results });
 });
@@ -52,6 +53,9 @@ app.post("/users", async (c) => {
   }
   if (departemen && departemen.length > 120) return c.json({ message: "Departemen terlalu panjang" }, 400);
   if (jabatan && jabatan.length > 120) return c.json({ message: "Jabatan terlalu panjang" }, 400);
+  const jobLevelRaw = body.job_level !== undefined ? String(body.job_level) : "";
+  if (jobLevelRaw && !isJobLevel(jobLevelRaw)) return c.json({ message: "Level jabatan tidak valid" }, 400);
+  const jobLevel = jobLevelRaw || (role === "PIC" ? "pic" : role === "Admin" ? "manager" : "staff");
 
   const exists = await c.env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
   if (exists) return c.json({ message: "Email sudah terdaftar" }, 409);
@@ -60,8 +64,8 @@ app.post("/users", async (c) => {
   const id = crypto.randomUUID();
   try {
     await c.env.DB.prepare(
-      "INSERT INTO users (id, nama, email, password_hash, role, departemen, jabatan, is_active, access_mode, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)"
-    ).bind(id, nama, email, hash, role, departemen, jabatan, accessMode, new Date().toISOString()).run();
+      "INSERT INTO users (id, nama, email, password_hash, role, departemen, jabatan, is_active, access_mode, job_level, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)"
+    ).bind(id, nama, email, hash, role, departemen, jabatan, accessMode, jobLevel, new Date().toISOString()).run();
   } catch (error) {
     if (String((error as Error)?.message || "").includes("UNIQUE")) {
       return c.json({ message: "Email sudah terdaftar" }, 409);
@@ -162,6 +166,15 @@ app.patch("/users/:id", async (c) => {
     }
     updates.push("access_mode = ?");
     binds.push(mode);
+  }
+  if (body.job_level !== undefined) {
+    const level = String(body.job_level);
+    if (!isJobLevel(level)) return c.json({ message: "Level jabatan tidak valid" }, 400);
+    updates.push("job_level = ?");
+    binds.push(level);
+  } else if (body.role !== undefined) {
+    updates.push("job_level = ?");
+    binds.push(body.role === "PIC" ? "pic" : body.role === "Admin" ? "manager" : "staff");
   }
   if (body.password !== undefined && String(body.password).length > 0) {
     if (String(body.password).length < 10) {
