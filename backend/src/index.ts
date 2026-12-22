@@ -47,23 +47,27 @@ app.use("*", cors({
   credentials: true,
 }));
 
-// Observabilitas dasar: setiap respons membawa X-Request-Id dan tercatat
-// sebagai satu baris JSON (mudah difilter di dasbor log Workers).
+// Observabilitas hemat kuota: setiap respons membawa X-Request-Id, tetapi
+// log JSON hanya ditulis untuk error server atau request lambat (>1 detik),
+// bukan setiap request.
 app.use("*", async (c, next) => {
   const requestId = c.req.header("x-request-id") || crypto.randomUUID();
   c.header("X-Request-Id", requestId);
   const start = Date.now();
   await next();
-  console.log(JSON.stringify({
-    ts: new Date().toISOString(),
-    level: c.res.status >= 500 ? "error" : "info",
-    msg: "http_request",
-    request_id: requestId,
-    method: c.req.method,
-    path: new URL(c.req.url).pathname,
-    status: c.res.status,
-    ms: Date.now() - start,
-  }));
+  const ms = Date.now() - start;
+  if (c.res.status >= 500 || ms > 1000) {
+    console.log(JSON.stringify({
+      ts: new Date().toISOString(),
+      level: c.res.status >= 500 ? "error" : "warn",
+      msg: "http_request",
+      request_id: requestId,
+      method: c.req.method,
+      path: new URL(c.req.url).pathname,
+      status: c.res.status,
+      ms,
+    }));
+  }
 });
 
 app.get("/health", async (c) => {
@@ -155,6 +159,9 @@ app.onError((err, c) => {
 
 
 import { getCutoffWindow, getJakartaDateParts, periodsToBackfill, previousPeriod } from "./lib/cutoff";
+import { recomputeDashboardStats } from "./lib/dashboard-stats";
+import { archiveAuditLogs, pruneLoginAttempts } from "./lib/retention";
+import { buildBackupSnapshot } from "./lib/backup";
 export { getCutoffWindow, getJakartaDateParts, previousPeriod };
 
 async function createDeadlineNotifications(db: D1Database, nowIso: string) {
@@ -303,7 +310,7 @@ const worker = {
   fetch: app.fetch,
   async scheduled(controller: ScheduledController, env: Env["Bindings"], ctx: ExecutionContext) {
     const scheduledAt = new Date(controller.scheduledTime);
-    const { year, month } = getJakartaDateParts(scheduledAt);
+    const { year, month, day } = getJakartaDateParts(scheduledAt);
     if (!year || !month) return;
 
     const targetPeriod = previousPeriod(year, month);
@@ -328,6 +335,42 @@ const worker = {
 
     // Notifikasi jatuh tempo/overdue (dedupe harian per action plan + type).
     ctx.waitUntil(createDeadlineNotifications(env.DB, scheduledAt.toISOString()));
+
+    // Backup D1 bulanan ke R2 (snapshot JSON yang sama dengan unduhan Admin,
+    // tanpa hash kata sandi/tanda tangan pribadi). Tanggal 1 tiap bulan.
+    if (day === "01") {
+      ctx.waitUntil((async () => {
+        try {
+          const snapshot = await buildBackupSnapshot(env.DB);
+          const key = `backups/d1/${year}-${String(month).padStart(2, "0")}.json`;
+          await env.EVIDENCE_BUCKET.put(key, JSON.stringify(snapshot), {
+            httpMetadata: { contentType: "application/json" },
+          });
+        } catch (error) {
+          console.error("Backup D1 bulanan ke R2 gagal:", error);
+        }
+      })());
+    }
+
+    // Perawatan ringan harian: rekonsiliasi ringkasan dashboard, pangkas
+    // percobaan login lama, dan arsipkan log audit lama ke R2 sebelum dihapus.
+    ctx.waitUntil((async () => {
+      try {
+        await recomputeDashboardStats(env.DB);
+      } catch (error) {
+        console.error("Rekonsiliasi dashboard_stats gagal:", error);
+      }
+      try {
+        await pruneLoginAttempts(env.DB);
+      } catch (error) {
+        console.error("Pembersihan login_attempts gagal:", error);
+      }
+      try {
+        await archiveAuditLogs(env.DB, env.EVIDENCE_BUCKET);
+      } catch (error) {
+        console.error("Arsip log audit gagal:", error);
+      }
+    })());
 
 
   },

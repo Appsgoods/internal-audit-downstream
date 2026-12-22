@@ -6,6 +6,8 @@ import { createNotification, notifyRoles } from "../lib/notifications";
 import { deriveFindingStatus, getActionPlanNotificationKind, isFindingLockedForPlanMutation } from "../lib/finding-status";
 import { getWorkflowRules } from "../lib/workflow-rules";
 import { canCrossDemoWorld, demoColumnCondition, demoCreatorCondition, demoFlag, isDemoActor } from "../lib/demo-scope";
+import { dashboardStatsStatement } from "../lib/dashboard-stats";
+import { cacheGetJson, cachePutJson } from "../lib/cache";
 
 const app = new Hono<Env>();
 const STATUSES = ["Open", "In Progress", "Menunggu Verifikasi", "Perlu Perbaikan", "Closed"];
@@ -19,9 +21,38 @@ function runQuery(db: D1Database, sql: string, binds: unknown[]) {
   return binds.length ? statement.bind(...binds) : statement;
 }
 
+/** Kunci cache pendek & stabil dari filter daftar (tanpa data sensitif). */
+function filterCacheKey(prefix: string, sql: string, binds: unknown[]): string {
+  const input = `${sql}|${JSON.stringify(binds)}`;
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${prefix}:${(hash >>> 0).toString(36)}`;
+}
+
+function decodeCursor(raw: string): { createdAt: string; id: string } | null {
+  try {
+    const parsed = JSON.parse(atob(raw));
+    if (Array.isArray(parsed) && typeof parsed[0] === "string" && typeof parsed[1] === "string") {
+      return { createdAt: parsed[0], id: parsed[1] };
+    }
+  } catch {
+    /* cursor rusak */
+  }
+  return null;
+}
+
+function encodeCursor(createdAt: string, id: string): string {
+  return btoa(JSON.stringify([createdAt, id]));
+}
+
 // Menyimpan snapshot kondisi temuan sebelum perubahan agar Admin dapat memulihkan versi.
+// Payload snapshot disimpan di R2 (hemat baris D1); metadata versi tetap di D1.
 async function snapshotFinding(
   db: D1Database,
+  bucket: R2Bucket,
   findingId: string,
   userId: string,
   userName: string,
@@ -34,10 +65,12 @@ async function snapshotFinding(
       "SELECT * FROM action_plans WHERE finding_id = ? AND archived_at IS NULL"
     ).bind(findingId).all<any>();
     const snapshot = JSON.stringify({ finding, plans: plans.results ?? [], snapshot_at: new Date().toISOString() });
+    const r2Key = `finding-versions/${findingId}/${crypto.randomUUID()}.json`;
+    await bucket.put(r2Key, snapshot, { httpMetadata: { contentType: "application/json" } });
     await db.prepare(
-      `INSERT INTO finding_versions (id, finding_id, snapshot, changed_by, changed_by_nama, reason, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    ).bind(crypto.randomUUID(), findingId, snapshot, userId, userName, reason, new Date().toISOString()).run();
+      `INSERT INTO finding_versions (id, finding_id, snapshot, snapshot_r2_key, changed_by, changed_by_nama, reason, created_at)
+       VALUES (?, ?, '', ?, ?, ?, ?, ?)`
+    ).bind(crypto.randomUUID(), findingId, r2Key, userId, userName, reason, new Date().toISOString()).run();
   } catch (error) {
     console.error("snapshotFinding failed:", error);
   }
@@ -55,6 +88,16 @@ async function addFindingActivity(
     `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(crypto.randomUUID(), findingId, user.id, user.role, activityType, detail, statusAfter, new Date().toISOString()).run();
+}
+
+// Snapshot versi lama tersimpan utuh di D1; versi baru menyimpan payload di R2.
+async function loadVersionSnapshot(
+  bucket: R2Bucket,
+  version: { snapshot: string; snapshot_r2_key?: string | null }
+): Promise<string | null> {
+  if (!version.snapshot_r2_key) return version.snapshot;
+  const object = await bucket.get(version.snapshot_r2_key);
+  return object ? object.text() : null;
 }
 
 app.get("/pics", async (c) => {
@@ -394,7 +437,15 @@ app.get("/", async (c) => {
   const limit = 20;
   const filter = buildFindingFilters((key) => c.req.query(key), user);
   if (filter.error) return c.json({ message: filter.error }, 400);
-  const totalRow = await runQuery(c.env.DB, `SELECT COUNT(*) AS n FROM findings f ${filter.whereSql}`, filter.binds).first<{ n: number }>();
+  // Jumlah total di-cache 60 detik per kombinasi filter: COUNT(*) tidak perlu
+  // dipindai ulang saat pengguna berpindah halaman dengan filter yang sama.
+  const countKey = filterCacheKey("findings-count", filter.whereSql, filter.binds);
+  let total = await cacheGetJson<number>(c, countKey);
+  if (total === null) {
+    const totalRow = await runQuery(c.env.DB, `SELECT COUNT(*) AS n FROM findings f ${filter.whereSql}`, filter.binds).first<{ n: number }>();
+    total = totalRow?.n ?? 0;
+    await cachePutJson(c, countKey, total, 60);
+  }
   // Pengurutan daftar: hanya kolom whitelist yang diizinkan (interpolasi aman
   // karena nilai berasal dari peta konstanta, bukan input bebas).
   const SORT_COLUMNS: Record<string, string> = {
@@ -423,14 +474,35 @@ app.get("/", async (c) => {
   const orderSql = waitingFirst
     ? `CASE WHEN EXISTS (SELECT 1 FROM action_plans apw WHERE apw.finding_id = f.id AND apw.archived_at IS NULL AND apw.status = 'Selesai') THEN 0 ELSE 1 END ASC, ${sortColumn} ${sortDir}`
     : `${sortColumn} ${sortDir}`;
+
+  // Keyset pagination: cursor hanya berlaku untuk urutan sederhana
+  // created_at DESC (tanpa waiting-first). Halaman dengan urutan lain tetap
+  // memakai OFFSET sebagai fallback.
+  const cursorRaw = c.req.query("cursor") || "";
+  const cursor = cursorRaw ? decodeCursor(cursorRaw) : null;
+  if (cursorRaw && !cursor) return c.json({ message: "Cursor tidak valid" }, 400);
+  const keysetEligible = Boolean(cursor) && !waitingFirst && sortColumn === "f.created_at" && sortDir === "DESC";
+  if (cursor && !keysetEligible) {
+    return c.json({ message: "Cursor hanya didukung untuk urutan created_at menurun" }, 400);
+  }
+  const whereSql = keysetEligible
+    ? `${filter.whereSql} AND (f.created_at < ? OR (f.created_at = ? AND f.id < ?))`
+    : filter.whereSql;
+  const queryBinds = keysetEligible
+    ? [...filter.binds, cursor!.createdAt, cursor!.createdAt, cursor!.id]
+    : filter.binds;
+  const pageOrderSql = keysetEligible ? "f.created_at DESC, f.id DESC" : orderSql;
   const rows = await runQuery(c.env.DB,
     `SELECT f.*,
             (SELECT COUNT(*) FROM action_plans apc WHERE apc.finding_id = f.id AND apc.archived_at IS NULL${planCountScope}) AS plan_total,
             (SELECT COUNT(*) FROM action_plans apc WHERE apc.finding_id = f.id AND apc.archived_at IS NULL AND apc.status = 'Terverifikasi'${planCountScope}) AS plan_verified,
             (SELECT COUNT(*) FROM action_plans apc WHERE apc.finding_id = f.id AND apc.archived_at IS NULL AND apc.status = 'Selesai'${planCountScope}) AS plan_waiting
-       FROM findings f ${filter.whereSql} ORDER BY ${orderSql} LIMIT ? OFFSET ?`,
-    [...planCountBinds, ...filter.binds, limit, (page - 1) * limit]).all<any>();
+       FROM findings f ${whereSql} ORDER BY ${pageOrderSql} LIMIT ? OFFSET ?`,
+    [...planCountBinds, ...queryBinds, limit, keysetEligible ? 0 : (page - 1) * limit]).all<any>();
   const list = (rows.results ?? []) as any[];
+  const nextCursor = keysetEligible && list.length === limit
+    ? encodeCursor(String(list[list.length - 1].created_at), String(list[list.length - 1].id))
+    : null;
 
   // Agregasi diskusi untuk daftar temuan (jumlah + komentar terakhir) dengan filter visibilitas PIC.
   if (list.length) {
@@ -460,8 +532,7 @@ app.get("/", async (c) => {
     }
   }
 
-  const total = totalRow?.n ?? 0;
-  return c.json({ data: list, page, total, total_pages: Math.ceil(total / limit) });
+  return c.json({ data: list, page, total, total_pages: Math.ceil(total / limit), next_cursor: nextCursor });
 });
 
 app.post("/", async (c) => {
@@ -559,6 +630,7 @@ app.post("/", async (c) => {
       (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
       VALUES (?, ?, ?, ?, 'FINDING_CREATE', ?, 'Open', ?)`)
       .bind(crypto.randomUUID(), findingId, user.id, user.role, `Temuan dibuat: ${judul}`, now),
+    dashboardStatsStatement(c.env.DB, demoFlag(user)),
   ]);
   await writeLog(c.env.DB, user, "CREATE_FINDING", `Membuat temuan: ${findingAuditLabel({ no_laporan: noLaporan, judul })}`, findingId);
   for (const uniquePicId of [...new Set(planInputs.map((p) => p.pic_id))]) {
@@ -668,7 +740,7 @@ app.patch("/:id", async (c) => {
     }
   }
 
-  await snapshotFinding(c.env.DB, id, user.id, user.nama, "Sebelum edit temuan");
+  await snapshotFinding(c.env.DB, c.env.EVIDENCE_BUCKET, id, user.id, user.nama, "Sebelum edit temuan");
 
   updates.push("updated_at = ?");
   values.push(now);
@@ -696,7 +768,10 @@ app.patch("/:id", async (c) => {
       SELECT ?, ?, ?, ?, 'AUDITOR_EDIT', ?, ? WHERE changes() > 0`)
       .bind(crypto.randomUUID(), plan.id, user.id, user.role, activityDetails, now));
   }
-  const result = await c.env.DB.batch(statements);
+  const result = await c.env.DB.batch([
+    ...statements,
+    dashboardStatsStatement(c.env.DB, existing.is_demo === 1 ? 1 : 0),
+  ]);
   if (result.some((item) => !item.success)) return c.json({ message: "Perubahan temuan gagal disimpan" }, 500);
   await addFindingActivity(c.env.DB, id, user, "FINDING_EDIT", "Data temuan diperbarui", null);
   const editRef = await getFindingRef(c.env.DB, id);
@@ -718,12 +793,13 @@ app.delete("/:id", async (c) => {
   const user = c.get("user");
   if (user.role !== "Admin") return c.json({ message: "Hanya Admin yang bisa menghapus" }, 403);
   const id = c.req.param("id");
-  const exists = await c.env.DB.prepare("SELECT id FROM findings WHERE id = ? AND archived_at IS NULL").bind(id).first();
+  const exists = await c.env.DB.prepare("SELECT id, is_demo FROM findings WHERE id = ? AND archived_at IS NULL").bind(id).first<{ id: string; is_demo: number }>();
   if (!exists) return c.json({ message: "Temuan tidak ditemukan" }, 404);
   const now = new Date().toISOString();
   await c.env.DB.batch([
     c.env.DB.prepare("UPDATE findings SET archived_at = ?, updated_at = ? WHERE id = ?").bind(now, now, id),
     c.env.DB.prepare("UPDATE action_plans SET archived_at = ?, updated_at = ? WHERE finding_id = ? AND archived_at IS NULL").bind(now, now, id),
+    dashboardStatsStatement(c.env.DB, exists.is_demo === 1 ? 1 : 0),
   ]);
   const archiveRef = await getFindingRef(c.env.DB, id);
   await writeLog(c.env.DB, user, "ARCHIVE_FINDING", `Mengarsipkan temuan ${findingAuditLabel(archiveRef)}`, id);
@@ -734,13 +810,14 @@ app.patch("/:id/restore", async (c) => {
   const user = c.get("user");
   if (user.role !== "Admin") return c.json({ message: "Hanya Admin yang bisa memulihkan" }, 403);
   const id = c.req.param("id");
-  const exists = await c.env.DB.prepare("SELECT id FROM findings WHERE id = ? AND archived_at IS NOT NULL")
-    .bind(id).first();
+  const exists = await c.env.DB.prepare("SELECT id, is_demo FROM findings WHERE id = ? AND archived_at IS NOT NULL")
+    .bind(id).first<{ id: string; is_demo: number }>();
   if (!exists) return c.json({ message: "Temuan arsip tidak ditemukan" }, 404);
   const now = new Date().toISOString();
   await c.env.DB.batch([
     c.env.DB.prepare("UPDATE findings SET archived_at = NULL, updated_at = ? WHERE id = ?").bind(now, id),
     c.env.DB.prepare("UPDATE action_plans SET archived_at = NULL, updated_at = ? WHERE finding_id = ? AND archived_at IS NOT NULL").bind(now, id),
+    dashboardStatsStatement(c.env.DB, exists.is_demo === 1 ? 1 : 0),
   ]);
   const restoreRef = await getFindingRef(c.env.DB, id);
   await writeLog(c.env.DB, user, "RESTORE_FINDING", `Memulihkan temuan ${findingAuditLabel(restoreRef)}`, id);
@@ -795,6 +872,7 @@ app.post("/:id/workflow", async (c) => {
         `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
          VALUES (?, ?, ?, ?, 'FINDING_VERIFY', ?, 'Closed', ?)`
       ).bind(crypto.randomUUID(), id, user.id, user.role, note || "Temuan diverifikasi dan ditutup", now),
+      dashboardStatsStatement(c.env.DB, finding.is_demo === 1 ? 1 : 0),
     ]);
     const verifyRef = await getFindingRef(c.env.DB, id);
     await writeLog(c.env.DB, user, "VERIFY_FINDING", `Memverifikasi dan menutup temuan ${findingAuditLabel(verifyRef)}`, id);
@@ -820,6 +898,7 @@ app.post("/:id/workflow", async (c) => {
         `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
          VALUES (?, ?, ?, ?, 'FINDING_CLOSE', ?, 'Closed', ?)`
       ).bind(crypto.randomUUID(), id, user.id, user.role, note || "Temuan ditutup oleh Admin", now),
+      dashboardStatsStatement(c.env.DB, finding.is_demo === 1 ? 1 : 0),
     ]);
     const closeRef = await getFindingRef(c.env.DB, id);
     await writeLog(c.env.DB, user, "CLOSE_FINDING", `Menutup temuan ${findingAuditLabel(closeRef)}`, id);
@@ -853,6 +932,7 @@ app.post("/:id/workflow", async (c) => {
         `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
          VALUES (?, ?, ?, ?, 'FINDING_REOPEN', ?, 'In Progress', ?)`
       ).bind(crypto.randomUUID(), id, user.id, user.role, note || "Temuan dibuka kembali oleh Super Admin", now),
+      dashboardStatsStatement(c.env.DB, finding.is_demo === 1 ? 1 : 0),
     ]);
     const reopenRef = await getFindingRef(c.env.DB, id);
     await writeLog(c.env.DB, user, "REOPEN_FINDING", `Membuka kembali temuan ${findingAuditLabel(reopenRef)}`, id);
@@ -922,12 +1002,14 @@ app.get("/:id/versions/:versionId", async (c) => {
     return c.json({ message: "Temuan tidak ditemukan" }, 404);
   }
   const version = await c.env.DB.prepare(
-    "SELECT snapshot, reason, changed_by_nama, created_at FROM finding_versions WHERE id = ? AND finding_id = ?"
-  ).bind(versionId, id).first<{ snapshot: string; reason: string | null; changed_by_nama: string | null; created_at: string }>();
+    "SELECT snapshot, snapshot_r2_key, reason, changed_by_nama, created_at FROM finding_versions WHERE id = ? AND finding_id = ?"
+  ).bind(versionId, id).first<{ snapshot: string; snapshot_r2_key: string | null; reason: string | null; changed_by_nama: string | null; created_at: string }>();
   if (!version) return c.json({ message: "Versi tidak ditemukan" }, 404);
+  const snapshotText = await loadVersionSnapshot(c.env.EVIDENCE_BUCKET, version);
+  if (snapshotText === null) return c.json({ message: "Data versi tidak ditemukan" }, 404);
   let snapshot: any;
   try {
-    snapshot = JSON.parse(version.snapshot);
+    snapshot = JSON.parse(snapshotText);
   } catch {
     return c.json({ message: "Data versi tidak valid" }, 400);
   }
@@ -964,19 +1046,21 @@ app.patch("/:id/versions/:versionId/restore", async (c) => {
     return c.json({ message: "Temuan tidak ditemukan atau sudah diarsipkan" }, 404);
   }
   const version = await c.env.DB.prepare(
-    "SELECT snapshot FROM finding_versions WHERE id = ? AND finding_id = ?"
-  ).bind(versionId, id).first<{ snapshot: string }>();
+    "SELECT snapshot, snapshot_r2_key FROM finding_versions WHERE id = ? AND finding_id = ?"
+  ).bind(versionId, id).first<{ snapshot: string; snapshot_r2_key: string | null }>();
   if (!version) return c.json({ message: "Versi tidak ditemukan" }, 404);
+  const snapshotText = await loadVersionSnapshot(c.env.EVIDENCE_BUCKET, version);
+  if (snapshotText === null) return c.json({ message: "Data versi tidak ditemukan" }, 404);
   let snapshot: any;
   try {
-    snapshot = JSON.parse(version.snapshot);
+    snapshot = JSON.parse(snapshotText);
   } catch {
     return c.json({ message: "Data versi tidak valid" }, 400);
   }
   const f = snapshot.finding ?? {};
   if (!f.judul || !f.deskripsi) return c.json({ message: "Snapshot versi tidak lengkap" }, 400);
 
-  await snapshotFinding(c.env.DB, id, user.id, user.nama, "Sebelum restore versi");
+  await snapshotFinding(c.env.DB, c.env.EVIDENCE_BUCKET, id, user.id, user.nama, "Sebelum restore versi");
   const now = new Date().toISOString();
   const statements = [
     c.env.DB.prepare(
@@ -999,6 +1083,7 @@ app.patch("/:id/versions/:versionId/restore", async (c) => {
         .bind(String(f.action_plan), now, primaryPlan.id)
     );
   }
+  statements.push(dashboardStatsStatement(c.env.DB, activeFinding.is_demo === 1 ? 1 : 0));
   await c.env.DB.batch(statements);
   const restoreVersionRef = await getFindingRef(c.env.DB, id);
   await writeLog(c.env.DB, user, "RESTORE_FINDING_VERSION", `Memulihkan versi pada temuan ${findingAuditLabel(restoreVersionRef)}`, id);
@@ -1042,6 +1127,7 @@ app.post("/:id/action-plans", async (c) => {
       VALUES (?, ?, ?, ?, ?, ?, 'Belum Jalan', ?, ?)`).bind(planId, findingId, tindakan, jenis, picId, targetTanggal, now, now),
     c.env.DB.prepare(`INSERT INTO action_plan_activities (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
       VALUES (?, ?, ?, ?, 'PLAN_CREATED', ?, 'Belum Jalan', ?)`).bind(crypto.randomUUID(), planId, user.id, user.role, `Action Plan dibuat: ${tindakan.slice(0, 120)}`, now),
+    dashboardStatsStatement(c.env.DB, finding.is_demo === 1 ? 1 : 0),
   ]);
   await createNotification(c.env.DB, {
     userId: picId, findingId, actionPlanId: planId, type: "PLAN_ASSIGNED",
@@ -1122,6 +1208,7 @@ app.post("/:id/action-plans/split", async (c) => {
         .bind(now, now, originalPlanId, findingId)
     );
   }
+  statements.push(dashboardStatsStatement(c.env.DB, finding.is_demo === 1 ? 1 : 0));
   const batchResult = await c.env.DB.batch(statements);
   if (batchResult.some((item) => !item.success)) return c.json({ message: "Pemecahan Action Plan gagal disimpan. Coba lagi." }, 500);
 
@@ -1147,8 +1234,8 @@ app.delete("/:id/action-plans/:planId", async (c) => {
   if (user.role !== "Admin") return c.json({ message: "Akses ditolak" }, 403);
   const findingId = c.req.param("id");
   const planId = c.req.param("planId");
-  const finding = await c.env.DB.prepare("SELECT id, archived_at FROM findings WHERE id = ?")
-    .bind(findingId).first<{ id: string; archived_at: string | null }>();
+  const finding = await c.env.DB.prepare("SELECT id, archived_at, is_demo FROM findings WHERE id = ?")
+    .bind(findingId).first<{ id: string; archived_at: string | null; is_demo: number }>();
   if (!finding || finding.archived_at) return c.json({ message: "Temuan tidak ditemukan atau sudah diarsipkan" }, 404);
   const plan = await c.env.DB.prepare("SELECT id, status, tindakan FROM action_plans WHERE id = ? AND finding_id = ? AND archived_at IS NULL")
     .bind(planId, findingId).first<{ id: string; status: string; tindakan: string }>();
@@ -1156,8 +1243,11 @@ app.delete("/:id/action-plans/:planId", async (c) => {
   // Super Admin (route ini khusus Admin) boleh mengarsipkan plan Terverifikasi sekalipun untuk koreksi.
   if (plan.status === "Terverifikasi" && user.role !== "Admin") return c.json({ message: "Action Plan yang sudah terverifikasi tidak dapat dihapus" }, 409);
   const now = new Date().toISOString();
-  await c.env.DB.prepare("UPDATE action_plans SET archived_at = ?, updated_at = ? WHERE id = ? AND finding_id = ? AND archived_at IS NULL")
-    .bind(now, now, planId, findingId).run();
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE action_plans SET archived_at = ?, updated_at = ? WHERE id = ? AND finding_id = ? AND archived_at IS NULL")
+      .bind(now, now, planId, findingId),
+    dashboardStatsStatement(c.env.DB, finding.is_demo === 1 ? 1 : 0),
+  ]);
   const ref = await getFindingRef(c.env.DB, findingId);
   await writeLog(c.env.DB, user, "PLAN_ARCHIVED", `${findingAuditLabel(ref)} — Action Plan diarsipkan: ${plan.tindakan.slice(0, 120)}`, findingId);
   return c.json({ message: "Action Plan berhasil dihapus" });
@@ -1222,6 +1312,7 @@ app.patch("/:id/action-plans/:planId", async (c) => {
         .bind(...values, nowEdit, planId, findingId),
       c.env.DB.prepare(`INSERT INTO action_plan_activities (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
         VALUES (?, ?, ?, ?, 'PLAN_UPDATED', ?, ?, ?)`).bind(crypto.randomUUID(), planId, user.id, user.role, "Data Action Plan diperbarui", plan.status, nowEdit),
+      dashboardStatsStatement(c.env.DB, finding.is_demo === 1 ? 1 : 0),
     ]);
     const editRef = await getFindingRef(c.env.DB, findingId);
     if (newPicId && newPicId !== plan.pic_id) {
@@ -1310,11 +1401,17 @@ app.patch("/:id/action-plans/:planId", async (c) => {
   const findingStatus = user.role === "Admin" && finding.status === "Closed" && nextStatus !== "Perlu Perbaikan" ? "Closed" : deriveFindingStatus(counts, finding.status);
   if (finding.status === "Closed" && findingStatus !== "Closed") {
     // Temuan dibuka kembali oleh revisi satu plan: cap verifikasi/penutupan lama dibersihkan.
-    await c.env.DB.prepare("UPDATE findings SET status = ?, verified_by = NULL, verified_at = NULL, closed_by = NULL, closed_at = NULL, updated_at = ? WHERE id = ?")
-      .bind(findingStatus, now, findingId).run();
+    await c.env.DB.batch([
+      c.env.DB.prepare("UPDATE findings SET status = ?, verified_by = NULL, verified_at = NULL, closed_by = NULL, closed_at = NULL, updated_at = ? WHERE id = ?")
+        .bind(findingStatus, now, findingId),
+      dashboardStatsStatement(c.env.DB, finding.is_demo === 1 ? 1 : 0),
+    ]);
   } else {
-    await c.env.DB.prepare("UPDATE findings SET status = ?, updated_at = ? WHERE id = ?")
-      .bind(findingStatus, now, findingId).run();
+    await c.env.DB.batch([
+      c.env.DB.prepare("UPDATE findings SET status = ?, updated_at = ? WHERE id = ?")
+        .bind(findingStatus, now, findingId),
+      dashboardStatsStatement(c.env.DB, finding.is_demo === 1 ? 1 : 0),
+    ]);
   }
 
   const planFindingRef = await getFindingRef(c.env.DB, findingId);

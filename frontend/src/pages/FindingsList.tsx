@@ -10,7 +10,7 @@ import ConfirmDialog from "../components/ConfirmDialog";
 import { useDisplaySettings, type FindingsColumnKey } from "../lib/displaySettings";
 import { usePicPresence } from "../lib/presence";
 
-type ListResponse = { data: Finding[]; page: number; total_pages: number; };
+type ListResponse = { data: Finding[]; page: number; total_pages: number; next_cursor?: string | null };
 
 /** Bar kemajuan verifikasi plan per temuan (data sudah ada dari API daftar). */
 function PlanProgress({ total, verified }: { total?: number; verified?: number }) {
@@ -149,6 +149,8 @@ export default function FindingsList({ user }: { user: User }) {
   const [exportOpen, setExportOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const loadSeqRef = useRef(0);
+  // Cursor keyset per halaman (diisi dari next_cursor respons sebelumnya).
+  const cursorByPage = useRef<Record<number, string>>({});
   const [loadError, setLoadError] = useState<string | null>(null);
   const [savedViews, setSavedViews] = useState<SavedView[]>([]);
   const [saveViewName, setSaveViewName] = useState("");
@@ -188,9 +190,12 @@ export default function FindingsList({ user }: { user: User }) {
       if (dir) params.set("dir", dir);
       if (showArchived) params.set("archived", "1");
       if (showDemo) params.set("include_demo", "1");
+      const cursor = cursorByPage.current[page];
+      if (cursor) params.set("cursor", cursor);
 
       const res = await api<ListResponse>(`/api/findings?${params.toString()}`);
       if (loadSeqRef.current !== seq) return;
+      if (res.next_cursor) cursorByPage.current[page + 1] = res.next_cursor;
       setItems(res.data);
       setTotalPages(Math.max(1, res.total_pages || 1));
       if (res.page > res.total_pages && res.total_pages > 0) setPage(res.total_pages);
@@ -205,6 +210,11 @@ export default function FindingsList({ user }: { user: User }) {
   // Ref ke load terbaru agar handler popstate (terdaftar sekali) tidak memanggil closure basi saat Back/Forward.
   const loadRef = useRef(load);
   loadRef.current = load;
+
+  // Ganti filter/urutan = buang cursor lama (halaman 1 selalu OFFSET 0).
+  useEffect(() => {
+    cursorByPage.current = {};
+  }, [status, prioritas, planStatus, due, cutoff, cutoffGroup, picId, tipeRisiko, namaPt, riskLevel, sort, dir, appliedQ, showArchived, showDemo]);
 
   useEffect(() => { load(); }, [page, status, prioritas, planStatus, due, cutoff, cutoffGroup, picId, tipeRisiko, namaPt, riskLevel, sort, dir, appliedQ, showArchived, showDemo]);
 

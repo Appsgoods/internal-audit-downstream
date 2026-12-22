@@ -1,7 +1,7 @@
-import * as XLSX from "xlsx";
 import type { AnalyticsCell } from "./analytics";
 
-// Template Excel untuk Analitik Red Flag. Satu sumber kebenaran di server:
+// Spesifikasi template Analitik Red Flag. Satu sumber kebenaran di server untuk
+// isi template, tetapi berkas Excel-nya dibangun di browser (Worker bebas XLSX):
 // sheet pertama berisi header + contoh baris yang benar-benar memicu red flag
 // saat dianalisis oleh analyzeRows(); sheet kedua berisi petunjuk pengisian.
 
@@ -125,35 +125,23 @@ export function buildAnalyticsTemplateGuide(type: AnalyticsTemplateType): string
   return [...common, ...detail];
 }
 
-function setColumnWidths(rows: AnalyticsCell[][]): XLSX.ColInfo[] {
-  const widths: number[] = [];
-  for (const row of rows) {
-    row.forEach((cell, i) => {
-      const len = String(cell ?? "").length + 2;
-      widths[i] = Math.max(widths[i] ?? 12, Math.min(len, 60));
-    });
-  }
-  return widths.map((wch) => ({ wch }));
-}
+export type AnalyticsTemplateSpec = {
+  type: AnalyticsTemplateType;
+  label: string;
+  filename: string;
+  rows: AnalyticsCell[][];
+  guide: string[][];
+};
 
-export function buildAnalyticsTemplate(
+export function buildAnalyticsTemplateSpec(
   type: AnalyticsTemplateType,
   now: Date = new Date()
-): { filename: string; buffer: ArrayBuffer; datasetType: AnalyticsTemplateType; label: string } {
-  const wb = XLSX.utils.book_new();
-  const dataRows = buildAnalyticsTemplateRows(type, now);
-  const dataSheet = XLSX.utils.aoa_to_sheet(dataRows);
-  dataSheet["!cols"] = setColumnWidths(dataRows);
-  XLSX.utils.book_append_sheet(wb, dataSheet, "Data");
-  const guideRows = buildAnalyticsTemplateGuide(type);
-  const guideSheet = XLSX.utils.aoa_to_sheet(guideRows);
-  guideSheet["!cols"] = [{ wch: 22 }, { wch: 90 }];
-  XLSX.utils.book_append_sheet(wb, guideSheet, "Petunjuk");
-  const buffer = XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+): AnalyticsTemplateSpec {
   return {
-    filename: analyticsTemplateFilename(type),
-    buffer,
-    datasetType: type,
+    type,
     label: ANALYTICS_TEMPLATE_LABELS[type],
+    filename: analyticsTemplateFilename(type),
+    rows: buildAnalyticsTemplateRows(type, now),
+    guide: buildAnalyticsTemplateGuide(type),
   };
 }

@@ -1,12 +1,12 @@
-import * as XLSX from "xlsx";
 import { saveBlob } from "./api";
+import { buildWorkbookBlob, decodeCsvBytes, isCsvFile, loadWorkbook, parseCsvToRows, worksheetToAoa, type RawCell } from "./excelio";
+
+export type { RawCell } from "./excelio";
 
 // Helper frontend untuk halaman Import Temuan (Langkah 2 frontend).
 // Deteksi header & pemetaan kolom meniru logika backend
 // (backend/src/lib/findings-import.ts) agar preview sesuai dengan yang
 // akan diterima server; server tetap otoritatif saat import.
-
-export type RawCell = string | number | Date | boolean | null | undefined;
 
 export interface ImportFieldDef {
   field: string;
@@ -216,33 +216,15 @@ function headerTextAt(rows: RawCell[][], markerIndex: number, effectiveIndex: nu
   return cellText((rows[markerIndex] ?? [])[col] ?? null);
 }
 
-/** Isi sel kosong di dalam rentang merged dari nilai pojok kiri atasnya,
- *  sama seperti parser backend, agar judul tergabung terbaca di semua baris kelompoknya. */
-function applyMergedCells(aoa: RawCell[][], merges: XLSX.Range[] | undefined): RawCell[][] {
-  if (!merges || merges.length === 0) return aoa;
-  for (const range of merges) {
-    const topLeft = aoa[range.s.r]?.[range.s.c];
-    if (topLeft === null || topLeft === undefined || topLeft === "") continue;
-    for (let r = range.s.r; r <= range.e.r; r++) {
-      if (!aoa[r]) aoa[r] = [];
-      for (let c = range.s.c; c <= range.e.c; c++) {
-        if (aoa[r][c] === null || aoa[r][c] === undefined || aoa[r][c] === "") aoa[r][c] = topLeft;
-      }
-    }
-  }
-  return aoa;
-}
-
 /** Baca workbook dari byte file lalu deteksi sheet/header/mapping untuk preview. */
-export function parseImportWorkbook(bytes: Uint8Array): ParsedImport {
-  const workbook = XLSX.read(bytes, { type: "array", cellDates: true });
+export async function parseImportWorkbook(bytes: Uint8Array, fileName = ""): Promise<ParsedImport> {
+  const sheets = isCsvFile(fileName)
+    ? [{ name: "CSV", aoa: parseCsvToRows(decodeCsvBytes(bytes)) }]
+    : (await loadWorkbook(bytes)).worksheets.map((ws) => ({ name: ws.name, aoa: worksheetToAoa(ws) }));
   let best: ParsedImport | null = null;
   let bestScore = -1;
 
-  for (const sheetName of workbook.SheetNames) {
-    const sheet = workbook.Sheets[sheetName];
-    if (!sheet) continue;
-    const aoa = applyMergedCells(XLSX.utils.sheet_to_json(sheet, { header: 1, defval: null, raw: true }) as RawCell[][], sheet["!merges"]);
+  for (const { name: sheetName, aoa } of sheets) {
     const markerIndex = findHeaderRow(aoa);
     if (markerIndex < 0) continue;
 
@@ -313,6 +295,50 @@ export function rowValuesAt(parsed: ParsedImport, sheetRowNumber: number): Recor
   return values;
 }
 
+/**
+ * Serialisasi sel untuk dikirim ke server sebagai JSON: Date menjadi
+ * YYYY-MM-DD (bukan ISO panjang), primitif dipertahankan, sisanya teks.
+ */
+export function serializeRowsForServer(rows: RawCell[][]): Array<Array<string | number | boolean | null>> {
+  return rows.map((row) =>
+    (row ?? []).map((cell) => {
+      if (cell === null || cell === undefined) return null;
+      if (cell instanceof Date) return cellText(cell);
+      if (typeof cell === "string" || typeof cell === "number" || typeof cell === "boolean") return cell;
+      return String(cell);
+    })
+  );
+}
+
+/** Baca sheet pertama (dipakai import analitik yang hanya membaca satu sheet). */
+export async function readFirstSheetRows(bytes: Uint8Array, fileName = ""): Promise<{
+  sheetName: string;
+  rows: Array<Array<string | number | boolean | null>>;
+}> {
+  if (isCsvFile(fileName)) {
+    return { sheetName: "CSV", rows: serializeRowsForServer(parseCsvToRows(decodeCsvBytes(bytes))) };
+  }
+  const workbook = await loadWorkbook(bytes);
+  const sheet = workbook.worksheets[0];
+  if (!sheet) throw new Error("Spreadsheet tidak memiliki sheet");
+  return { sheetName: sheet.name, rows: serializeRowsForServer(worksheetToAoa(sheet)) };
+}
+
+/** Bangun & unduh workbook dua sheet (Data + Petunjuk) dari spesifikasi server. */
+export async function saveTemplateWorkbook(
+  rows: RawCell[][],
+  guide: RawCell[][],
+  fileName: string
+): Promise<void> {
+  await saveWorkbook(
+    [
+      { name: "Data", rows },
+      { name: "Petunjuk", rows: guide, widths: [22, 90] },
+    ],
+    fileName
+  );
+}
+
 // Header persis file asli (27 kolom). Kolom No, Team Leader, Pembuat Issue, Bulan,
 // Tahun, Quartal, Urutan 2, Melebihi Due Date(hari), dan Kategori Risiko diabaikan
 // server; Today dipakai sebagai fallback bila Due Date kosong.
@@ -377,14 +403,15 @@ const TEMPLATE_EXAMPLE: RawCell[] = [
   "Human (Ketidaktahuan)",
 ];
 
-function writeWorkbook(workbook: XLSX.WorkBook, fileName: string) {
-  const out = XLSX.write(workbook, { bookType: "xlsx", type: "array" }) as Uint8Array;
-  const copy = new Uint8Array(out);
-  saveBlob(new Blob([copy.buffer as ArrayBuffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), fileName);
+async function saveWorkbook(
+  sheets: Array<{ name: string; rows: RawCell[][]; widths?: number[] }>,
+  fileName: string
+): Promise<void> {
+  saveBlob(await buildWorkbookBlob(sheets), fileName);
 }
 
 /** Unduh template Excel: header penanda di baris 4 + 1 baris contoh + sheet petunjuk. */
-export function downloadImportTemplate(appName = "IA-DS") {
+export async function downloadImportTemplate(appName = "IA-DS") {
   const brand = appName.trim() || "IA-DS";
   const aoa: RawCell[][] = [
     [`Template Import Temuan Audit — ${brand}`],
@@ -393,10 +420,7 @@ export function downloadImportTemplate(appName = "IA-DS") {
     TEMPLATE_HEADERS,
     TEMPLATE_EXAMPLE,
   ];
-  const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws["!cols"] = TEMPLATE_HEADERS.map((h) => ({ wch: Math.max(14, h.length + 4) }));
-
-  const guide = XLSX.utils.aoa_to_sheet([
+  const guide: RawCell[][] = [
     [`Petunjuk Import Temuan Massal ${brand}`],
     [],
     ["Kolom Excel", "Kolom Database", "Wajib?", "Keterangan"],
@@ -407,13 +431,14 @@ export function downloadImportTemplate(appName = "IA-DS") {
     ["Satu file = satu transaksi: bila ada baris tidak valid, seluruh file ditolak dan daftar kesalahannya tampil di halaman import."],
     ["Maksimum ukuran file 10 MB. Format: .xlsx / .csv."],
     ["PIC diisi nama pengguna PIC aktif; nama yang tidak ditemukan tetap disimpan pada temuan dan action plan-nya ditugaskan ke akun 'PIC Belum Ditentukan' untuk ditetapkan kemudian secara massal di Admin (ada peringatan di hasil)."],
-  ]);
-  guide["!cols"] = [{ wch: 24 }, { wch: 34 }, { wch: 10 }, { wch: 60 }];
-
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "Temuan");
-  XLSX.utils.book_append_sheet(wb, guide, "Petunjuk");
-  writeWorkbook(wb, "template-import-temuan.xlsx");
+  ];
+  await saveWorkbook(
+    [
+      { name: "Temuan", rows: aoa, widths: TEMPLATE_HEADERS.map((h) => Math.max(14, h.length + 4)) },
+      { name: "Petunjuk", rows: guide, widths: [24, 34, 10, 60] },
+    ],
+    "template-import-temuan.xlsx"
+  );
 }
 
 export interface ImportErrorRow {
@@ -423,7 +448,7 @@ export interface ImportErrorRow {
 }
 
 /** Unduh daftar baris gagal (dari respons backend) sebagai Excel, nilai asli file disertakan bila tersedia. */
-export function downloadFailedRows(errors: ImportErrorRow[], parsed: ParsedImport | null) {
+export async function downloadFailedRows(errors: ImportErrorRow[], parsed: ParsedImport | null) {
   const header = [
     "Baris",
     "Field",
@@ -440,9 +465,8 @@ export function downloadFailedRows(errors: ImportErrorRow[], parsed: ParsedImpor
       ...IMPORT_FIELD_DEFS.map((d) => (original ? original[d.field] ?? "" : "")),
     ]);
   }
-  const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws["!cols"] = [{ wch: 8 }, { wch: 22 }, { wch: 60 }, ...IMPORT_FIELD_DEFS.map(() => ({ wch: 20 }))];
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "Baris Gagal");
-  writeWorkbook(wb, "hasil-import-gagal.xlsx");
+  await saveWorkbook(
+    [{ name: "Baris Gagal", rows, widths: [8, 22, 60, ...IMPORT_FIELD_DEFS.map(() => 20)] }],
+    "hasil-import-gagal.xlsx"
+  );
 }

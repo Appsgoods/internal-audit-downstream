@@ -160,6 +160,36 @@ export async function apiUploadWithBody<T = unknown>(
   return { ok: res.ok, status: res.status, body };
 }
 
+/**
+ * Kirim JSON yang TIDAK melempar error pada respons non-2xx, agar pemanggil
+ * dapat membaca body terstruktur (mis. daftar baris gagal import massal).
+ */
+export async function apiJsonWithBody<T = unknown>(
+  path: string,
+  payload: unknown
+): Promise<{ ok: boolean; status: number; body: T | null }> {
+  const url = buildApiUrl(path);
+  const token = getToken();
+  if (!token) {
+    throw new Error("Sesi login tidak ditemukan. Silakan login kembali.");
+  }
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+  const text = await res.text();
+  let body: T | null = null;
+  if (text) {
+    try {
+      body = JSON.parse(text) as T;
+    } catch {
+      body = null;
+    }
+  }
+  return { ok: res.ok, status: res.status, body };
+}
+
 /** Mengunduh file/ekspor terautentikasi sambil menolak halaman fallback HTML. */
 export async function apiDownload(
   path: string,

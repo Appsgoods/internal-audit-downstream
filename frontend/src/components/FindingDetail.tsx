@@ -6,6 +6,7 @@ import { useFocusTrap } from "../lib/focusTrap";
 import { usePicPresence } from "../lib/presence";
 import { emitNotificationsChanged, notify } from "../lib/toast";
 import { isReadOnly } from "../lib/roles";
+import { compressImageFile } from "../lib/imageCompress";
 import type { ActionPlan, Comment, Finding, FindingVersion, User, VersionChange } from "../types";
 import ConfirmDialog from "./ConfirmDialog";
 import StatusPill from "./StatusPill";
@@ -425,7 +426,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
     const failed: string[] = [];
     try {
       for (let i = 0; i < files.length; i++) {
-        const file = files[i];
+        const file = await compressImageFile(files[i]);
         setUploadProgress(files.length > 1 ? `${i + 1}/${files.length}` : null);
         // Dokumen/gambar maks. 10MB; video & rekaman audio sampai 100MB (sejalan validasi backend).
         const isMedia = file.type.startsWith("video/") || file.type.startsWith("audio/");

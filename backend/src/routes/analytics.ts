@@ -1,16 +1,16 @@
 import { Hono } from "hono";
-import * as XLSX from "xlsx";
 import type { Env } from "../middleware/auth";
 import { allow } from "../middleware/auth";
 import { writeLog } from "../lib/audit";
 import { analyzeRows, type AnalyticsCell, type AnalyticsResult } from "../lib/analytics";
 import {
   ANALYTICS_TEMPLATE_TYPES,
-  buildAnalyticsTemplate,
+  buildAnalyticsTemplateSpec,
   isAnalyticsTemplateType,
 } from "../lib/analytics-templates";
-import { isValidDate } from "../lib/validation";
 import { demoCreatorCondition, demoFlag, isDemoActor } from "../lib/demo-scope";
+import { dashboardStatsStatement } from "../lib/dashboard-stats";
+import { isValidDate } from "../lib/validation";
 
 const app = new Hono<Env>();
 const writeRoles = allow("Admin", "Auditor");
@@ -21,8 +21,8 @@ function cellValue(value: unknown): AnalyticsCell {
   return null;
 }
 
-// Template Excel per jenis dataset: sheet pertama berisi header + contoh baris
-// yang memicu red flag, sheet kedua berisi petunjuk pengisian.
+// Template per jenis dataset: Worker hanya mengirim spesifikasi (header, contoh
+// baris, petunjuk); berkas Excel dibangun di browser agar hemat CPU Worker.
 app.get("/template", async (c) => {
   const type = c.req.query("type");
   if (!isAnalyticsTemplateType(type)) {
@@ -30,36 +30,24 @@ app.get("/template", async (c) => {
       message: `Jenis template tidak valid. Pilih salah satu: ${ANALYTICS_TEMPLATE_TYPES.join(", ")}.`,
     }, 400);
   }
-  const template = buildAnalyticsTemplate(type);
-  return new Response(template.buffer, {
-    status: 200,
-    headers: {
-      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": `attachment; filename="${template.filename}"`,
-      "Cache-Control": "no-store",
-    },
-  });
+  return c.json({ data: buildAnalyticsTemplateSpec(type) });
 });
 
 app.post("/import", writeRoles, async (c) => {
   const user = c.get("user");
-  const form = await c.req.parseBody().catch(() => ({} as Record<string, unknown>));
-  const file = form.file;
-  if (!(file instanceof File)) return c.json({ message: "Berkas Excel/CSV wajib diisi" }, 400);
-  if (file.size > 10 * 1024 * 1024) return c.json({ message: "Ukuran berkas maksimal 10MB" }, 400);
-  const thresholdRaw = form.threshold ? Number(form.threshold) : undefined;
-  const threshold = thresholdRaw !== undefined && Number.isFinite(thresholdRaw) && thresholdRaw > 0 ? thresholdRaw : undefined;
-
-  let rows: AnalyticsCell[][];
-  try {
-    const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true });
-    const sheet = workbook.Sheets[workbook.SheetNames[0]];
-    if (!sheet) return c.json({ message: "Spreadsheet tidak memiliki sheet" }, 400);
-    const aoa = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: null, raw: true }) as unknown[][];
-    rows = aoa.map((row) => row.map(cellValue));
-  } catch {
-    return c.json({ message: "Berkas tidak terbaca sebagai Excel/CSV" }, 400);
+  // Parsing Excel/CSV dilakukan di browser; Worker menerima baris JSON.
+  const body = await c.req.json<any>().catch(() => ({}));
+  const rawRows = body?.rows;
+  if (!Array.isArray(rawRows) || rawRows.length === 0) {
+    return c.json({ message: "Data baris wajib dikirim sebagai JSON { rows, file_name } (hasil parsing di browser)" }, 400);
   }
+  if (rawRows.length > 20000) return c.json({ message: "Terlalu banyak baris (maksimal 20.000)" }, 413);
+  const fileName = String(body?.file_name || "analitik.xlsx").replace(/[\r\n"]/g, "_").slice(0, 200) || "file";
+  const thresholdRaw = body.threshold !== undefined && body.threshold !== null && body.threshold !== "" ? Number(body.threshold) : undefined;
+  const threshold = thresholdRaw !== undefined && Number.isFinite(thresholdRaw) && thresholdRaw > 0 ? thresholdRaw : undefined;
+  const rows: AnalyticsCell[][] = rawRows.map((row: unknown) =>
+    Array.isArray(row) ? row.map(cellValue) : []
+  );
 
   const result: AnalyticsResult = analyzeRows(rows, threshold);
   if (result.total_rows === 0) {
@@ -69,9 +57,9 @@ app.post("/import", writeRoles, async (c) => {
   const now = new Date().toISOString();
   await c.env.DB.prepare(
     "INSERT INTO analytics_imports (id, filename, dataset_type, total_rows, flagged_count, result_json, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-  ).bind(id, file.name.slice(0, 200), result.dataset_type, result.total_rows, result.flagged.length, JSON.stringify(result), user.id, now).run();
+  ).bind(id, fileName, result.dataset_type, result.total_rows, result.flagged.length, JSON.stringify(result), user.id, now).run();
   await writeLog(c.env.DB, user, "ANALYTICS_IMPORTED",
-    `Import analitik ${file.name}: jenis ${result.dataset_type}, ${result.total_rows} baris, ${result.flagged.length} red flag`);
+    `Import analitik ${fileName}: jenis ${result.dataset_type}, ${result.total_rows} baris, ${result.flagged.length} red flag`);
   return c.json({ id, ...result, message: `Analisis selesai: ${result.flagged.length} baris ditandai dari ${result.total_rows} baris data` }, 201);
 });
 
@@ -157,6 +145,7 @@ app.post("/imports/:id/flags/:index/finding", writeRoles, async (c) => {
       `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
        VALUES (?, ?, ?, ?, 'FINDING_CREATE', ?, 'Open', ?)`
     ).bind(crypto.randomUUID(), findingId, user.id, user.role, `Temuan dibuat dari red flag analitik: ${judul}`, now),
+    dashboardStatsStatement(c.env.DB, demoFlag(user)),
   ]);
   await writeLog(c.env.DB, user, "ANALYTICS_FLAG_TO_FINDING", `Red flag analitik menjadi temuan: ${judul}`, findingId);
   return c.json({ id: findingId, nomor }, 201);

@@ -306,6 +306,35 @@ Slot penandatangan (urutan + jabatan) dapat diedit Admin di
 Admin → Template Audit, lalu dipakai saat membuat dokumen tanda tangan.
 `user_signatures` sengaja **tidak** ikut backup (memuat hash PIN pribadi).
 
+## Hemat free-tier (Cloudflare Free Plan)
+
+- **Tanpa KV/DO/Queue/Images/Stream/Logpush/Workers AI.** Hanya D1 + R2;
+  Cache API dipakai untuk branding dan dashboard. Sesi tetap JWT +
+  `session_version` di D1.
+- **Statistik dashboard pra-hitung** (`dashboard_stats`, satu baris per dunia
+  data) diperbarui pada batch mutasi yang sama dan direkonsiliasi cron
+  harian; respons dashboard di-cache 45 detik per pengguna.
+- **Parsing Excel/CSV di browser** (ExcelJS). Worker menerima baris JSON pada
+  `POST /api/findings/import` dan `POST /api/analytics/import`; template
+  analitik dikirim sebagai spesifikasi JSON dan workbook dibangun di browser.
+  Tidak ada XLSX/PDF di Worker.
+- **Bukti streaming ke R2** (`file.stream()`); gambar dikompres di browser
+  sebelum upload. Batas 10 MB untuk dokumen, 100 MB untuk video/audio.
+- **Snapshot versi temuan di R2** (`finding_versions.snapshot_r2_key`);
+  metadata versi tetap di D1.
+- **Retensi cron:** pangkas `login_attempts_v2`, arsipkan `audit_logs` lama
+  ke R2 (JSONL) sebelum dihapus, dan rekonsiliasi `dashboard_stats`.
+- **Log request tidak ditulis per request**; hanya error server atau request
+  lebih dari 1 detik.
+- **Backup D1**: cron tanggal 1 menyimpan snapshot JSON ke R2
+  (`backups/d1/YYYY-MM.json`). Sebelum deploy/migrasi tetap unduh export SQL:
+  `npx wrangler d1 export internal-audit-downstream --remote --output=backup-$(date +%F).sql`
+- **Sisa risiko:** upload media besar masih melewati Worker (presigned S3
+  butuh kredensial S3), keyset pagination hanya aktif untuk urutan
+  `created_at` menurun (urutan waiting-first tetap OFFSET), dan PBKDF2 100k
+  tetap memakai CPU saat login (semua hash produksi sudah PBKDF2; bcrypt
+  hanya fallback lama yang di-rehash saat login).
+
 ## Catatan operasional
 
 - `main` dipertahankan sebagai **satu commit konsolidasi**; riwayat penuh

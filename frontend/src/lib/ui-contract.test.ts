@@ -239,8 +239,15 @@ test("Profil Auditor dapat diedit Auditor sendiri, tetapi bukan akun demo/read-o
 test("halaman Analitik menyediakan unduh template Excel per jenis", () => {
   const analytics = read("src/pages/Analytics.tsx");
   assert.match(analytics, /\/api\/analytics\/template/);
-  assert.match(analytics, /apiDownload/);
+  assert.match(analytics, /saveTemplateWorkbook/);
   assert.match(analytics, /TEMPLATE_TYPES/);
+});
+
+test("library spreadsheet berisiko xlsx@0.18.5 tidak dipakai lagi", () => {
+  const pkg = JSON.parse(read("package.json")) as { dependencies?: Record<string, string> };
+  assert.equal(pkg.dependencies?.xlsx, undefined);
+  const helper = read("src/lib/findingsImport.ts");
+  assert.match(helper, /excelio/);
 });
 
 test("panel demo menampilkan status artefak dan reset akun/data demo", () => {

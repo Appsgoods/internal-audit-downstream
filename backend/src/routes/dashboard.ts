@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
 import { demoFlag, isDemoActor } from "../lib/demo-scope";
+import { dashboardScope, type DashboardStatsRow } from "../lib/dashboard-stats";
+import { cacheGetJson, cachePutJson } from "../lib/cache";
 
 const app = new Hono<Env>();
 
@@ -46,27 +48,43 @@ app.get("/", async (c) => {
     ? Math.min(60, Math.max(1, Math.floor(rawCutoffLimit)))
     : 6;
 
+  // Ringkasan pra-hitung: satu baris per dunia data. Cache API 45 detik
+  // (key memuat versi stats sehingga mutasi yang memperbarui stats otomatis
+  // mengganti key). Data per pengguna selalu memakai user id di key.
+  const stats = await c.env.DB.prepare("SELECT * FROM dashboard_stats WHERE scope = ?")
+    .bind(dashboardScope(demo)).first<DashboardStatsRow>();
+  const cacheKey = `dashboard:${user.id}:${user.role}:${demo}:${cutoffLimit}:${stats?.last_updated ?? "0"}`;
+  const cached = await cacheGetJson<any>(c, cacheKey);
+  if (cached) return c.json(cached);
+  const useStats = !isPIC && Boolean(stats);
+
   // 1. Semua agregasi findings dalam satu pemindaian (status + prioritas).
-  const findingsAggPromise = runQuery(
-    c.env.DB,
-    `SELECT f.status, f.prioritas, COUNT(*) AS n
-       FROM findings f
-       WHERE f.archived_at IS NULL ${scopeFinding}
-       GROUP BY f.status, f.prioritas`,
-    bindFinding
-  ).all<{ status: string; prioritas: string; n: number }>();
+  // Untuk Admin/Auditor nilai KPI diambil dari dashboard_stats sehingga query
+  // ini hanya dijalankan untuk PIC atau saat baris stats belum tersedia.
+  const findingsAggPromise = useStats
+    ? Promise.resolve({ results: [] as Array<{ status: string; prioritas: string; n: number }> })
+    : runQuery(
+        c.env.DB,
+        `SELECT f.status, f.prioritas, COUNT(*) AS n
+           FROM findings f
+           WHERE f.archived_at IS NULL ${scopeFinding}
+           GROUP BY f.status, f.prioritas`,
+        bindFinding
+      ).all<{ status: string; prioritas: string; n: number }>();
 
   // 2. Semua agregasi action plans dalam satu pemindaian (status + overdue + aging).
-  const plansAggPromise = runQuery(
-    c.env.DB,
-    `SELECT ap.status, COUNT(*) AS n,
-            COALESCE(SUM(CASE WHEN ap.target_tanggal < ? THEN 1 ELSE 0 END), 0) AS overdue_n
-       FROM action_plans ap
-       JOIN findings f ON f.id = ap.finding_id
-       WHERE ap.archived_at IS NULL AND f.archived_at IS NULL ${scopePlan}
-       GROUP BY ap.status`,
-    [today, ...bindPlan]
-  ).all<{ status: string; n: number; overdue_n: number }>();
+  const plansAggPromise = useStats
+    ? Promise.resolve({ results: [] as Array<{ status: string; n: number; overdue_n: number }> })
+    : runQuery(
+        c.env.DB,
+        `SELECT ap.status, COUNT(*) AS n,
+                COALESCE(SUM(CASE WHEN ap.target_tanggal < ? THEN 1 ELSE 0 END), 0) AS overdue_n
+           FROM action_plans ap
+           JOIN findings f ON f.id = ap.finding_id
+           WHERE ap.archived_at IS NULL AND f.archived_at IS NULL ${scopePlan}
+           GROUP BY ap.status`,
+        [today, ...bindPlan]
+      ).all<{ status: string; n: number; overdue_n: number }>();
 
   // 3. Snapshot cut-off bulanan.
   // Cut-off bersifat global (satu periode perusahaan), jadi tidak ditampilkan
@@ -200,23 +218,44 @@ app.get("/", async (c) => {
     Open: 0, "In Progress": 0, "Menunggu Verifikasi": 0, "Perlu Perbaikan": 0, Closed: 0,
   };
   const prioritas: Record<string, number> = { Tinggi: 0, Sedang: 0, Rendah: 0 };
-  for (const r of findingsAgg.results ?? []) {
-    if (r.status in findings) findings[r.status] += r.n;
-    if (r.prioritas in prioritas) prioritas[r.prioritas] += r.n;
+  let totalFindings = 0;
+  if (useStats && stats) {
+    findings["In Progress"] = stats.in_progress_findings;
+    findings["Menunggu Verifikasi"] = stats.waiting_verification;
+    findings["Perlu Perbaikan"] = stats.need_revision;
+    findings.Closed = stats.closed_findings;
+    findings.Open = Math.max(
+      0,
+      stats.total_findings - stats.in_progress_findings - stats.waiting_verification - stats.need_revision - stats.closed_findings
+    );
+    prioritas.Tinggi = stats.prioritas_tinggi;
+    prioritas.Sedang = stats.prioritas_sedang;
+    prioritas.Rendah = stats.prioritas_rendah;
+    totalFindings = stats.total_findings;
+  } else {
+    for (const r of findingsAgg.results ?? []) {
+      if (r.status in findings) findings[r.status] += r.n;
+      if (r.prioritas in prioritas) prioritas[r.prioritas] += r.n;
+    }
+    totalFindings = Object.values(findings).reduce((s, n) => s + n, 0);
   }
-  const totalFindings = Object.values(findings).reduce((s, n) => s + n, 0);
   const closed = findings.Closed || 0;
 
   let overdueCount = 0;
   let plansWaiting = 0;
-  for (const r of plansAgg.results ?? []) {
-    if (r.status !== "Terverifikasi") {
-      overdueCount += r.overdue_n;
+  if (useStats && stats) {
+    overdueCount = stats.overdue_plans;
+    plansWaiting = stats.waiting_plans;
+  } else {
+    for (const r of plansAgg.results ?? []) {
+      if (r.status !== "Terverifikasi") {
+        overdueCount += r.overdue_n;
+      }
+      if (r.status === "Selesai") plansWaiting += r.n;
     }
-    if (r.status === "Selesai") plansWaiting += r.n;
   }
 
-  return c.json({
+  const payload = {
     role: user.role,
     total_findings: totalFindings,
     closed_count: closed,
@@ -232,7 +271,9 @@ app.get("/", async (c) => {
     per_risk_level: perRiskLevelRows.results ?? [],
     top_pic: topPicRows.results ?? [],
     tren_closed: [...(trenClosedRows.results ?? [])].reverse(),
-  });
+  };
+  await cachePutJson(c, cacheKey, payload, 45);
+  return c.json(payload);
 });
 
 export default app;

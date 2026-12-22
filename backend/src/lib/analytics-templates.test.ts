@@ -1,37 +1,31 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import * as XLSX from "xlsx";
 import {
   ANALYTICS_TEMPLATE_LABELS,
   ANALYTICS_TEMPLATE_TYPES,
   analyticsTemplateFilename,
-  buildAnalyticsTemplate,
+  buildAnalyticsTemplateSpec,
   isAnalyticsTemplateType,
 } from "./analytics-templates.ts";
-import { analyzeRows, type AnalyticsCell } from "./analytics.ts";
+import { analyzeRows } from "./analytics.ts";
 
 const NOW = new Date("2026-06-15T00:00:00.000Z");
 
-test("setiap template Excel valid, punya sheet Data & Petunjuk, dan memicu red flag", () => {
+test("setiap spesifikasi template memicu red flag dan menyertakan petunjuk", () => {
   for (const type of ANALYTICS_TEMPLATE_TYPES) {
-    const template = buildAnalyticsTemplate(type, NOW);
-    assert.equal(template.filename, analyticsTemplateFilename(type));
-    assert.equal(template.datasetType, type);
-    assert.equal(template.label, ANALYTICS_TEMPLATE_LABELS[type]);
+    const spec = buildAnalyticsTemplateSpec(type, NOW);
+    assert.equal(spec.filename, analyticsTemplateFilename(type));
+    assert.equal(spec.type, type);
+    assert.equal(spec.label, ANALYTICS_TEMPLATE_LABELS[type]);
+    assert.ok(spec.rows.length > 1, `${type}: template punya header + baris contoh`);
 
-    const workbook = XLSX.read(template.buffer, { type: "array", cellDates: true });
-    assert.deepEqual(workbook.SheetNames, ["Data", "Petunjuk"], `${type}: sheet pertama Data, kedua Petunjuk`);
-
-    const dataSheet = workbook.Sheets.Data;
-    const rows = XLSX.utils.sheet_to_json(dataSheet, { header: 1, defval: null, raw: true }) as AnalyticsCell[][];
-    const result = analyzeRows(rows, undefined, NOW);
+    const result = analyzeRows(spec.rows, undefined, NOW);
     assert.equal(result.dataset_type, type, `${type}: jenis dataset dikenali dari header template`);
     assert.ok(result.flagged.length > 0, `${type}: baris contoh harus memicu minimal satu red flag`);
 
-    const guideSheet = workbook.Sheets.Petunjuk;
-    const guideText = XLSX.utils.sheet_to_json(guideSheet, { header: 1, defval: "", raw: false })
-      .flat().join(" ");
+    const guideText = spec.guide.flat().join(" ");
     assert.match(guideText, /Petunjuk Pengisian/);
+    assert.match(guideText, /Template/);
   }
 });
 

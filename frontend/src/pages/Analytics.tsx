@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, apiDownload, apiUpload } from "../lib/api";
+import { api } from "../lib/api";
 import { notify } from "../lib/toast";
 import { isReadOnly } from "../lib/roles";
+import { readFirstSheetRows, saveTemplateWorkbook } from "../lib/findingsImport";
 import type { User } from "../types";
 import EmptyState from "../components/EmptyState";
 
@@ -59,11 +60,10 @@ export default function Analytics({ user }: { user: User }) {
     if (downloadingType) return;
     setDownloadingType(type);
     try {
-      await apiDownload(
-        `/api/analytics/template?type=${encodeURIComponent(type)}`,
-        `template-analitik-${type}.xlsx`,
-        ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"]
+      const res = await api<{ data: { filename: string; rows: string[][]; guide: string[][] } }>(
+        `/api/analytics/template?type=${encodeURIComponent(type)}`
       );
+      await saveTemplateWorkbook(res.data.rows, res.data.guide, res.data.filename);
       notify.success(`Template ${DATASET_LABELS[type] || type} berhasil diunduh`);
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal mengunduh template");
@@ -90,10 +90,17 @@ export default function Analytics({ user }: { user: User }) {
     if (!file || busy) return;
     setBusy(true);
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      if (threshold.trim()) formData.append("threshold", threshold.trim());
-      const res = await apiUpload<AnalyticsResult & { message?: string }>("/api/analytics/import", formData);
+      // Parsing Excel/CSV di browser; Worker hanya menerima baris JSON.
+      const { rows, sheetName } = await readFirstSheetRows(new Uint8Array(await file.arrayBuffer()), file.name);
+      const res = await api<AnalyticsResult & { message?: string }>("/api/analytics/import", {
+        method: "POST",
+        body: JSON.stringify({
+          rows,
+          file_name: file.name,
+          sheet_name: sheetName,
+          threshold: threshold.trim() || undefined,
+        }),
+      });
       setResult(res);
       setImportId(res.id ?? null);
       setCreatedFlags(new Set());
@@ -182,7 +189,7 @@ export default function Analytics({ user }: { user: User }) {
               <input
                 id="analytics-file"
                 type="file"
-                accept=".xlsx,.xls,.csv"
+                accept=".xlsx,.csv"
                 className="field"
                 onChange={(e) => {
                   const picked = e.target.files?.[0] || null;

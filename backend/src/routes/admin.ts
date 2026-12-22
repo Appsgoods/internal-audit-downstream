@@ -12,6 +12,7 @@ import { parseCsvText } from "../lib/csv";
 import { deleteDemoData, generateTempPassword, getDemoStatus, resetCompanyData, seedDemo } from "../lib/demo";
 import { restoreBackup } from "../lib/restore";
 import { CACHE_KEYS, cacheDelete } from "../lib/cache";
+import { dashboardStatsStatement } from "../lib/dashboard-stats";
 
 const app = new Hono<Env>();
 
@@ -271,6 +272,7 @@ app.post("/findings/archive-all", async (c) => {
        WHERE archived_at IS NULL AND finding_id IN (SELECT id FROM findings WHERE archived_at IS NULL AND is_demo = 0)`
     ).bind(now, now),
     c.env.DB.prepare("UPDATE findings SET archived_at = ?, updated_at = ? WHERE archived_at IS NULL AND is_demo = 0").bind(now, now),
+    dashboardStatsStatement(c.env.DB, 0),
   ]);
   await writeLog(c.env.DB, user, "ARCHIVE_ALL_FINDINGS", `Mengarsipkan semua temuan aktif (${archived} temuan beserta action plan-nya)`);
   return c.json({ message: `Berhasil mengarsipkan ${archived} temuan aktif`, archived });

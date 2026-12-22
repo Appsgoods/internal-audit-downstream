@@ -98,9 +98,9 @@ app.post("/login", async (c) => {
   const lockedUntil = nextCount >= MAX_FAILED
     ? new Date(now.getTime() + LOCK_MINUTES * 60000).toISOString() : null;
   await c.env.DB.prepare(
-    `INSERT INTO login_attempts_v2 (key, failed_count, locked_until) VALUES (?, ?, ?)
-     ON CONFLICT(key) DO UPDATE SET failed_count = excluded.failed_count, locked_until = excluded.locked_until`
-  ).bind(attemptKey, nextCount, lockedUntil).run();
+    `INSERT INTO login_attempts_v2 (key, failed_count, locked_until, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET failed_count = excluded.failed_count, locked_until = excluded.locked_until, updated_at = excluded.updated_at`
+  ).bind(attemptKey, nextCount, lockedUntil, nowIso).run();
   return c.json({ message: lockedUntil
     ? `Terlalu banyak percobaan gagal. Akun dikunci ${LOCK_MINUTES} menit.`
     : "Email atau password salah" }, lockedUntil ? 429 : 401);
@@ -153,15 +153,15 @@ app.post("/register", async (c) => {
   ).bind(countKey).first<{ failed_count: number }>();
   const nextReg = (regAttempt?.failed_count ?? 0) + 1;
   await c.env.DB.prepare(
-    `INSERT INTO login_attempts_v2 (key, failed_count, locked_until) VALUES (?, ?, NULL)
-     ON CONFLICT(key) DO UPDATE SET failed_count = excluded.failed_count`
-  ).bind(countKey, nextReg).run();
+    `INSERT INTO login_attempts_v2 (key, failed_count, locked_until, updated_at) VALUES (?, ?, NULL, ?)
+     ON CONFLICT(key) DO UPDATE SET failed_count = excluded.failed_count, updated_at = excluded.updated_at`
+  ).bind(countKey, nextReg, nowIso).run();
   if (nextReg >= 10) {
     const lockedUntil = new Date(now.getTime() + 10 * 60000).toISOString();
     await c.env.DB.prepare(
-      `INSERT INTO login_attempts_v2 (key, failed_count, locked_until) VALUES (?, ?, ?)
-       ON CONFLICT(key) DO UPDATE SET failed_count = excluded.failed_count, locked_until = excluded.locked_until`
-    ).bind(lockKey, nextReg, lockedUntil).run();
+      `INSERT INTO login_attempts_v2 (key, failed_count, locked_until, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET failed_count = excluded.failed_count, locked_until = excluded.locked_until, updated_at = excluded.updated_at`
+    ).bind(lockKey, nextReg, lockedUntil, nowIso).run();
     return c.json({ message: "Terlalu banyak percobaan pendaftaran. Coba lagi dalam 10 menit." }, 429);
   }
 

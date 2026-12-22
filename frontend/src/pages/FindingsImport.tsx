@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type DragEvent } from "react";
 import { Link } from "react-router-dom";
-import { apiUploadWithBody } from "../lib/api";
+import { apiJsonWithBody } from "../lib/api";
 import { notify } from "../lib/toast";
 import AppIcon from "../components/icons";
 import {
@@ -9,6 +9,7 @@ import {
   downloadImportTemplate,
   parseImportWorkbook,
   rowValuesAt,
+  serializeRowsForServer,
   type ImportErrorRow,
   type ParsedImport,
 } from "../lib/findingsImport";
@@ -122,7 +123,7 @@ export default function FindingsImport({ user }: { user: User }) {
     setParsing(true);
     try {
       const bytes = new Uint8Array(await candidate.arrayBuffer());
-      setParsed(parseImportWorkbook(bytes));
+      setParsed(await parseImportWorkbook(bytes, candidate.name));
     } catch (e) {
       setParseError(e instanceof Error ? e.message : "File tidak dapat dibaca.");
     } finally {
@@ -147,13 +148,15 @@ export default function FindingsImport({ user }: { user: User }) {
   }
 
   async function handleImport() {
-    if (!file || uploading) return;
+    if (!file || !parsed || uploading) return;
     setUploading(true);
     setResult(null);
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      const res = await apiUploadWithBody<BackendImportBody>("/api/findings/import", formData);
+      const res = await apiJsonWithBody<BackendImportBody>("/api/findings/import", {
+        file_name: file.name,
+        sheet_name: parsed.sheetName,
+        rows: serializeRowsForServer(parsed.rawRows),
+      });
       const body = res.body;
       const errors = body?.errors ?? [];
       const failedRows = new Set(errors.map((e) => e.row)).size;
@@ -220,7 +223,7 @@ export default function FindingsImport({ user }: { user: User }) {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => downloadImportTemplate(branding.app_name)}
+            onClick={() => void downloadImportTemplate(branding.app_name)}
             className="btn-secondary px-4"
           >
             Unduh Template
@@ -453,7 +456,7 @@ export default function FindingsImport({ user }: { user: User }) {
               {result.failed > 0 && (
                 <button
                   type="button"
-                  onClick={() => downloadFailedRows(result.errors, parsed)}
+                  onClick={() => void downloadFailedRows(result.errors, parsed)}
                   className="btn-danger px-4"
                 >
                   Unduh Hasil Gagal (Excel)

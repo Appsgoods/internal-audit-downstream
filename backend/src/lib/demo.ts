@@ -2,6 +2,7 @@ import { hashPassword } from "./password";
 import { writeLog } from "./audit";
 import { createNotification } from "./notifications";
 import { deriveFindingStatus } from "./finding-status";
+import { dashboardStatsStatement } from "./dashboard-stats";
 
 // Mode Demo Portofolio: data contoh fiktif yang terpisah dari data asli
 // (penanda is_demo pada findings/users). Sengaja memakai namaPT fiktif dan
@@ -438,6 +439,7 @@ export async function seedDemo(
       );
     }
   }
+  statements.push(dashboardStatsStatement(db, 1));
   await db.batch(statements);
 
   // Notifikasi contoh agar lonceng dan daftar notifikasi terlihat hidup.
@@ -561,19 +563,22 @@ export async function deleteDemoData(
   const usersRow = await db.prepare(`SELECT COUNT(*) AS n FROM users WHERE is_demo = 1`).first<{ n: number }>();
 
   // Kumpulkan seluruh objek R2 milik demo SEBELUM baris database dihapus.
-  const [evidenceRows, signedRows, userSigRows, reportRows] = await Promise.all([
+  const [evidenceRows, signedRows, userSigRows, reportRows, versionRows] = await Promise.all([
     db.prepare(`SELECT r2_key FROM evidence_files
       WHERE finding_id IN ${demoFindings} OR action_plan_id IN ${demoPlans} OR uploaded_by IN ${demoUsers}`).all<{ r2_key: string }>(),
     db.prepare(`SELECT signature_key FROM signature_signers
       WHERE (document_id IN ${demoSignatureDocs} OR user_id IN ${demoUsers}) AND signature_key IS NOT NULL`).all<{ signature_key: string }>(),
     db.prepare(`SELECT r2_key FROM user_signatures WHERE user_id IN ${demoUsers}`).all<{ r2_key: string }>(),
     db.prepare(`SELECT findings_json FROM audit_reports WHERE id IN ${demoReports}`).all<{ findings_json: string }>(),
+    db.prepare(`SELECT snapshot_r2_key FROM finding_versions
+      WHERE snapshot_r2_key IS NOT NULL AND (finding_id IN ${demoFindings} OR changed_by IN ${demoUsers})`).all<{ snapshot_r2_key: string }>(),
   ]);
   const r2Keys = [...new Set([
     ...(evidenceRows.results ?? []).map((row) => row.r2_key),
     ...(signedRows.results ?? []).map((row) => row.signature_key),
     ...(userSigRows.results ?? []).map((row) => row.r2_key),
     ...(reportRows.results ?? []).flatMap((row) => collectReportPhotoKeys(row.findings_json)),
+    ...(versionRows.results ?? []).map((row) => row.snapshot_r2_key),
   ])];
   await deleteR2Objects(bucket, r2Keys);
 
@@ -627,6 +632,8 @@ export async function deleteDemoData(
     db.prepare(`DELETE FROM password_reset_tokens WHERE user_id IN ${demoUsers}`),
     db.prepare("DELETE FROM login_attempts_v2 WHERE key LIKE '%demo@portofolio.local%'"),
     db.prepare(`DELETE FROM users WHERE is_demo = 1`),
+    dashboardStatsStatement(db, 1),
+    dashboardStatsStatement(db, 0),
   ]);
 
   await setDemoMode(db, { active: false }, actor.id);
@@ -659,10 +666,13 @@ export async function resetCompanyData(
   const reportRows = await db.prepare("SELECT findings_json FROM audit_reports")
     .all<{ findings_json: string }>();
   const reportPhotoKeys = (reportRows.results ?? []).flatMap((row) => collectReportPhotoKeys(row.findings_json));
+  const versionRows = await db.prepare("SELECT snapshot_r2_key FROM finding_versions WHERE snapshot_r2_key IS NOT NULL")
+    .all<{ snapshot_r2_key: string }>();
   await deleteR2Objects(bucket, [
     ...(evidence.results ?? []).map((r) => r.r2_key),
     ...(signedShots.results ?? []).map((r) => r.signature_key),
     ...reportPhotoKeys,
+    ...(versionRows.results ?? []).map((r) => r.snapshot_r2_key),
   ]);
   // Hanya data audit operasional yang dihapus. Pengguna asli, master data,
   // branding/pengaturan, dan jejak audit dipertahankan.
@@ -691,6 +701,8 @@ export async function resetCompanyData(
     db.prepare("DELETE FROM audit_pkpt"),
     db.prepare("DELETE FROM audit_universe"),
     db.prepare("DELETE FROM analytics_imports"),
+    dashboardStatsStatement(db, 0),
+    dashboardStatsStatement(db, 1),
   ]);
   await setDemoMode(db, { active: false }, actor.id);
   await writeLog(db, actor, "COMPANY_DATA_RESET",

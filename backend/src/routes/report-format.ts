@@ -17,6 +17,7 @@ import { sha256Hex } from "../lib/signatures";
 import { getSafeUploadExtension, isValidDate, validateUploadFileName, validateUploadSignature } from "../lib/validation";
 import { createNotification } from "../lib/notifications";
 import { canAccessCreatorWorld, demoColumnCondition, demoCreatorCondition, isDemoActor } from "../lib/demo-scope";
+import { dashboardStatsStatement } from "../lib/dashboard-stats";
 
 const app = new Hono<Env>();
 
@@ -435,6 +436,7 @@ app.post("/reports/:id/finalize", allow("Admin", "Auditor"), async (c) => {
   await c.env.DB.prepare(
     "UPDATE audit_reports SET findings_json = ?, status = 'final', document_hash = ?, locked_at = ?, updated_at = ? WHERE id = ?"
   ).bind(JSON.stringify(payload.findings), documentHash, now, now, row.id).run();
+  await dashboardStatsStatement(c.env.DB, reportDemo).run();
   await writeLog(c.env.DB, user, "REPORT_FINALIZED",
     `Finalisasi report ${payload.header.nomor_laporan || row.id}: ${payload.findings.length} temuan, ${createdFindings} temuan baru, ${createdPlans} action plan followup. Hash ${documentHash.slice(0, 16)}…`);
   return c.json({

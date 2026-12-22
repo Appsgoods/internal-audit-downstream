@@ -1,11 +1,10 @@
 import { Hono } from "hono";
-import * as XLSX from "xlsx";
 import type { Env } from "../middleware/auth";
 import { writeLog } from "../lib/audit";
 import { createNotification } from "../lib/notifications";
 import { hashPassword } from "../lib/password";
-import { MAX_UPLOAD_BYTES } from "../lib/validation";
 import { isDemoActor } from "../lib/demo-scope";
+import { dashboardStatsStatement } from "../lib/dashboard-stats";
 import {
   buildColumnMap,
   cellText,
@@ -28,23 +27,6 @@ import {
 } from "../lib/findings-import";
 
 const app = new Hono<Env>();
-
-/** Isi sel kosong di dalam rentang merged dari nilai pojok kiri atasnya,
- *  sehingga judul/no. laporan yang tergabung terbaca di setiap baris kelompoknya. */
-function applyMergedCells(aoa: RawCell[][], merges: XLSX.Range[] | undefined): RawCell[][] {
-  if (!merges || merges.length === 0) return aoa;
-  for (const range of merges) {
-    const topLeft = aoa[range.s.r]?.[range.s.c];
-    if (topLeft === null || topLeft === undefined || topLeft === "") continue;
-    for (let r = range.s.r; r <= range.e.r; r++) {
-      if (!aoa[r]) aoa[r] = [];
-      for (let c = range.s.c; c <= range.e.c; c++) {
-        if (aoa[r][c] === null || aoa[r][c] === undefined || aoa[r][c] === "") aoa[r][c] = topLeft;
-      }
-    }
-  }
-  return aoa;
-}
 
 /** Akun penampung plan tanpa PIC dikenal: nonaktif (tidak bisa login), tidak tampil
  *  di pilihan PIC (semua pemilih mensyaratkan is_active = 1). Dibuat sekali saat
@@ -158,90 +140,50 @@ app.post("/", async (c) => {
     return c.json({ message: "Akun demo tidak dapat mengimpor temuan. Data demo sudah disiapkan otomatis." }, 403);
   }
 
-  const body = await c.req.parseBody().catch(() => null);
-  let file: File | undefined;
-  const candidate = body?.file;
-  if (candidate instanceof File) file = candidate;
-  if (!file && body) {
-    file = Object.values(body).find((v): v is File => v instanceof File);
+  // Parsing Excel/CSV dilakukan di browser; Worker hanya menerima baris JSON
+  // yang sudah dinormalisasi sehingga tidak ada XLSX di jalur CPU Worker.
+  const body = await c.req.json<any>().catch(() => null);
+  const rawRows: unknown = body?.rows;
+  if (!Array.isArray(rawRows) || rawRows.length === 0) {
+    return c.json({ message: "Data baris wajib dikirim sebagai JSON { rows, file_name } (hasil parsing di browser)" }, 400);
   }
-  if (!file) return c.json({ message: "Field file wajib diisi (multipart/form-data)" }, 400);
+  if (rawRows.length > 20000) return c.json({ message: "Terlalu banyak baris (maksimal 20.000)" }, 413);
+  const fileName = String(body?.file_name || "import.xlsx").replace(/[\r\n"]/g, "_").slice(0, 200) || "file";
+  const sheetName = String(body?.sheet_name || "Upload").replace(/[\r\n]/g, " ").slice(0, 80) || "Upload";
 
-  const fileName = file.name.replace(/[\r\n"]/g, "_").slice(0, 200) || "file";
-  const lowerName = fileName.toLowerCase();
-  const isXlsx = lowerName.endsWith(".xlsx");
-  const isCsv = lowerName.endsWith(".csv");
-  if (!isXlsx && !isCsv) {
-    return c.json({ message: "Hanya file .xlsx atau .csv yang diizinkan" }, 400);
-  }
-  if (file.size <= 0) return c.json({ message: "File kosong" }, 400);
-  if (file.size > MAX_UPLOAD_BYTES) {
-    return c.json({ message: "Ukuran file maksimal 10MB" }, 413);
-  }
-
-  const buffer = await file.arrayBuffer();
-  const bytes = new Uint8Array(buffer);
-  if (bytes.byteLength !== file.size || bytes.byteLength > MAX_UPLOAD_BYTES) {
-    return c.json({ message: "Ukuran file tidak valid" }, 400);
-  }
-  if (isXlsx && !(bytes[0] === 0x50 && bytes[1] === 0x4b)) {
-    return c.json({ message: "File .xlsx tidak valid" }, 400);
-  }
-  if (isCsv) {
-    try {
-      new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
-    } catch {
-      return c.json({ message: "File .csv harus berupa teks UTF-8 yang valid" }, 400);
-    }
+  // Normalisasi sel: JSON hanya membawa primitif; objek/tanggal serial jadi teks.
+  const aoa: RawCell[][] = rawRows.map((row) =>
+    Array.isArray(row)
+      ? row.map((cell) => {
+          if (cell === null || typeof cell === "string" || typeof cell === "number" || typeof cell === "boolean") return cell;
+          return cell === undefined ? null : String(cell);
+        })
+      : []
+  );
+  const totalCells = aoa.reduce((sum, row) => sum + row.length, 0);
+  if (totalCells > 400000) return c.json({ message: "Ukuran data import terlalu besar" }, 413);
+  if (!aoa.some((row) => row.some((cell) => String(cell ?? "").trim() !== ""))) {
+    return c.json({ message: "File kosong" }, 400);
   }
 
-  // Baca workbook dan pilih sheet yang memuat baris header penanda.
-  let sheetName = "";
-  let headerRowIndex = -1;
-  let effectiveHeaderIndex = -1;
-  let columnMap: ColumnMap = {};
-  let dataRows: RawCell[][] = [];
-  try {
-    const workbook = XLSX.read(bytes, { type: "array", cellDates: true });
-    let bestScore = -1;
-    for (const name of workbook.SheetNames) {
-      const sheet = workbook.Sheets[name];
-      if (!sheet) continue;
-      const aoa = applyMergedCells(XLSX.utils.sheet_to_json(sheet, { header: 1, defval: null, raw: true }) as RawCell[][], sheet["!merges"]);
-      const markerIndex = findHeaderRow(aoa);
-      if (markerIndex < 0) continue;
-
-      // Baris penanda bisa saja baris grup dan baris header asli tepat di bawahnya:
-      // pakai baris dengan kolom terpetakan terbanyak sebagai header efektif,
-      // baris lainnya tetap jadi cadangan pemetaan.
-      const markerMap = buildColumnMap([aoa[markerIndex] ?? []]);
-      const nextMap = aoa[markerIndex + 1] ? buildColumnMap([aoa[markerIndex + 1]]) : {};
-      const nextWins = countMappedFields(nextMap) > countMappedFields(markerMap);
-      const effectiveIndex = nextWins ? markerIndex + 1 : markerIndex;
-      const merged = nextWins
-        ? buildColumnMap([aoa[effectiveIndex] ?? [], aoa[markerIndex] ?? []])
-        : buildColumnMap([aoa[markerIndex] ?? [], aoa[markerIndex + 1] ?? []]);
-      const score = countMappedFields(merged);
-      if (score > bestScore) {
-        bestScore = score;
-        sheetName = name;
-        headerRowIndex = markerIndex;
-        effectiveHeaderIndex = effectiveIndex;
-        columnMap = merged;
-        dataRows = aoa.slice(effectiveIndex + 1);
-      }
-    }
-  } catch (error) {
-    console.error("Import parse failed:", error);
-    return c.json({ message: "File tidak dapat dibaca. Pastikan file .xlsx/.csv tidak rusak." }, 400);
-  }
-
+  const headerRowIndex = findHeaderRow(aoa);
   if (headerRowIndex < 0) {
     return c.json(
       { message: 'Baris header tidak ditemukan. File harus memuat kolom "No. dan Judul Temuan Audit" pada baris header.' },
       400
     );
   }
+  // Baris penanda bisa saja baris grup dan baris header asli tepat di bawahnya:
+  // pakai baris dengan kolom terpetakan terbanyak sebagai header efektif,
+  // baris lainnya tetap jadi cadangan pemetaan.
+  const markerMap = buildColumnMap([aoa[headerRowIndex] ?? []]);
+  const nextMap = aoa[headerRowIndex + 1] ? buildColumnMap([aoa[headerRowIndex + 1]]) : {};
+  const nextWins = countMappedFields(nextMap) > countMappedFields(markerMap);
+  const effectiveHeaderIndex = nextWins ? headerRowIndex + 1 : headerRowIndex;
+  const columnMap: ColumnMap = nextWins
+    ? buildColumnMap([aoa[effectiveHeaderIndex] ?? [], aoa[headerRowIndex] ?? []])
+    : buildColumnMap([aoa[headerRowIndex] ?? [], aoa[headerRowIndex + 1] ?? []]);
+  const dataRows: RawCell[][] = aoa.slice(effectiveHeaderIndex + 1);
 
   const headerRowNumber = headerRowIndex + 1;
   const errors: RowError[] = [];
@@ -678,6 +620,7 @@ app.post("/", async (c) => {
     `Import massal temuan ${fileName}: ${created} dibuat, ${updated} diperbarui, ${plansCreated} action plan dibuat dari ${totalRows} baris data (sheet "${sheetName}", baris header ${headerRowNumber})`,
     null
   ));
+  statements.push(dashboardStatsStatement(db, 0));
 
   try {
     const results = await db.batch(statements);
