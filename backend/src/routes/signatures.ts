@@ -246,7 +246,7 @@ app.put("/me/pin", async (c) => {
 app.get("/signers-candidates", writeRoles, async (c) => {
   const user = c.get("user");
   const rows = await c.env.DB.prepare(
-    `SELECT id, nama, email, role, departemen, jabatan, access_mode FROM users
+    `SELECT id, nama, email, role, departemen, jabatan, access_mode, job_level FROM users
      WHERE is_active = 1 AND is_demo = ? ORDER BY nama ASC LIMIT 500`
   ).bind(demoFlag(user)).all();
   return c.json({ data: rows.results });

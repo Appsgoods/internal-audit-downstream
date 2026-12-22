@@ -43,6 +43,8 @@ export type ReportFinding = {
 
 export type ReportSignature = {
   id?: string;
+  signer_user_id?: string | null;
+  sign_order?: number;
   signer_name: string;
   signer_role: string;
   status: string;

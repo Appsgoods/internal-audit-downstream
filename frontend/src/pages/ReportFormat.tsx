@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, apiFetchBlob, apiUpload } from "../lib/api";
 import { notify } from "../lib/toast";
+import { fmtDateTime } from "../lib/format";
 import { printHtmlDocument } from "../lib/printHtml";
 import { REPORT_CSS, buildReportPages, type ReportContext, type ReportOptions, type ReportSignature } from "../lib/reportHtml";
 import {
@@ -18,7 +19,7 @@ import EmptyState from "../components/EmptyState";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { Spinner } from "../components/icons";
 
-type Candidate = { id: string; nama: string; role: string; jabatan?: string | null; departemen?: string | null };
+type Candidate = { id: string; nama: string; role: string; jabatan?: string | null; departemen?: string | null; job_level?: string | null };
 type SavedReport = ReportSummary & { header: ReportOptions; findings: ReportFindingData[]; followups: ReportFollowup[] };
 
 const EMPTY_OPTIONS: ReportOptions = {
@@ -90,6 +91,7 @@ export default function ReportFormat({ user }: { user: User }) {
   const [reportVersion, setReportVersion] = useState(0);
   const [reportHash, setReportHash] = useState<string | null>(null);
   const [signatures, setSignatures] = useState<ReportSignature[]>([]);
+  const [signatureBusy, setSignatureBusy] = useState<string | null>(null);
   const [followups, setFollowups] = useState<ReportFollowup[]>([]);
   const [busy, setBusy] = useState(false);
   const [confirmAction, setConfirmAction] = useState<null | "finalize" | "delete">(null);
@@ -169,17 +171,20 @@ export default function ReportFormat({ user }: { user: User }) {
   }, [loadContext]);
 
   // Blok TTD laporan diambil dari document_signatures (bukan diketik manual).
-  useEffect(() => {
+  const loadSignatures = useCallback(async () => {
     if (!reportId) {
       setSignatures([]);
       return;
     }
-    let active = true;
-    api<{ data: ReportSignature[] }>(`/api/signatures/entity/laporan/${reportId}`)
-      .then((res) => { if (active) setSignatures(res.data ?? []); })
-      .catch(() => { if (active) setSignatures([]); });
-    return () => { active = false; };
+    try {
+      const res = await api<{ data: ReportSignature[] }>(`/api/signatures/entity/laporan/${reportId}`);
+      setSignatures(res.data ?? []);
+    } catch {
+      setSignatures([]);
+    }
   }, [reportId]);
+
+  useEffect(() => { void loadSignatures(); }, [loadSignatures]);
 
   async function resolvePhoto(key: string) {
     if (!key || photoUrls[key]) return;
@@ -342,6 +347,54 @@ export default function ReportFormat({ user }: { user: User }) {
       : f)));
   }
 
+  const nextPendingOrder = signatures
+    .filter((sig) => sig.status === "pending")
+    .reduce((min, sig) => Math.min(min, sig.sign_order ?? 1), Number.POSITIVE_INFINITY);
+  const hasPendingSignature = signatures.some((sig) => sig.status === "pending");
+
+  async function requestReportSignatures() {
+    if (!reportId || signatureBusy) return;
+    setSignatureBusy("request");
+    try {
+      const signers: Array<{ user_id?: string; signer_name?: string; signer_role?: string; signature_method?: string }> = [];
+      const seen = new Set<string>();
+      const pushUser = (candidate: Candidate | null | undefined, roleLabel: string) => {
+        if (!candidate || seen.has(candidate.id)) return;
+        seen.add(candidate.id);
+        signers.push({ user_id: candidate.id, signer_role: roleLabel });
+      };
+      // Urutan otomatis mengikuti hierarki laporan: prepared → reviewed → approved → received.
+      pushUser({ id: user.id, nama: user.nama, role: user.role, job_level: user.job_level }, "Prepared by");
+      pushUser(candidates.find((c) => c.job_level === "supervisor"), "Reviewed by");
+      pushUser(candidates.find((c) => c.job_level === "manager"), "Approved by");
+      signers.push({ signer_name: "PIC/Manajemen", signer_role: "Received by", signature_method: "otp_email" });
+      const res = await api<{ message?: string }>("/api/signatures/request", {
+        method: "POST",
+        body: JSON.stringify({ entity_type: "laporan", entity_id: reportId, document_version: reportVersion, signers }),
+      });
+      notify.success(res.message || "Permintaan TTD laporan dibuat");
+      await loadSignatures();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal mengajukan TTD laporan");
+    } finally {
+      setSignatureBusy(null);
+    }
+  }
+
+  async function signReportSignature(id: string) {
+    if (signatureBusy) return;
+    setSignatureBusy(id);
+    try {
+      await api(`/api/signatures/${id}/sign`, { method: "POST", body: JSON.stringify({}) });
+      notify.success("TTD laporan tercatat");
+      await loadSignatures();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal mencatat TTD laporan");
+    } finally {
+      setSignatureBusy(null);
+    }
+  }
+
   const previewCtx = context
     ? {
         ...draftToContext(context, { header: options, findings }, (key) => photoUrls[key]),
@@ -403,6 +456,58 @@ export default function ReportFormat({ user }: { user: User }) {
             <button type="button" className="btn-danger px-3" disabled={busy} onClick={() => setConfirmAction("delete")}>Hapus Draft</button>
           )}
         </div>
+
+        {reportId && (
+          <div className="mt-4 rounded-xl border border-teal-700/20 bg-teal-50/40 p-4" aria-label="Tanda tangan laporan">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-800">Tanda Tangan Laporan</h3>
+                <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-slate-600">
+                  Urutan otomatis: Prepared by → Reviewed by → Approved by → Received by. Hanya giliran aktif
+                  yang dapat menandatangani; setelah TTD, giliran berpindah dan notifikasi dikirim ke penandatangan berikutnya.
+                </p>
+              </div>
+              {user.role !== "PIC" && (
+                <button type="button" className="btn-secondary px-3" disabled={signatureBusy !== null || hasPendingSignature} onClick={() => void requestReportSignatures()}>
+                  {signatureBusy === "request" ? "Menyiapkan…" : hasPendingSignature ? "TTD Berjalan" : "Ajukan TTD Berjenjang"}
+                </button>
+              )}
+            </div>
+            {signatures.length === 0 ? (
+              <p className="mt-2 text-xs italic text-slate-500">Belum ada permintaan TTD untuk laporan ini.</p>
+            ) : (
+              <ul className="mt-2 divide-y divide-slate-900/10">
+                {signatures.map((sig) => {
+                  const isTurn = sig.status === "pending" && (sig.sign_order ?? 1) === nextPendingOrder;
+                  return (
+                    <li key={sig.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-800">
+                          {sig.sign_order ?? 1}. {sig.signer_role} — {sig.signer_name}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {sig.status === "signed" ? "✓ Ditandatangani" : sig.status === "rejected" ? "✕ Ditolak" : "… Menunggu"}
+                          {sig.signed_at ? ` · ${fmtDateTime(sig.signed_at)}` : ""}
+                          {sig.acting_as ? ` · Acting ${sig.acting_as}` : ""}
+                          {sig.signature_method ? ` · ${sig.signature_method}` : ""}
+                        </p>
+                        {sig.note && <p className="text-xs text-slate-600">{sig.note}</p>}
+                      </div>
+                      {isTurn && sig.signer_user_id === user.id && (
+                        <button type="button" className="btn-primary px-3" disabled={signatureBusy !== null} onClick={() => sig.id && void signReportSignature(sig.id)}>
+                          {signatureBusy === sig.id ? "Menyimpan…" : "Tandatangani"}
+                        </button>
+                      )}
+                      {isTurn && sig.signer_user_id !== user.id && (
+                        <span className="text-xs italic text-slate-500">Menunggu {sig.signer_name}</span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
 
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <div className="sm:col-span-2 lg:col-span-1">
