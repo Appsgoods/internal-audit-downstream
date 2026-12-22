@@ -225,3 +225,27 @@ test("footer sidebar tetap memakai creator/branding footer dari pengaturan", () 
   const layout = read("src/components/Layout.tsx");
   assert.match(layout, /branding\.footer_text/);
 });
+
+test("Profil Auditor dapat diedit Auditor sendiri, tetapi bukan akun demo/read-only", () => {
+  const page = read("src/pages/AuditorProfile.tsx");
+  assert.match(page, /user\.is_demo !== 1/);
+  assert.match(page, /role === "Auditor"/);
+  assert.match(page, /isReadOnly\(user\)/);
+  const form = read("src/components/AuditorProfileForm.tsx");
+  assert.match(form, /\/api\/settings\/auditor-profile/);
+  assert.match(form, /method: "PUT"/);
+});
+
+test("halaman Analitik menyediakan unduh template Excel per jenis", () => {
+  const analytics = read("src/pages/Analytics.tsx");
+  assert.match(analytics, /\/api\/analytics\/template/);
+  assert.match(analytics, /apiDownload/);
+  assert.match(analytics, /TEMPLATE_TYPES/);
+});
+
+test("panel demo menampilkan status artefak dan reset akun/data demo", () => {
+  const cards = read("src/components/AdminPortableCards.tsx");
+  assert.match(cards, /\/api\/admin\/demo\/status/);
+  assert.match(cards, /has_artifacts/);
+  assert.match(cards, /Reset Akun &(amp;)? Data Demo/);
+});

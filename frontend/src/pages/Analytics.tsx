@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, apiUpload } from "../lib/api";
+import { api, apiDownload, apiUpload } from "../lib/api";
 import { notify } from "../lib/toast";
 import { isReadOnly } from "../lib/roles";
 import type { User } from "../types";
@@ -33,6 +33,8 @@ const DATASET_LABELS: Record<string, string> = {
   tidak_dikenali: "Tidak Dikenali",
 };
 
+const TEMPLATE_TYPES = ["lembur", "ar_overdue", "selisih_persediaan", "sales_anomali"] as const;
+
 /**
  * Data Analytics sederhana: unggah Excel/CSV (lembur, AR, persediaan, sales),
  * baris janggal ditandai dengan alasannya, dan tiap flag bisa diubah menjadi
@@ -51,6 +53,24 @@ export default function Analytics({ user }: { user: User }) {
   const [findingTarget, setFindingTarget] = useState(() => new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10));
   const [createdFlags, setCreatedFlags] = useState<Set<number>>(new Set());
   const [creatingIndex, setCreatingIndex] = useState<number | null>(null);
+  const [downloadingType, setDownloadingType] = useState<string | null>(null);
+
+  async function downloadTemplate(type: string) {
+    if (downloadingType) return;
+    setDownloadingType(type);
+    try {
+      await apiDownload(
+        `/api/analytics/template?type=${encodeURIComponent(type)}`,
+        `template-analitik-${type}.xlsx`,
+        ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"]
+      );
+      notify.success(`Template ${DATASET_LABELS[type] || type} berhasil diunduh`);
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal mengunduh template");
+    } finally {
+      setDownloadingType(null);
+    }
+  }
 
   const loadHistory = useCallback(async () => {
     try {
@@ -133,6 +153,27 @@ export default function Analytics({ user }: { user: User }) {
           selisih stok sistem vs fisik, serta nilai penjualan outlier. Jenis data terdeteksi otomatis dari nama kolom
           (contoh kolom: <em>jam lembur</em>, <em>jatuh tempo + sisa piutang</em>, <em>stok sistem/fisik atau selisih</em>, <em>penjualan + nilai</em>).
         </p>
+
+        <div className="mt-4 rounded-xl border border-teal-700/20 bg-teal-50/40 p-4">
+          <h3 className="text-sm font-bold text-slate-800">Unduh Template Excel</h3>
+          <p className="mt-1 text-xs leading-relaxed text-slate-600">
+            Template berisi header kolom yang dikenali aplikasi, contoh baris yang memicu red flag, dan sheet
+            Petunjuk. Isi dengan data asli (atau ganti baris contoh) lalu unggah di bawah.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {TEMPLATE_TYPES.map((type) => (
+              <button
+                key={type}
+                type="button"
+                className="btn-secondary px-3"
+                disabled={downloadingType !== null}
+                onClick={() => void downloadTemplate(type)}
+              >
+                {downloadingType === type ? "Mengunduh…" : `Template ${DATASET_LABELS[type]}`}
+              </button>
+            ))}
+          </div>
+        </div>
 
         {canEdit ? (
           <div className="mt-4 grid gap-3 rounded-xl border border-slate-900/10 bg-slate-900/[0.02] p-4 sm:grid-cols-[minmax(0,1fr)_160px_auto] sm:items-end">

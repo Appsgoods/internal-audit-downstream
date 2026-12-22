@@ -165,7 +165,7 @@ async function createDeadlineNotifications(db: D1Database, nowIso: string) {
     SELECT ap.id, ap.finding_id, ap.pic_id, ap.target_tanggal, f.judul, f.nomor
     FROM action_plans ap
     JOIN findings f ON f.id = ap.finding_id
-    WHERE ap.archived_at IS NULL AND f.archived_at IS NULL
+    WHERE ap.archived_at IS NULL AND f.archived_at IS NULL AND f.is_demo = 0
       AND ap.status != 'Terverifikasi'
       AND (ap.target_tanggal < ? OR ap.target_tanggal <= ?)
   `).bind(today, soon).all<{ id: string; finding_id: string; pic_id: string; target_tanggal: string; judul: string; nomor: string }>();
@@ -173,7 +173,7 @@ async function createDeadlineNotifications(db: D1Database, nowIso: string) {
   // Eskalasi overdue: selain PIC yang bersangkutan, Admin & Auditor aktif juga diberi
   // tahu agar keterlambatan tidak hanya terlihat oleh PIC. Dedupe tetap per hari per pengguna.
   const reviewerRows = await db.prepare(
-    "SELECT id FROM users WHERE is_active = 1 AND role IN ('Admin', 'Auditor')"
+    "SELECT id FROM users WHERE is_active = 1 AND is_demo = 0 AND role IN ('Admin', 'Auditor')"
   ).all<{ id: string }>();
   const reviewerIds = (reviewerRows.results ?? []).map((r) => r.id);
 
@@ -271,7 +271,9 @@ async function generateMonthlyCutoff(db: D1Database, period: string) {
       WHERE ap.created_at <= ?
         AND (ap.archived_at IS NULL OR ap.archived_at > ?)
         AND f.created_at <= ?
-        AND (f.archived_at IS NULL OR f.archived_at > ?)`).bind(
+        AND (f.archived_at IS NULL OR f.archived_at > ?)
+        AND f.is_demo = 0
+        AND ap.pic_id IN (SELECT id FROM users WHERE is_demo = 0)`).bind(
           cutoffId,
           cutoffEnd, cutoffEnd,
           cutoffEnd, cutoffEnd,

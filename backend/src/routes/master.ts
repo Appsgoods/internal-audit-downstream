@@ -9,9 +9,19 @@ import {
   MASTER_KIND_LABELS,
   type MasterKind,
 } from "../lib/master-items";
+import { isDemoActor } from "../lib/demo-scope";
 
 const app = new Hono<Env>();
 const writeRoles = allow("Admin", "Auditor");
+
+// Master data dipakai bersama seluruh aplikasi; akun demo tidak boleh
+// mengubahnya (hanya membaca).
+app.use("*", async (c, next) => {
+  if (isDemoActor(c.get("user")) && !["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+    return c.json({ message: "Akun demo tidak dapat mengubah master data" }, 403);
+  }
+  await next();
+});
 
 // Daftar PT lama dipertahankan apa adanya (Admin/Auditor), termasuk
 // perilaku GET yang sudah ada. Master generik di bawahnya bersifat baru.

@@ -123,8 +123,9 @@ app.put("/workflow-rules", async (c) => {
 });
 
 // --- Profil Auditor (portofolio pemilik aplikasi) ---
-// Diisi Super Admin, ditampilkan di halaman Profil Auditor untuk demo/HR.
-// Semua pengguna login boleh membaca; hanya Super Admin yang mengubah.
+// Ditampilkan di halaman Profil Auditor untuk demo/HR. Semua pengguna login
+// boleh membaca; Super Admin dan akun Auditor (bukan Manajemen read-only,
+// bukan akun demo) boleh mengisi/mengubahnya.
 
 type AuditorProfile = {
   nama: string;
@@ -191,7 +192,13 @@ app.get("/auditor-profile", async (c) => {
 
 app.put("/auditor-profile", async (c) => {
   const user = c.get("user");
-  if (user.role !== "Admin") return c.json({ message: "Hanya Super Admin yang dapat mengubah profil auditor" }, 403);
+  const canEdit = user.role === "Admin" || (user.role === "Auditor" && (user.access_mode ?? "normal") === "normal");
+  if (!canEdit) {
+    return c.json({ message: "Hanya Super Admin atau akun Auditor yang dapat mengubah profil auditor" }, 403);
+  }
+  if (user.is_demo === 1) {
+    return c.json({ message: "Akun demo tidak dapat mengubah profil auditor global" }, 403);
+  }
   const body = await c.req.json<any>().catch(() => ({}));
   const next = sanitizeAuditorProfile(body);
   const now = new Date().toISOString();
@@ -199,7 +206,8 @@ app.put("/auditor-profile", async (c) => {
     `INSERT INTO app_settings (key, value, updated_by, updated_at) VALUES ('auditor_profile', ?, ?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`
   ).bind(JSON.stringify(next), user.id, now).run();
-  await writeLog(c.env.DB, user, "AUDITOR_PROFILE_UPDATED", "Super Admin mengubah profil auditor (portofolio)");
+  const actorLabel = user.role === "Admin" ? "Super Admin" : `Auditor (${user.nama || user.email})`;
+  await writeLog(c.env.DB, user, "AUDITOR_PROFILE_UPDATED", `${actorLabel} mengubah profil auditor (portofolio)`);
   return c.json({ data: next, message: "Profil auditor berhasil disimpan" });
 });
 

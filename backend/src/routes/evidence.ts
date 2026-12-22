@@ -4,6 +4,7 @@ import { getSafeUploadExtension, sanitizeFileName, validateUpload, validateUploa
 import { findingAuditLabel, getFindingRef, writeLog } from "../lib/audit";
 import { canDeleteEvidence, canViewEvidence, isFindingLockedForPlanMutation } from "../lib/finding-status";
 import { createNotification } from "../lib/notifications";
+import { canCrossDemoWorld, demoFlag } from "../lib/demo-scope";
 
 const app = new Hono<Env>();
 
@@ -25,11 +26,14 @@ app.post("/upload", async (c) => {
   const signatureError = await validateUploadSignature(file, file.type);
   if (signatureError) return c.json({ message: signatureError }, 400);
 
-  const plan = await c.env.DB.prepare(`SELECT ap.id, ap.pic_id, ap.status, f.status AS finding_status FROM action_plans ap
+  const plan = await c.env.DB.prepare(`SELECT ap.id, ap.pic_id, ap.status, f.status AS finding_status, f.is_demo AS finding_is_demo FROM action_plans ap
     JOIN findings f ON f.id = ap.finding_id
     WHERE ap.id = ? AND ap.finding_id = ? AND ap.archived_at IS NULL AND f.archived_at IS NULL`)
-    .bind(actionPlanId, findingId).first<{ id: string; pic_id: string; status: string; finding_status: string }>();
+    .bind(actionPlanId, findingId).first<{ id: string; pic_id: string; status: string; finding_status: string; finding_is_demo: number }>();
   if (!plan) return c.json({ message: "Action plan atau temuan tidak ditemukan" }, 404);
+  if (!canCrossDemoWorld(user) && Number(plan.finding_is_demo) !== demoFlag(user)) {
+    return c.json({ message: "Action plan atau temuan tidak ditemukan" }, 404);
+  }
   if (user.role === "PIC" && plan.pic_id !== user.id) return c.json({ message: "Akses ditolak" }, 403);
   // Super Admin (Admin) boleh menambah bukti kapan pun, termasuk pada plan Terverifikasi/temuan Closed.
   if (user.role !== "Admin" && isFindingLockedForPlanMutation(plan.finding_status)) {
@@ -83,13 +87,16 @@ app.get("/:id", async (c) => {
   const id = c.req.param("id");
   if (!/^[0-9a-fA-F-]{20,64}$/.test(id)) return c.json({ message: "ID file tidak valid" }, 400);
   const ev = await c.env.DB.prepare(`SELECT ef.*, ap.pic_id, ap.status AS plan_status, ap.archived_at AS plan_archived_at,
-      f.status AS finding_status, f.archived_at AS finding_archived_at
+      f.status AS finding_status, f.archived_at AS finding_archived_at, f.is_demo AS finding_is_demo
     FROM evidence_files ef
     JOIN action_plans ap ON ap.id = ef.action_plan_id
     JOIN findings f ON f.id = ef.finding_id
     WHERE ef.id = ?`)
     .bind(id).first<any>();
   if (!ev) return c.json({ message: "File tidak ditemukan" }, 404);
+  if (!canCrossDemoWorld(user) && Number(ev.finding_is_demo) !== demoFlag(user)) {
+    return c.json({ message: "File tidak ditemukan" }, 404);
+  }
   const viewCheck = canViewEvidence(user.role, {
     isArchived: Boolean(ev.plan_archived_at || ev.finding_archived_at),
     findingStatus: String(ev.finding_status || ""),
@@ -116,13 +123,16 @@ app.delete("/:id", async (c) => {
   const id = c.req.param("id");
   if (!/^[0-9a-fA-F-]{20,64}$/.test(id)) return c.json({ message: "ID file tidak valid" }, 400);
   const ev = await c.env.DB.prepare(`SELECT ef.*, ap.pic_id, ap.status AS plan_status, ap.archived_at AS plan_archived_at,
-      f.status AS finding_status, f.archived_at AS finding_archived_at
+      f.status AS finding_status, f.archived_at AS finding_archived_at, f.is_demo AS finding_is_demo
     FROM evidence_files ef
     JOIN action_plans ap ON ap.id = ef.action_plan_id
     JOIN findings f ON f.id = ef.finding_id
     WHERE ef.id = ?`)
     .bind(id).first<any>();
   if (!ev) return c.json({ message: "File tidak ditemukan" }, 404);
+  if (!canCrossDemoWorld(user) && Number(ev.finding_is_demo) !== demoFlag(user)) {
+    return c.json({ message: "File tidak ditemukan" }, 404);
+  }
   const delCheck = canDeleteEvidence(user.role, {
     isArchived: Boolean(ev.plan_archived_at || ev.finding_archived_at),
     findingStatus: String(ev.finding_status || ""),

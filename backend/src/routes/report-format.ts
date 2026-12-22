@@ -16,8 +16,18 @@ import {
 import { sha256Hex } from "../lib/signatures";
 import { getSafeUploadExtension, isValidDate, validateUploadFileName, validateUploadSignature } from "../lib/validation";
 import { createNotification } from "../lib/notifications";
+import { canAccessCreatorWorld, demoColumnCondition, demoCreatorCondition, isDemoActor } from "../lib/demo-scope";
 
 const app = new Hono<Env>();
+
+// Report resmi bersifat global: akun demo hanya membaca dunianya dan tidak
+// boleh membuat/mengubah/memfinalisasi report.
+app.use("*", async (c, next) => {
+  if (isDemoActor(c.get("user")) && !["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+    return c.json({ message: "Akun demo tidak dapat mengubah report audit" }, 403);
+  }
+  await next();
+});
 
 // --- Template Report (editable Admin) ---
 app.get("/template", async (c) => {
@@ -50,7 +60,7 @@ app.get("/context/:assignmentId", async (c) => {
      FROM audit_assignments a
      JOIN users u ON u.id = a.auditor_id
      LEFT JOIN users cb ON cb.id = a.created_by
-     WHERE a.id = ?`
+     WHERE a.id = ? AND ${demoCreatorCondition("a.created_by", user)}`
   ).bind(assignmentId).first<any>();
   if (!assignment) return c.json({ message: "Penugasan audit tidak ditemukan" }, 404);
 
@@ -66,7 +76,7 @@ app.get("/context/:assignmentId", async (c) => {
             f.indikasi_risiko, f.rekomendasi, f.action_plan, f.prioritas, f.risk_level, f.tipe_risiko,
             f.nama_pt, f.periode, f.management_response, f.created_at
      FROM findings f
-     WHERE f.assignment_id = ? AND f.archived_at IS NULL AND f.is_demo = 0
+     WHERE f.assignment_id = ? AND f.archived_at IS NULL AND ${demoColumnCondition("f.is_demo", user)}
      ORDER BY f.created_at ASC`
   ).bind(assignmentId).all<any>();
   const findings: any[] = [];
@@ -194,6 +204,7 @@ type ReportRow = {
   created_at: string;
   updated_at: string;
   locked_at: string | null;
+  creator_is_demo?: number | null;
 };
 
 function parseReportPayload(row: ReportRow): ReportPayload {
@@ -208,7 +219,21 @@ function parseReportPayload(row: ReportRow): ReportPayload {
 }
 
 async function loadReportRow(db: D1Database, id: string): Promise<ReportRow | null> {
-  return db.prepare("SELECT * FROM audit_reports WHERE id = ?").bind(id).first<ReportRow>();
+  return db.prepare(
+    `SELECT r.*, u.is_demo AS creator_is_demo FROM audit_reports r
+     LEFT JOIN users u ON u.id = r.created_by WHERE r.id = ?`
+  ).bind(id).first<ReportRow>();
+}
+
+async function loadReportRowFor(
+  db: D1Database,
+  id: string,
+  user: { role?: string; is_demo?: number }
+): Promise<ReportRow | null> {
+  const row = await loadReportRow(db, id);
+  if (!row) return null;
+  if (!canAccessCreatorWorld(user, row.creator_is_demo)) return null;
+  return row;
 }
 
 function summarizeReport(row: ReportRow) {
@@ -233,9 +258,10 @@ app.get("/reports", async (c) => {
   const user = c.get("user");
   if (user.role === "PIC") return c.json({ message: "Report Audit hanya untuk Auditor, Admin, dan Manajemen" }, 403);
   const assignmentId = c.req.query("assignment_id") || "";
+  const scope = demoCreatorCondition("created_by", user);
   const rows = assignmentId
-    ? await c.env.DB.prepare("SELECT * FROM audit_reports WHERE assignment_id = ? ORDER BY created_at DESC LIMIT 100").bind(assignmentId).all<ReportRow>()
-    : await c.env.DB.prepare("SELECT * FROM audit_reports ORDER BY created_at DESC LIMIT 100").all<ReportRow>();
+    ? await c.env.DB.prepare(`SELECT * FROM audit_reports WHERE assignment_id = ? AND ${scope} ORDER BY created_at DESC LIMIT 100`).bind(assignmentId).all<ReportRow>()
+    : await c.env.DB.prepare(`SELECT * FROM audit_reports WHERE ${scope} ORDER BY created_at DESC LIMIT 100`).all<ReportRow>();
   return c.json({ data: (rows.results ?? []).map(summarizeReport) });
 });
 
@@ -261,7 +287,7 @@ app.post("/reports", allow("Admin", "Auditor"), async (c) => {
 app.get("/reports/:id", async (c) => {
   const user = c.get("user");
   if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
-  const row = await loadReportRow(c.env.DB, c.req.param("id") ?? "");
+  const row = await loadReportRowFor(c.env.DB, c.req.param("id") ?? "", user);
   if (!row) return c.json({ message: "Report tidak ditemukan" }, 404);
   const followups = await c.env.DB.prepare(
     `SELECT fo.id, fo.report_finding_key, fo.finding_id, fo.action_plan_id,
@@ -277,7 +303,7 @@ app.get("/reports/:id", async (c) => {
 
 app.put("/reports/:id", allow("Admin", "Auditor"), async (c) => {
   const user = c.get("user");
-  const row = await loadReportRow(c.env.DB, c.req.param("id") ?? "");
+  const row = await loadReportRowFor(c.env.DB, c.req.param("id") ?? "", user);
   if (!row) return c.json({ message: "Report tidak ditemukan" }, 404);
   if (row.status !== "draft") return c.json({ message: "Report final terkunci. Buat revisi versi baru untuk mengubah." }, 409);
   const body = await c.req.json<any>().catch(() => ({}));
@@ -291,7 +317,7 @@ app.put("/reports/:id", allow("Admin", "Auditor"), async (c) => {
 
 app.delete("/reports/:id", allow("Admin"), async (c) => {
   const user = c.get("user");
-  const row = await loadReportRow(c.env.DB, c.req.param("id") ?? "");
+  const row = await loadReportRowFor(c.env.DB, c.req.param("id") ?? "", user);
   if (!row) return c.json({ message: "Report tidak ditemukan" }, 404);
   if (row.status !== "draft") return c.json({ message: "Report final tidak dapat dihapus" }, 409);
   const used = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM audit_report_followups WHERE report_id = ?").bind(row.id).first<{ n: number }>();
@@ -316,7 +342,7 @@ app.delete("/reports/:id", allow("Admin"), async (c) => {
 
 app.post("/reports/:id/finalize", allow("Admin", "Auditor"), async (c) => {
   const user = c.get("user");
-  const row = await loadReportRow(c.env.DB, c.req.param("id") ?? "");
+  const row = await loadReportRowFor(c.env.DB, c.req.param("id") ?? "", user);
   if (!row) return c.json({ message: "Report tidak ditemukan" }, 404);
   if (row.status !== "draft") return c.json({ message: "Report sudah final" }, 409);
   const payload = parseReportPayload(row);
@@ -334,8 +360,10 @@ app.post("/reports/:id/finalize", allow("Admin", "Auditor"), async (c) => {
     }
   }
   const picIds = [...new Set(payload.findings.flatMap((f) => f.action_plans.map((p) => p.pic_id)).filter((id): id is string => Boolean(id)))];
+  const reportDemo = row.creator_is_demo === 1 ? 1 : 0;
   for (const picId of picIds) {
-    const pic = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1").bind(picId).first();
+    const pic = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1 AND is_demo = ?")
+      .bind(picId, reportDemo).first();
     if (!pic) errors.push("Salah satu PIC pada action plan tidak ditemukan/tidak aktif (atau bukan akun PIC)");
   }
   if (errors.length) return c.json({ message: errors.slice(0, 12).join("; ") }, 400);
@@ -360,14 +388,14 @@ app.post("/reports/:id/finalize", allow("Admin", "Auditor"), async (c) => {
       await c.env.DB.batch([
         c.env.DB.prepare(
           `INSERT INTO findings (id, nomor, no_laporan, periode, nama_pt, judul, deskripsi, kriteria, faktor_penyebab,
-             indikasi_risiko, rekomendasi, action_plan, prioritas, tipe_risiko, nilai_temuan, status, created_by, created_at, updated_at, assignment_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Operasional', 0, 'Open', ?, ?, ?, ?)`
+             indikasi_risiko, rekomendasi, action_plan, prioritas, tipe_risiko, nilai_temuan, status, created_by, created_at, updated_at, assignment_id, is_demo)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Operasional', 0, 'Open', ?, ?, ?, ?, ?)`
         ).bind(
           findingId, nomor, payload.header.nomor_laporan || null, payload.header.periode || null,
           assignment?.area_audit || payload.header.audit_title || null, finding.judul, finding.kondisi,
           finding.kriteria || null, finding.faktor.join("; ") || null, finding.indikasi_risiko.join("; ") || null,
           finding.rekomendasi.join("; ") || null, finding.action_plans[0]?.text || "Tindak lanjut sesuai action plan",
-          prioritas, user.id, now, now, row.assignment_id
+          prioritas, user.id, now, now, row.assignment_id, reportDemo
         ),
         c.env.DB.prepare(
           `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
@@ -419,7 +447,7 @@ app.post("/reports/:id/finalize", allow("Admin", "Auditor"), async (c) => {
 
 app.post("/reports/:id/revise", allow("Admin", "Auditor"), async (c) => {
   const user = c.get("user");
-  const row = await loadReportRow(c.env.DB, c.req.param("id") ?? "");
+  const row = await loadReportRowFor(c.env.DB, c.req.param("id") ?? "", user);
   if (!row) return c.json({ message: "Report tidak ditemukan" }, 404);
   if (row.status !== "final") return c.json({ message: "Revisi hanya untuk report final" }, 409);
   const payload = parseReportPayload(row);

@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
+import { demoFlag, isDemoActor } from "../lib/demo-scope";
 
 const app = new Hono<Env>();
 
@@ -20,15 +21,17 @@ app.get("/", async (c) => {
   const user = c.get("user");
   const isPIC = user.role === "PIC";
 
-  // Data Mode Demo fiktif tidak ikut statistik manajemen (Admin/Auditor);
-  // akun PIC demo tetap melihat temuannya sendiri.
+  // Statistik mengikuti dunia aktor: akun demo melihat data demo, akun asli
+  // melihat data asli (PIC tetap dibatasi action plan miliknya sendiri).
+  const isDemo = isDemoActor(user);
+  const demo = demoFlag(user);
   const scopeFinding = isPIC
-    ? "AND EXISTS (SELECT 1 FROM action_plans ap WHERE ap.finding_id = f.id AND ap.pic_id = ? AND ap.archived_at IS NULL)"
-    : "AND f.is_demo = 0";
-  const bindFinding: unknown[] = isPIC ? [user.id] : [];
+    ? "AND EXISTS (SELECT 1 FROM action_plans ap WHERE ap.finding_id = f.id AND ap.pic_id = ? AND ap.archived_at IS NULL) AND f.is_demo = ?"
+    : "AND f.is_demo = ?";
+  const bindFinding: unknown[] = isPIC ? [user.id, demo] : [demo];
 
-  const scopePlan = isPIC ? "AND ap.pic_id = ?" : "AND f.is_demo = 0";
-  const bindPlan: unknown[] = isPIC ? [user.id] : [];
+  const scopePlan = isPIC ? "AND ap.pic_id = ? AND f.is_demo = ?" : "AND f.is_demo = ?";
+  const bindPlan: unknown[] = isPIC ? [user.id, demo] : [demo];
 
   const dateParts = new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
@@ -66,10 +69,13 @@ app.get("/", async (c) => {
   ).all<{ status: string; n: number; overdue_n: number }>();
 
   // 3. Snapshot cut-off bulanan.
-  // Auditor/Admin: pakai kolom ringkasan yang sudah dihitung saat snapshot dibuat
-  // (total_action_plans, followed_up_count, dst.) — hanya membaca 6 baris,
-  // bukan ribuan item. PIC tetap dihitung dari item miliknya sendiri.
-  const monthlyPromise = isPIC
+  // Cut-off bersifat global (satu periode perusahaan), jadi tidak ditampilkan
+  // di dunia demo. Auditor/Admin: pakai kolom ringkasan yang sudah dihitung
+  // saat snapshot dibuat (total_action_plans, followed_up_count, dst.) — hanya
+  // membaca 6 baris, bukan ribuan item. PIC tetap dihitung dari item miliknya.
+  const monthlyPromise = isDemo
+    ? Promise.resolve({ results: [] as Array<{ bulan: string; total: number; followed_up: number; not_followed_up: number; on_progress: number; verified: number }> })
+    : isPIC
     ? runQuery(
         c.env.DB,
         `WITH latest AS (

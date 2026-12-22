@@ -1,5 +1,7 @@
 import { hashPassword } from "./password";
 import { writeLog } from "./audit";
+import { createNotification } from "./notifications";
+import { deriveFindingStatus } from "./finding-status";
 
 // Mode Demo Portofolio: data contoh fiktif yang terpisah dari data asli
 // (penanda is_demo pada findings/users). Sengaja memakai namaPT fiktif dan
@@ -7,6 +9,21 @@ import { writeLog } from "./audit";
 // nyata, dan bisa dihapus sekali klik dari panel Admin.
 
 export type DemoModeState = { active: boolean; activated_at?: string; activated_by?: string };
+
+export type DemoCounts = {
+  users: number;
+  findings: number;
+  action_plans: number;
+  evidence: number;
+  analytics_imports: number;
+  comments: number;
+};
+
+export type DemoStatus = {
+  active: boolean;
+  has_artifacts: boolean;
+  counts: DemoCounts;
+};
 
 async function saveAppSetting(db: D1Database, key: string, value: unknown, updatedBy: string) {
   await db.prepare(
@@ -61,9 +78,12 @@ async function ensureDemoUser(
   if (existing) {
     // Rotasi kata sandi demo setiap aktivasi agar kredensial yang dibagikan
     // saat demo selalu yang terbaru dan hanya tampil sekali di respons ini.
+    // Role/mode akses dinormalkan agar akun demo tidak pernah menjadi Admin
+    // atau Manajemen read-only karena perubahan manual sebelumnya.
     await db.prepare(
-      "UPDATE users SET password_hash = ?, nama = ?, departemen = ?, is_active = 1, session_version = session_version + 1 WHERE id = ?"
-    ).bind(hash, nama, departemen, existing.id).run();
+      `UPDATE users SET password_hash = ?, nama = ?, role = ?, departemen = ?, is_active = 1,
+         access_mode = 'normal', session_version = session_version + 1 WHERE id = ?`
+    ).bind(hash, nama, role, departemen, existing.id).run();
     return { id: existing.id, password };
   }
   const id = crypto.randomUUID();
@@ -78,6 +98,20 @@ function datePlus(days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+function isoOffset(days: number, minutes = 0): string {
+  return new Date(Date.now() + days * 86400000 + minutes * 60000).toISOString();
+}
+
+type DemoPlan = {
+  tindakan: string;
+  jenis: string;
+  status: string;
+  targetOffsetDays: number;
+  evidence?: { kind: "pdf" | "png"; fileName: string };
+};
+
+type DemoComment = { role: "PIC" | "Auditor"; content: string; offsetDays: number };
+
 type DemoFinding = {
   judul: string;
   kondisi: string;
@@ -86,8 +120,11 @@ type DemoFinding = {
   rekomendasi: string;
   prioritas: string;
   nilai: number;
-  status: string;
-  plans: Array<{ tindakan: string; jenis: string; status: string; targetOffsetDays: number }>;
+  riskLevel: "High" | "Medium" | "Low";
+  tipeRisiko: string;
+  closed?: boolean;
+  plans: DemoPlan[];
+  comments?: DemoComment[];
 };
 
 const DEMO_FINDINGS: DemoFinding[] = [
@@ -99,10 +136,16 @@ const DEMO_FINDINGS: DemoFinding[] = [
     rekomendasi: "Lakukan investigasi selisih per item, perbaiki pencatatan mutasi, dan lakukan stock opname ulang terbatas.",
     prioritas: "Tinggi",
     nilai: 125000000,
-    status: "Closed",
+    riskLevel: "High",
+    tipeRisiko: "Operasional",
+    closed: true,
     plans: [
       { tindakan: "Investigasi dan jurnal koreksi selisih stok", jenis: "Korektif", status: "Terverifikasi", targetOffsetDays: -20 },
       { tindakan: "Terapkan checklist mutasi harian antar-gudang", jenis: "Preventif", status: "Terverifikasi", targetOffsetDays: -10 },
+    ],
+    comments: [
+      { role: "PIC", content: "Jurnal koreksi sudah diposting dan checklist mutasi sudah berjalan.", offsetDays: -8 },
+      { role: "Auditor", content: "Sudah saya periksa, bukti lengkap. Temuan ditutup.", offsetDays: -7 },
     ],
   },
   {
@@ -113,9 +156,20 @@ const DEMO_FINDINGS: DemoFinding[] = [
     rekomendasi: "Susun aging piutang mingguan, tetapkan PIC penagihan per pelanggan, dan dokumentasikan setiap tindak lanjut.",
     prioritas: "Tinggi",
     nilai: 480000000,
-    status: "Menunggu Verifikasi",
+    riskLevel: "High",
+    tipeRisiko: "Keuangan",
     plans: [
-      { tindakan: "Buat aging piutang dan rencana penagihan per pelanggan", jenis: "Korektif", status: "Selesai", targetOffsetDays: -3 },
+      {
+        tindakan: "Buat aging piutang dan rencana penagihan per pelanggan",
+        jenis: "Korektif",
+        status: "Selesai",
+        targetOffsetDays: -3,
+        evidence: { kind: "pdf", fileName: "aging-piutang-dan-rencana-penagihan.pdf" },
+      },
+    ],
+    comments: [
+      { role: "PIC", content: "Aging piutang sudah dibuat, mohon diperiksa untuk verifikasi.", offsetDays: -2 },
+      { role: "Auditor", content: "Terima kasih, saya cek dulu kelengkapan lampirannya.", offsetDays: -1 },
     ],
   },
   {
@@ -126,7 +180,8 @@ const DEMO_FINDINGS: DemoFinding[] = [
     rekomendasi: "Tambahkan kontrol persetujuan lembur berbasis sisa anggaran dan laporan bulanan ke manajemen.",
     prioritas: "Sedang",
     nilai: 35000000,
-    status: "Open",
+    riskLevel: "Medium",
+    tipeRisiko: "SDM",
     plans: [
       { tindakan: "Rancang kontrol persetujuan lembur berbasis anggaran", jenis: "Preventif", status: "Jalan", targetOffsetDays: 14 },
     ],
@@ -139,9 +194,20 @@ const DEMO_FINDINGS: DemoFinding[] = [
     rekomendasi: "Lengkapi dokumen sampel yang kurang dan terapkan checklist sebelum pengajuan pembayaran.",
     prioritas: "Sedang",
     nilai: 15000000,
-    status: "Perlu Perbaikan",
+    riskLevel: "Medium",
+    tipeRisiko: "Kepatuhan",
     plans: [
-      { tindakan: "Lengkapi dokumen pendukung sampel temuan", jenis: "Korektif", status: "Perlu Perbaikan", targetOffsetDays: -5 },
+      {
+        tindakan: "Lengkapi dokumen pendukung sampel temuan",
+        jenis: "Korektif",
+        status: "Perlu Perbaikan",
+        targetOffsetDays: -5,
+        evidence: { kind: "png", fileName: "bukti-checklist-kelengkapan-dokumen.png" },
+      },
+    ],
+    comments: [
+      { role: "Auditor", content: "Masih ada dua dokumen yang kurang, mohon dilengkapi.", offsetDays: -3 },
+      { role: "PIC", content: "Baik, sedang kami lengkapi dari arsip keuangan.", offsetDays: -2 },
     ],
   },
   {
@@ -152,10 +218,14 @@ const DEMO_FINDINGS: DemoFinding[] = [
     rekomendasi: "Hitung ulang sampel, pulihkan kelebihan pembayaran sesuai ketentuan, dan perkuat validasi sebelum pembayaran.",
     prioritas: "Tinggi",
     nilai: 210000000,
-    status: "In Progress",
+    riskLevel: "High",
+    tipeRisiko: "Keuangan",
     plans: [
       { tindakan: "Hitung ulang insentif sampel dan susulkan koreksi", jenis: "Korektif", status: "Jalan", targetOffsetDays: 21 },
       { tindakan: "Buat lembar validasi kriteria sebelum pembayaran insentif", jenis: "Preventif", status: "Belum Jalan", targetOffsetDays: 40 },
+    ],
+    comments: [
+      { role: "PIC", content: "Perhitungan ulang sedang berjalan untuk sampel bulan lalu.", offsetDays: -1 },
     ],
   },
   {
@@ -166,15 +236,56 @@ const DEMO_FINDINGS: DemoFinding[] = [
     rekomendasi: "Tinjau seluruh akun hasil mutasi dan sesuaikan hak akses berdasarkan jabatan baru.",
     prioritas: "Rendah",
     nilai: 0,
-    status: "Open",
+    riskLevel: "Low",
+    tipeRisiko: "Teknologi Informasi",
     plans: [
       { tindakan: "Tinjau dan sesuaikan hak akses hasil mutasi", jenis: "Korektif", status: "Belum Jalan", targetOffsetDays: 30 },
     ],
   },
 ];
 
+type PlanRow = DemoPlan & { id: string; evidenceKey?: string };
+
+type PreparedFinding = {
+  finding: DemoFinding;
+  id: string;
+  nomor: string;
+  status: string;
+  plans: PlanRow[];
+};
+
+const DEMO_PDF_BYTES = new TextEncoder().encode(
+  "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"
+);
+
+function demoPngBytes(): Uint8Array {
+  const b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const binary = atob(b64);
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+
+function planTimeline(status: string): Array<{ type: string; statusAfter: string; role: "PIC" | "Auditor"; detail: string }> {
+  const timeline: Array<{ type: string; statusAfter: string; role: "PIC" | "Auditor"; detail: string }> = [
+    { type: "PLAN_CREATED", statusAfter: "Belum Jalan", role: "Auditor", detail: "Action Plan dibuat dari hasil audit." },
+  ];
+  if (["Jalan", "Selesai", "Terverifikasi", "Perlu Perbaikan"].includes(status)) {
+    timeline.push({ type: "PIC_PROGRESS", statusAfter: "Jalan", role: "PIC", detail: "PIC mulai mengerjakan tindak lanjut." });
+  }
+  if (["Selesai", "Terverifikasi", "Perlu Perbaikan"].includes(status)) {
+    timeline.push({ type: "PIC_SUBMIT", statusAfter: "Selesai", role: "PIC", detail: "PIC mengirim tindak lanjut untuk diverifikasi." });
+  }
+  if (status === "Terverifikasi") {
+    timeline.push({ type: "AUDITOR_VERIFY", statusAfter: "Terverifikasi", role: "Auditor", detail: "Auditor memverifikasi Action Plan." });
+  }
+  if (status === "Perlu Perbaikan") {
+    timeline.push({ type: "AUDITOR_RETURN", statusAfter: "Perlu Perbaikan", role: "Auditor", detail: "Auditor meminta perbaikan Action Plan." });
+  }
+  return timeline;
+}
+
 export async function seedDemo(
   db: D1Database,
+  bucket: R2Bucket,
   actor: Actor
 ): Promise<
   | { alreadyActive: true }
@@ -198,47 +309,177 @@ export async function seedDemo(
 
   const now = new Date().toISOString();
   const stamp = now.slice(0, 10).replace(/-/g, "");
-  let created = 0;
-  const insertedIds: string[] = [];
-  for (let i = 0; i < DEMO_FINDINGS.length; i++) {
-    const f = DEMO_FINDINGS[i];
-    const findingId = crypto.randomUUID();
-    const nomor = `DEMO-${stamp}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-    await db.prepare(
-      `INSERT INTO findings
-        (id, nomor, no_laporan, periode, nama_pt, judul, deskripsi, faktor_penyebab, indikasi_risiko, rekomendasi,
-         action_plan, prioritas, tipe_risiko, nilai_temuan, status, created_by, created_at, updated_at, is_demo)
-       VALUES (?, ?, ?, 'Mode Demo Portofolio', 'PT Contoh Demo (Fiktif)', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
-    ).bind(
-      findingId, nomor, `DEMO-2026-${String(i + 1).padStart(3, "0")}`,
-      f.judul, f.kondisi, f.sebab, f.akibat, f.rekomendasi, f.plans[0].tindakan,
-      f.prioritas, "Operasional", f.nilai, f.status, actor.id, now, now
-    ).run();
-    insertedIds.push(findingId);
-    for (const plan of f.plans) {
-      await db.prepare(
-        `INSERT INTO action_plans (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      ).bind(crypto.randomUUID(), findingId, plan.tindakan, plan.jenis, pic.id, datePlus(plan.targetOffsetDays), plan.status, now).run();
+
+  // Siapkan id dan status konsisten dulu (status temuan diturunkan dari status
+  // action plan, sama seperti alur nyata) sebelum menulis apa pun.
+  const prepared: PreparedFinding[] = DEMO_FINDINGS.map((finding) => {
+    const plans: PlanRow[] = finding.plans.map((plan) => ({ ...plan, id: crypto.randomUUID() }));
+    const counts = {
+      total: plans.length,
+      verified: plans.filter((p) => p.status === "Terverifikasi").length,
+      returned: plans.filter((p) => p.status === "Perlu Perbaikan").length,
+      waiting: plans.filter((p) => p.status === "Selesai").length,
+      in_progress: plans.filter((p) => p.status === "Jalan").length,
+    };
+    return {
+      finding,
+      id: crypto.randomUUID(),
+      nomor: `DEMO-${stamp}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+      status: deriveFindingStatus(counts, finding.closed ? "Closed" : null),
+      plans,
+    };
+  });
+
+  // Unggah bukti contoh lebih dulu: bila R2 gagal, belum ada baris database
+  // setengah jadi yang tertinggal.
+  const uploadedKeys: string[] = [];
+  try {
+    for (const item of prepared) {
+      for (const plan of item.plans) {
+        if (!plan.evidence) continue;
+        const isPdf = plan.evidence.kind === "pdf";
+        const key = `evidence/${item.id}/${plan.id}/${crypto.randomUUID()}.${isPdf ? "pdf" : "png"}`;
+        const bytes = isPdf ? DEMO_PDF_BYTES : demoPngBytes();
+        const contentType = isPdf ? "application/pdf" : "image/png";
+        await bucket.put(key, bytes, { httpMetadata: { contentType } });
+        uploadedKeys.push(key);
+        plan.evidenceKey = key;
+      }
     }
-    created++;
+  } catch (error) {
+    await deleteR2Objects(bucket, uploadedKeys);
+    throw error;
   }
-  // Dua komentar contoh agar diskusi terlihat hidup saat demo.
-  const sample = await db.prepare("SELECT id FROM findings WHERE is_demo = 1 ORDER BY created_at DESC LIMIT 1")
-    .first<{ id: string }>();
-  if (sample) {
-    await db.batch([
-      db.prepare("INSERT INTO comments (id, finding_id, user_id, content, created_at) VALUES (?, ?, ?, ?, ?)")
-        .bind(crypto.randomUUID(), sample.id, pic.id, "Data pendukung sudah kami siapkan, mohon diperiksa untuk verifikasi.", now),
-      db.prepare("INSERT INTO comments (id, finding_id, user_id, content, created_at) VALUES (?, ?, ?, ?, ?)")
-        .bind(crypto.randomUUID(), sample.id, auditor.id, "Terima kasih, akan kami periksa. Mohon lengkapi bukti pada action plan terkait.", now),
-    ]);
+
+  const statements: D1PreparedStatement[] = [];
+  for (const item of prepared) {
+    const f = item.finding;
+    statements.push(
+      db.prepare(
+        `INSERT INTO findings
+          (id, nomor, no_laporan, periode, nama_pt, judul, deskripsi, faktor_penyebab, indikasi_risiko, rekomendasi,
+           action_plan, prioritas, risk_level, tipe_risiko, nilai_temuan, status, created_by, created_at, updated_at, is_demo)
+         VALUES (?, ?, ?, 'Mode Demo Portofolio', 'PT Contoh Demo (Fiktif)', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+      ).bind(
+        item.id, item.nomor, `DEMO-2026-${String(prepared.indexOf(item) + 1).padStart(3, "0")}`,
+        f.judul, f.kondisi, f.sebab, f.akibat, f.rekomendasi, f.plans[0].tindakan,
+        f.prioritas, f.riskLevel, f.tipeRisiko, f.nilai, item.status, auditor.id, isoOffset(-30), isoOffset(-1)
+      )
+    );
+    for (const plan of item.plans) {
+      const verified = plan.status === "Terverifikasi";
+      statements.push(
+        db.prepare(
+          `INSERT INTO action_plans
+            (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, verified_by, verified_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).bind(
+          plan.id, item.id, plan.tindakan, plan.jenis, pic.id, datePlus(plan.targetOffsetDays), plan.status,
+          verified ? auditor.id : null, verified ? isoOffset(-5) : null, isoOffset(-30), isoOffset(-2)
+        )
+      );
+      const timeline = planTimeline(plan.status);
+      timeline.forEach((step, index) => {
+        statements.push(
+          db.prepare(
+            `INSERT INTO action_plan_activities
+              (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          ).bind(
+            crypto.randomUUID(), plan.id, step.role === "PIC" ? pic.id : auditor.id, step.role,
+            step.type, step.detail, step.statusAfter, isoOffset(-25 + index * 3, index * 15)
+          )
+        );
+      });
+      if (plan.evidenceKey) {
+        const isPdf = plan.evidence?.kind === "pdf";
+        const size = isPdf ? DEMO_PDF_BYTES.byteLength : demoPngBytes().byteLength;
+        statements.push(
+          db.prepare(
+            `INSERT INTO evidence_files
+              (id, action_plan_id, finding_id, uploaded_by, r2_key, file_name, content_type, size_bytes, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ).bind(
+            crypto.randomUUID(), plan.id, item.id, pic.id, plan.evidenceKey,
+            plan.evidence?.fileName || "bukti-demo", isPdf ? "application/pdf" : "image/png", size, isoOffset(-2)
+          )
+        );
+      }
+    }
+    statements.push(
+      db.prepare(
+        `INSERT INTO finding_activities
+          (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
+         VALUES (?, ?, ?, 'Auditor', 'FINDING_CREATE', ?, 'Open', ?)`
+      ).bind(crypto.randomUUID(), item.id, auditor.id, `Temuan demo dibuat: ${f.judul}`, isoOffset(-30))
+    );
+    if (item.status === "Closed") {
+      statements.push(
+        db.prepare("UPDATE findings SET verified_by = ?, verified_at = ?, closed_by = ?, closed_at = ? WHERE id = ?")
+          .bind(auditor.id, isoOffset(-7), auditor.id, isoOffset(-7), item.id)
+      );
+      statements.push(
+        db.prepare(
+          `INSERT INTO finding_activities
+            (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
+           VALUES (?, ?, ?, 'Auditor', 'FINDING_VERIFY', 'Temuan diverifikasi dan ditutup.', 'Closed', ?)`
+        ).bind(crypto.randomUUID(), item.id, auditor.id, isoOffset(-7))
+      );
+    }
+    for (const comment of f.comments ?? []) {
+      statements.push(
+        db.prepare(
+          `INSERT INTO comments (id, finding_id, action_plan_id, user_id, content, created_at, updated_at)
+           VALUES (?, ?, NULL, ?, ?, ?, ?)`
+        ).bind(
+          crypto.randomUUID(), item.id, comment.role === "PIC" ? pic.id : auditor.id,
+          comment.content, isoOffset(comment.offsetDays), isoOffset(comment.offsetDays)
+        )
+      );
+    }
   }
+  await db.batch(statements);
+
+  // Notifikasi contoh agar lonceng dan daftar notifikasi terlihat hidup.
+  const waiting = prepared.find((item) => item.status === "Menunggu Verifikasi");
+  if (waiting) {
+    await createNotification(db, {
+      userId: auditor.id,
+      findingId: waiting.id,
+      actionPlanId: waiting.plans.find((plan) => plan.status === "Selesai")?.id ?? null,
+      type: "SUBMISSION",
+      title: "Tindak lanjut menunggu verifikasi",
+      message: "PIC Demo mengirim Action Plan untuk diverifikasi.",
+    });
+  }
+  const returned = prepared.find((item) => item.status === "Perlu Perbaikan");
+  if (returned) {
+    await createNotification(db, {
+      userId: pic.id,
+      findingId: returned.id,
+      actionPlanId: returned.plans[0]?.id ?? null,
+      type: "RETURNED",
+      title: "Action Plan perlu perbaikan",
+      message: "Silakan perbaiki Action Plan sesuai catatan auditor.",
+    });
+  }
+  const inProgress = prepared.find((item) => item.status === "In Progress" && item.plans.some((plan) => plan.status === "Jalan"));
+  if (inProgress) {
+    await createNotification(db, {
+      userId: pic.id,
+      findingId: inProgress.id,
+      actionPlanId: inProgress.plans.find((plan) => plan.status === "Jalan")?.id ?? null,
+      type: "ASSIGNMENT",
+      title: "Temuan baru ditugaskan",
+      message: `${inProgress.finding.judul} (${inProgress.nomor})`,
+    });
+  }
+
   await setDemoMode(db, { active: true, activated_at: now, activated_by: actor.id }, actor.id);
-  await writeLog(db, actor, "DEMO_ACTIVATED", `Mode Demo Portofolio diaktifkan (${created} temuan fiktif dibuat)`);
+  await writeLog(db, actor, "DEMO_ACTIVATED", `Mode Demo Portofolio diaktifkan (${prepared.length} temuan fiktif dibuat)`);
   return {
     alreadyActive: false,
-    findingsCreated: created,
+    findingsCreated: prepared.length,
     credentials: {
       pic: { email: DEMO_PIC_EMAIL, password: pic.password },
       auditor: { email: DEMO_AUDITOR_EMAIL, password: auditor.password },
@@ -252,64 +493,178 @@ async function deleteR2Objects(bucket: R2Bucket, keys: string[]) {
   }
 }
 
-export async function deleteDemoData(db: D1Database, bucket: R2Bucket, actor: Actor): Promise<{ findingsDeleted: number }> {
-  const evidence = await db.prepare("SELECT r2_key FROM evidence_files WHERE finding_id IN (SELECT id FROM findings WHERE is_demo = 1)")
-    .all<{ r2_key: string }>();
-  await deleteR2Objects(bucket, (evidence.results ?? []).map((r) => r.r2_key));
-  const countRow = await db.prepare("SELECT COUNT(*) AS c FROM findings WHERE is_demo = 1").first<{ c: number }>();
-  const demoPlans = "(SELECT id FROM action_plans WHERE finding_id IN (SELECT id FROM findings WHERE is_demo = 1))";
-  await db.batch([
-    db.prepare(`DELETE FROM notifications WHERE finding_id IN (SELECT id FROM findings WHERE is_demo = 1) OR action_plan_id IN ${demoPlans} OR user_id IN (SELECT id FROM users WHERE is_demo = 1)`),
-    db.prepare("DELETE FROM comments WHERE finding_id IN (SELECT id FROM findings WHERE is_demo = 1)"),
-    db.prepare("DELETE FROM finding_versions WHERE finding_id IN (SELECT id FROM findings WHERE is_demo = 1)"),
-    db.prepare("DELETE FROM finding_activities WHERE finding_id IN (SELECT id FROM findings WHERE is_demo = 1)"),
-    db.prepare("DELETE FROM monthly_cutoff_items WHERE finding_id IN (SELECT id FROM findings WHERE is_demo = 1)"),
-    db.prepare(`DELETE FROM action_plan_activities WHERE action_plan_id IN ${demoPlans}`),
-    db.prepare("DELETE FROM evidence_files WHERE finding_id IN (SELECT id FROM findings WHERE is_demo = 1)"),
-    db.prepare("DELETE FROM action_plans WHERE finding_id IN (SELECT id FROM findings WHERE is_demo = 1)"),
-    db.prepare("DELETE FROM audit_logs WHERE finding_id IN (SELECT id FROM findings WHERE is_demo = 1)"),
-    db.prepare("DELETE FROM findings WHERE is_demo = 1"),
-    db.prepare("DELETE FROM user_presence WHERE user_id IN (SELECT id FROM users WHERE is_demo = 1)"),
-    db.prepare("DELETE FROM saved_views WHERE user_id IN (SELECT id FROM users WHERE is_demo = 1)"),
-    db.prepare("DELETE FROM password_reset_tokens WHERE user_id IN (SELECT id FROM users WHERE is_demo = 1)"),
-    db.prepare("DELETE FROM comments WHERE user_id IN (SELECT id FROM users WHERE is_demo = 1)"),
-    db.prepare("DELETE FROM notifications WHERE user_id IN (SELECT id FROM users WHERE is_demo = 1)"),
-    db.prepare("DELETE FROM users WHERE is_demo = 1"),
-  ]);
-  await setDemoMode(db, { active: false }, actor.id);
-  await writeLog(db, actor, "DEMO_DELETED", `Data Mode Demo Portofolio dihapus (${countRow?.c ?? 0} temuan fiktif)`);
-  return { findingsDeleted: countRow?.c ?? 0 };
+function collectReportPhotoKeys(findingsJson: string): string[] {
+  const keys: string[] = [];
+  try {
+    const parsed = JSON.parse(findingsJson) as Array<{ foto?: unknown }>;
+    for (const finding of parsed) {
+      for (const key of Array.isArray(finding.foto) ? finding.foto : []) {
+        if (typeof key === "string" && key) keys.push(`report-photos/${key}`);
+      }
+    }
+  } catch {
+    /* report lama tanpa JSON valid: tidak ada foto yang dikenali */
+  }
+  return keys;
 }
 
-export async function resetCompanyData(db: D1Database, bucket: R2Bucket, actor: Actor): Promise<{ findingsDeleted: number; evidenceDeleted: number }> {
+/** Ringkasan artefak demo untuk panel Admin (aktif + sisa akun/data). */
+export async function getDemoStatus(db: D1Database): Promise<DemoStatus> {
+  const mode = await getDemoMode(db);
+  const row = await db.prepare(`SELECT
+      (SELECT COUNT(*) FROM users WHERE is_demo = 1) AS users,
+      (SELECT COUNT(*) FROM findings WHERE is_demo = 1) AS findings,
+      (SELECT COUNT(*) FROM action_plans
+        WHERE finding_id IN (SELECT id FROM findings WHERE is_demo = 1)
+           OR pic_id IN (SELECT id FROM users WHERE is_demo = 1)) AS action_plans,
+      (SELECT COUNT(*) FROM evidence_files
+        WHERE finding_id IN (SELECT id FROM findings WHERE is_demo = 1)
+           OR uploaded_by IN (SELECT id FROM users WHERE is_demo = 1)) AS evidence,
+      (SELECT COUNT(*) FROM analytics_imports
+        WHERE created_by IN (SELECT id FROM users WHERE is_demo = 1)) AS analytics_imports,
+      (SELECT COUNT(*) FROM comments
+        WHERE user_id IN (SELECT id FROM users WHERE is_demo = 1)
+           OR finding_id IN (SELECT id FROM findings WHERE is_demo = 1)) AS comments
+    `).first<DemoCounts>();
+  const counts: DemoCounts = {
+    users: row?.users ?? 0,
+    findings: row?.findings ?? 0,
+    action_plans: row?.action_plans ?? 0,
+    evidence: row?.evidence ?? 0,
+    analytics_imports: row?.analytics_imports ?? 0,
+    comments: row?.comments ?? 0,
+  };
+  const hasArtifacts = mode.active || Object.values(counts).some((n) => n > 0);
+  return { active: mode.active, has_artifacts: hasArtifacts, counts };
+}
+
+/**
+ * Hapus SELURUH jejak Mode Demo: akun demo, temuan/plan/bukti/komentar/
+ * aktivitas/versi/notifikasi/log milik demo, import analitik, dokumen &
+ * tanda tangan, report, perencanaan, dan objek R2 terkait. Aman dipanggil
+ * walau demo sedang nonaktif (mis. sisa akun demo dari reset lama).
+ */
+export async function deleteDemoData(
+  db: D1Database,
+  bucket: R2Bucket,
+  actor: Actor
+): Promise<{ findingsDeleted: number; usersDeleted: number; evidenceDeleted: number }> {
+  const demoUsers = "(SELECT id FROM users WHERE is_demo = 1)";
+  const demoFindings = `(SELECT id FROM findings WHERE is_demo = 1 OR created_by IN ${demoUsers})`;
+  const demoPlans = `(SELECT id FROM action_plans WHERE finding_id IN ${demoFindings} OR pic_id IN ${demoUsers})`;
+  const demoAssignments = `(SELECT id FROM audit_assignments WHERE created_by IN ${demoUsers} OR auditor_id IN ${demoUsers})`;
+  const demoPrograms = `(SELECT id FROM audit_programs WHERE assignment_id IN ${demoAssignments} OR created_by IN ${demoUsers})`;
+  const demoReports = `(SELECT id FROM audit_reports WHERE created_by IN ${demoUsers})`;
+  const demoSignatureDocs = `(SELECT id FROM signature_documents WHERE created_by IN ${demoUsers})`;
+
+  const findingsRow = await db.prepare(`SELECT COUNT(*) AS n FROM findings WHERE id IN ${demoFindings}`).first<{ n: number }>();
+  const usersRow = await db.prepare(`SELECT COUNT(*) AS n FROM users WHERE is_demo = 1`).first<{ n: number }>();
+
+  // Kumpulkan seluruh objek R2 milik demo SEBELUM baris database dihapus.
+  const [evidenceRows, signedRows, userSigRows, reportRows] = await Promise.all([
+    db.prepare(`SELECT r2_key FROM evidence_files
+      WHERE finding_id IN ${demoFindings} OR action_plan_id IN ${demoPlans} OR uploaded_by IN ${demoUsers}`).all<{ r2_key: string }>(),
+    db.prepare(`SELECT signature_key FROM signature_signers
+      WHERE (document_id IN ${demoSignatureDocs} OR user_id IN ${demoUsers}) AND signature_key IS NOT NULL`).all<{ signature_key: string }>(),
+    db.prepare(`SELECT r2_key FROM user_signatures WHERE user_id IN ${demoUsers}`).all<{ r2_key: string }>(),
+    db.prepare(`SELECT findings_json FROM audit_reports WHERE id IN ${demoReports}`).all<{ findings_json: string }>(),
+  ]);
+  const r2Keys = [...new Set([
+    ...(evidenceRows.results ?? []).map((row) => row.r2_key),
+    ...(signedRows.results ?? []).map((row) => row.signature_key),
+    ...(userSigRows.results ?? []).map((row) => row.r2_key),
+    ...(reportRows.results ?? []).flatMap((row) => collectReportPhotoKeys(row.findings_json)),
+  ])];
+  await deleteR2Objects(bucket, r2Keys);
+
+  await db.batch([
+    // Lepaskan referensi dari data non-demo agar foreign key tidak menghalangi.
+    db.prepare(`UPDATE audit_reports SET parent_id = NULL WHERE parent_id IN ${demoReports}`),
+    db.prepare(`UPDATE signature_documents SET parent_id = NULL WHERE parent_id IN ${demoSignatureDocs}`),
+    db.prepare(`UPDATE findings SET assignment_id = NULL WHERE assignment_id IN ${demoAssignments}`),
+    db.prepare(`UPDATE audit_documents SET assignment_id = NULL WHERE assignment_id IN ${demoAssignments}`),
+    db.prepare(`UPDATE audit_reports SET assignment_id = NULL WHERE assignment_id IN ${demoAssignments}`),
+    db.prepare(`UPDATE signature_documents SET assignment_id = NULL WHERE assignment_id IN ${demoAssignments}`),
+    db.prepare(`UPDATE audit_pkpt SET universe_id = NULL WHERE universe_id IN (SELECT id FROM audit_universe WHERE created_by IN ${demoUsers})`),
+    db.prepare(`UPDATE audit_assignments SET pkpt_id = NULL WHERE pkpt_id IN (SELECT id FROM audit_pkpt WHERE created_by IN ${demoUsers})`),
+    db.prepare(`UPDATE audit_assignments SET template_id = NULL WHERE template_id IN (SELECT id FROM audit_templates WHERE created_by IN ${demoUsers})`),
+    db.prepare(`UPDATE audit_programs SET template_id = NULL WHERE template_id IN (SELECT id FROM audit_templates WHERE created_by IN ${demoUsers})`),
+    db.prepare(`UPDATE signature_documents SET template_id = NULL WHERE template_id IN (SELECT id FROM audit_templates WHERE created_by IN ${demoUsers})`),
+    db.prepare(`UPDATE audit_assignments SET auditor_id = ? WHERE auditor_id IN ${demoUsers}`).bind(actor.id),
+    db.prepare(`UPDATE findings SET verified_by = NULL WHERE verified_by IN ${demoUsers}`),
+    db.prepare(`UPDATE findings SET closed_by = NULL WHERE closed_by IN ${demoUsers}`),
+    db.prepare(`UPDATE action_plans SET verified_by = NULL WHERE verified_by IN ${demoUsers}`),
+    db.prepare(`UPDATE comments SET deleted_by = NULL WHERE deleted_by IN ${demoUsers}`),
+    db.prepare(`UPDATE audit_checklist_items SET is_done = 0, done_by = NULL, done_at = NULL WHERE done_by IN ${demoUsers}`),
+    // Hapus data demo dari yang paling anak ke induk.
+    db.prepare(`DELETE FROM notifications WHERE user_id IN ${demoUsers} OR finding_id IN ${demoFindings} OR action_plan_id IN ${demoPlans}`),
+    db.prepare(`DELETE FROM comments WHERE user_id IN ${demoUsers} OR finding_id IN ${demoFindings} OR action_plan_id IN ${demoPlans}`),
+    db.prepare(`DELETE FROM finding_versions WHERE changed_by IN ${demoUsers} OR finding_id IN ${demoFindings}`),
+    db.prepare(`DELETE FROM finding_activities WHERE actor_user_id IN ${demoUsers} OR finding_id IN ${demoFindings}`),
+    db.prepare(`DELETE FROM monthly_cutoff_items WHERE pic_id IN ${demoUsers} OR finding_id IN ${demoFindings} OR action_plan_id IN ${demoPlans}`),
+    db.prepare(`DELETE FROM action_plan_activities WHERE actor_user_id IN ${demoUsers} OR action_plan_id IN ${demoPlans}`),
+    db.prepare(`DELETE FROM evidence_files WHERE uploaded_by IN ${demoUsers} OR finding_id IN ${demoFindings} OR action_plan_id IN ${demoPlans}`),
+    db.prepare(`DELETE FROM audit_report_followups WHERE report_id IN ${demoReports} OR finding_id IN ${demoFindings} OR action_plan_id IN ${demoPlans}`),
+    db.prepare(`DELETE FROM signature_events WHERE user_id IN ${demoUsers} OR document_id IN ${demoSignatureDocs}`),
+    db.prepare(`DELETE FROM signature_signers WHERE user_id IN ${demoUsers} OR document_id IN ${demoSignatureDocs}`),
+    db.prepare(`DELETE FROM user_signatures WHERE user_id IN ${demoUsers}`),
+    db.prepare(`DELETE FROM signature_documents WHERE id IN ${demoSignatureDocs}`),
+    db.prepare(`DELETE FROM action_plans WHERE id IN ${demoPlans}`),
+    db.prepare(`DELETE FROM audit_logs WHERE user_id IN ${demoUsers} OR finding_id IN ${demoFindings}`),
+    db.prepare(`DELETE FROM findings WHERE id IN ${demoFindings}`),
+    db.prepare(`DELETE FROM audit_reports WHERE id IN ${demoReports}`),
+    db.prepare(`DELETE FROM audit_documents WHERE created_by IN ${demoUsers}`),
+    db.prepare(`DELETE FROM analytics_imports WHERE created_by IN ${demoUsers}`),
+    db.prepare(`DELETE FROM audit_checklist_items WHERE program_id IN ${demoPrograms}`),
+    db.prepare(`DELETE FROM audit_programs WHERE id IN ${demoPrograms}`),
+    db.prepare(`DELETE FROM audit_assignment_auditors WHERE assignment_id IN ${demoAssignments} OR user_id IN ${demoUsers}`),
+    db.prepare(`DELETE FROM audit_assignments WHERE id IN ${demoAssignments}`),
+    db.prepare(`DELETE FROM audit_pkpt WHERE created_by IN ${demoUsers}`),
+    db.prepare(`DELETE FROM audit_universe WHERE created_by IN ${demoUsers}`),
+    db.prepare(`DELETE FROM audit_templates WHERE created_by IN ${demoUsers}`),
+    db.prepare(`DELETE FROM user_presence WHERE user_id IN ${demoUsers}`),
+    db.prepare(`DELETE FROM saved_views WHERE user_id IN ${demoUsers}`),
+    db.prepare(`DELETE FROM password_reset_tokens WHERE user_id IN ${demoUsers}`),
+    db.prepare("DELETE FROM login_attempts_v2 WHERE key LIKE '%demo@portofolio.local%'"),
+    db.prepare(`DELETE FROM users WHERE is_demo = 1`),
+  ]);
+
+  await setDemoMode(db, { active: false }, actor.id);
+  await writeLog(db, actor, "DEMO_DELETED",
+    `Mode demo dibersihkan (${findingsRow?.n ?? 0} temuan fiktif, ${usersRow?.n ?? 0} akun demo, ${r2Keys.length} berkas R2)`);
+  return {
+    findingsDeleted: findingsRow?.n ?? 0,
+    usersDeleted: usersRow?.n ?? 0,
+    evidenceDeleted: r2Keys.length,
+  };
+}
+
+export async function resetCompanyData(
+  db: D1Database,
+  bucket: R2Bucket,
+  actor: Actor
+): Promise<{ findingsDeleted: number; evidenceDeleted: number; demoUsersDeleted: number }> {
+  // Bersihkan dunia demo lebih dulu (akun demo + jejaknya + objek R2-nya),
+  // supaya aplikasi benar-benar siap dipakai dengan data asli.
+  const demoStatus = await getDemoStatus(db);
+  const demoResult = demoStatus.has_artifacts ? await deleteDemoData(db, bucket, actor) : null;
+
   const countRow = await db.prepare("SELECT COUNT(*) AS c FROM findings").first<{ c: number }>();
   const evidence = await db.prepare("SELECT r2_key FROM evidence_files").all<{ r2_key: string }>();
   // Snapshot tanda tangan pada dokumen ikut dibersihkan dari R2; tanda tangan
-  // pribadi pengguna (profil) dipertahankan.
+  // pribadi pengguna asli (profil) dipertahankan.
   const signedShots = await db.prepare("SELECT signature_key FROM signature_signers WHERE signature_key IS NOT NULL")
     .all<{ signature_key: string }>();
   // Foto evidence report tersimpan sebagai kunci di findings_json report.
   const reportRows = await db.prepare("SELECT findings_json FROM audit_reports")
     .all<{ findings_json: string }>();
-  const reportPhotoKeys: string[] = [];
-  for (const row of reportRows.results ?? []) {
-    try {
-      const parsed = JSON.parse(row.findings_json) as Array<{ foto?: unknown }>;
-      for (const finding of parsed) {
-        for (const key of Array.isArray(finding.foto) ? finding.foto : []) {
-          if (typeof key === "string" && key) reportPhotoKeys.push(`report-photos/${key}`);
-        }
-      }
-    } catch {
-      /* report lama tanpa JSON valid: tidak ada foto yang dikenali */
-    }
-  }
+  const reportPhotoKeys = (reportRows.results ?? []).flatMap((row) => collectReportPhotoKeys(row.findings_json));
   await deleteR2Objects(bucket, [
     ...(evidence.results ?? []).map((r) => r.r2_key),
     ...(signedShots.results ?? []).map((r) => r.signature_key),
     ...reportPhotoKeys,
   ]);
-  // Hanya data audit operasional yang dihapus. Pengguna, master data,
+  // Hanya data audit operasional yang dihapus. Pengguna asli, master data,
   // branding/pengaturan, dan jejak audit dipertahankan.
   await db.prepare("UPDATE audit_reports SET parent_id = NULL").run();
   await db.batch([
@@ -338,6 +693,12 @@ export async function resetCompanyData(db: D1Database, bucket: R2Bucket, actor: 
     db.prepare("DELETE FROM analytics_imports"),
   ]);
   await setDemoMode(db, { active: false }, actor.id);
-  await writeLog(db, actor, "COMPANY_DATA_RESET", `Reset data perusahaan: ${countRow?.c ?? 0} temuan dan ${(evidence.results ?? []).length} berkas bukti dihapus (pengguna, master, dan pengaturan dipertahankan)`);
-  return { findingsDeleted: countRow?.c ?? 0, evidenceDeleted: (evidence.results ?? []).length };
+  await writeLog(db, actor, "COMPANY_DATA_RESET",
+    `Reset data perusahaan: ${countRow?.c ?? 0} temuan dan ${(evidence.results ?? []).length} berkas bukti dihapus` +
+    `${demoResult ? `, termasuk ${demoResult.usersDeleted} akun demo` : ""} (pengguna asli, master, dan pengaturan dipertahankan)`);
+  return {
+    findingsDeleted: countRow?.c ?? 0,
+    evidenceDeleted: (evidence.results ?? []).length,
+    demoUsersDeleted: demoResult?.usersDeleted ?? 0,
+  };
 }

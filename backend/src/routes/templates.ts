@@ -3,9 +3,19 @@ import type { Env } from "../middleware/auth";
 import { allow } from "../middleware/auth";
 import { writeLog } from "../lib/audit";
 import { sanitizeTemplateSigners } from "../lib/signatures";
+import { demoCreatorCondition, isDemoActor } from "../lib/demo-scope";
 
 const app = new Hono<Env>();
 const writeRoles = allow("Admin", "Auditor");
+
+// Template bersifat global (dipakai lintas modul). Akun demo hanya membaca
+// template dunianya; semua mutasi dari akun demo ditolak agar data asli aman.
+app.use("*", async (c, next) => {
+  if (isDemoActor(c.get("user")) && !["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+    return c.json({ message: "Akun demo tidak dapat mengubah template global" }, 403);
+  }
+  await next();
+});
 
 export const TEMPLATE_KINDS = ["program_audit", "checklist", "surat_tugas", "berita_acara", "laporan"] as const;
 export const TEMPLATE_KIND_LABELS: Record<(typeof TEMPLATE_KINDS)[number], string> = {
@@ -51,9 +61,10 @@ function sanitizeTemplate(body: Record<string, unknown>) {
 app.get("/", async (c) => {
   const kind = c.req.query("kind") || "";
   if (kind && !isTemplateKind(kind)) return c.json({ message: "Jenis template tidak valid" }, 400);
+  const scope = demoCreatorCondition("created_by", c.get("user"));
   const rows = kind
-    ? await c.env.DB.prepare("SELECT * FROM audit_templates WHERE kind = ? ORDER BY sort_order ASC, nama ASC").bind(kind).all()
-    : await c.env.DB.prepare("SELECT * FROM audit_templates ORDER BY kind ASC, sort_order ASC, nama ASC").all();
+    ? await c.env.DB.prepare(`SELECT * FROM audit_templates WHERE kind = ? AND ${scope} ORDER BY sort_order ASC, nama ASC`).bind(kind).all()
+    : await c.env.DB.prepare(`SELECT * FROM audit_templates WHERE ${scope} ORDER BY kind ASC, sort_order ASC, nama ASC`).all();
   return c.json({ data: rows.results });
 });
 

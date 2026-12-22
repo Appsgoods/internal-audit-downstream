@@ -5,6 +5,7 @@ import { isValidDate } from "../lib/validation";
 import { createNotification, notifyRoles } from "../lib/notifications";
 import { deriveFindingStatus, getActionPlanNotificationKind, isFindingLockedForPlanMutation } from "../lib/finding-status";
 import { getWorkflowRules } from "../lib/workflow-rules";
+import { canCrossDemoWorld, demoColumnCondition, demoCreatorCondition, demoFlag, isDemoActor } from "../lib/demo-scope";
 
 const app = new Hono<Env>();
 const STATUSES = ["Open", "In Progress", "Menunggu Verifikasi", "Perlu Perbaikan", "Closed"];
@@ -57,16 +58,19 @@ async function addFindingActivity(
 }
 
 app.get("/pics", async (c) => {
-  if (c.get("user").role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
+  const user = c.get("user");
+  if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
+  // Pilihan PIC mengikuti dunia aktor: akun demo hanya melihat PIC demo,
+  // akun asli hanya melihat PIC asli.
   const rows = await c.env.DB.prepare(
-    "SELECT id, nama, departemen FROM users WHERE role = 'PIC' AND is_active = 1 ORDER BY nama LIMIT 200"
-  ).all();
+    "SELECT id, nama, departemen FROM users WHERE role = 'PIC' AND is_active = 1 AND is_demo = ? ORDER BY nama LIMIT 200"
+  ).bind(demoFlag(user)).all();
   return c.json({ data: rows.results });
 });
 
 function buildFindingFilters(
   getQuery: (key: string) => string | undefined,
-  user: { id: string; role: string }
+  user: { id: string; role: string; is_demo?: number }
 ): { error?: string; whereSql: string; binds: unknown[] } {
   const q = (getQuery("q") || "").trim().slice(0, 150);
   const status = getQuery("status") || "";
@@ -74,11 +78,11 @@ function buildFindingFilters(
   const wantsArchived = getQuery("archived") === "1" && user.role === "Admin";
   const where = [wantsArchived ? "f.archived_at IS NOT NULL" : "f.archived_at IS NULL"];
   const binds: unknown[] = [];
-  // Data demo fiktif terpisah dari data asli: Admin bisa menampilkannya
-  // eksplisit (include_demo=1), selain itu tidak ikut daftar. PIC demo
-  // tetap melihat temuannya sendiri lewat scope PIC di bawah.
-  const includeDemo = getQuery("include_demo") === "1" && user.role === "Admin";
-  if (user.role !== "PIC" && !includeDemo) where.push("f.is_demo = 0");
+  // Data demo fiktif terpisah dari data asli: akun demo hanya melihat data
+  // demo, akun asli hanya data asli. Admin asli boleh menampilkan data demo
+  // secara eksplisit (include_demo=1) untuk mengelola/memeriksa demo.
+  const includeDemo = getQuery("include_demo") === "1" && user.role === "Admin" && !isDemoActor(user);
+  if (!includeDemo) where.push(demoColumnCondition("f.is_demo", user));
 
   if (q) {
     where.push("(f.judul LIKE ? OR f.no_laporan LIKE ? OR f.nama_pt LIKE ?)");
@@ -271,6 +275,9 @@ app.get("/export-action-plans", async (c) => {
 
   const where = ["ap.archived_at IS NULL", "f.archived_at IS NULL"];
   const binds: unknown[] = [];
+  // Export mengikuti dunia aktor; Admin asli dapat meminta data demo eksplisit.
+  const includeDemo = c.req.query("include_demo") === "1" && user.role === "Admin" && !isDemoActor(user);
+  if (!includeDemo) where.push(demoColumnCondition("f.is_demo", user));
   if (status) { where.push("ap.status = ?"); binds.push(status); }
   if (picId) { where.push("ap.pic_id = ?"); binds.push(picId); }
   if (q) { where.push("(f.judul LIKE ? OR f.no_laporan LIKE ? OR f.nama_pt LIKE ?)"); binds.push(`%${q}%`, `%${q}%`, `%${q}%`); }
@@ -321,6 +328,11 @@ app.get("/:id", async (c) => {
      WHERE f.id = ? AND f.archived_at IS NULL`
   ).bind(id).first<any>();
   if (!finding) return c.json({ message: "Temuan tidak ditemukan" }, 404);
+  // Isolasi demo: akun demo tidak boleh membuka temuan asli (dan sebaliknya),
+  // kecuali Admin asli yang mengelola demo.
+  if (!canCrossDemoWorld(user) && Number(finding.is_demo) !== demoFlag(user)) {
+    return c.json({ message: "Temuan tidak ditemukan" }, 404);
+  }
   // Info penugasan (surat tugas) agar detail temuan menunjukkan asalnya.
   if (finding.assignment_id) {
     const assignment = await c.env.DB.prepare(
@@ -488,13 +500,15 @@ app.post("/", async (c) => {
     return c.json({ message: "Prioritas tidak valid" }, 400);
   if (!Number.isFinite(amount) || amount < 0) return c.json({ message: "Nilai temuan tidak valid" }, 400);
   const pic = await c.env.DB.prepare(
-    "SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1"
-  ).bind(picId).first();
+    "SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1 AND is_demo = ?"
+  ).bind(picId, demoFlag(user)).first();
   if (!pic) return c.json({ message: "PIC tidak ditemukan atau tidak aktif" }, 400);
   const assignmentIdRaw = b.assignment_id ? String(b.assignment_id) : "";
   let assignmentId: string | null = null;
   if (assignmentIdRaw) {
-    const assignment = await c.env.DB.prepare("SELECT id FROM audit_assignments WHERE id = ?").bind(assignmentIdRaw).first();
+    const assignment = await c.env.DB.prepare(
+      `SELECT id FROM audit_assignments WHERE id = ? AND ${demoCreatorCondition("created_by", user)}`
+    ).bind(assignmentIdRaw).first();
     if (!assignment) return c.json({ message: "Penugasan audit terkait tidak ditemukan" }, 400);
     assignmentId = assignmentIdRaw;
   }
@@ -520,8 +534,8 @@ app.post("/", async (c) => {
       parsed.push({ tindakan: tindakanP, jenis: jenisP, pic_id: picP, target_tanggal: targetP });
     }
     for (const uniquePicId of [...new Set(parsed.map((p) => p.pic_id))]) {
-      const picRow = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1")
-        .bind(uniquePicId).first();
+      const picRow = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1 AND is_demo = ?")
+        .bind(uniquePicId, demoFlag(user)).first();
       if (!picRow) return c.json({ message: "Salah satu PIC tidak ditemukan atau tidak aktif" }, 400);
     }
     planInputs = parsed;
@@ -530,13 +544,13 @@ app.post("/", async (c) => {
   const now = new Date().toISOString();
   const findingId = crypto.randomUUID();
   const planIds = planInputs.map(() => crypto.randomUUID());
-  const nomor = `IA-${now.slice(0,10).replace(/-/g,"")}-${crypto.randomUUID().slice(0,8).toUpperCase()}`;
+  const nomor = `${isDemoActor(user) ? "DEMO-IA" : "IA"}-${now.slice(0,10).replace(/-/g,"")}-${crypto.randomUUID().slice(0,8).toUpperCase()}`;
   await c.env.DB.batch([
     c.env.DB.prepare(`INSERT INTO findings
-      (id, nomor, no_laporan, periode, nama_pt, judul, deskripsi, action_plan, prioritas, tipe_risiko, nilai_temuan, status, created_by, created_at, updated_at, assignment_id, kriteria, faktor_penyebab, indikasi_risiko, rekomendasi)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Open', ?, ?, ?, ?, ?, ?, ?, ?)`)
+      (id, nomor, no_laporan, periode, nama_pt, judul, deskripsi, action_plan, prioritas, tipe_risiko, nilai_temuan, status, created_by, created_at, updated_at, assignment_id, kriteria, faktor_penyebab, indikasi_risiko, rekomendasi, is_demo)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Open', ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(findingId, nomor, noLaporan, periode, namaPt, judul, deskripsi, actionPlan || planInputs[0].tindakan, priority, risk, amount, user.id, now, now, assignmentId,
-        kriteria || null, faktorPenyebab || null, indikasiRisiko || null, rekomendasi || null),
+        kriteria || null, faktorPenyebab || null, indikasiRisiko || null, rekomendasi || null, demoFlag(user)),
     ...planInputs.map((p, i) => c.env.DB.prepare(`INSERT INTO action_plans
       (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, 'Belum Jalan', ?, ?)`)
@@ -566,9 +580,12 @@ app.patch("/:id", async (c) => {
   if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
   const id = c.req.param("id");
   const existing = await c.env.DB.prepare(
-    "SELECT id FROM findings WHERE id = ? AND archived_at IS NULL"
-  ).bind(id).first();
+    "SELECT id, is_demo FROM findings WHERE id = ? AND archived_at IS NULL"
+  ).bind(id).first<{ id: string; is_demo: number }>();
   if (!existing) return c.json({ message: "Temuan tidak ditemukan" }, 404);
+  if (!canCrossDemoWorld(user) && Number(existing.is_demo) !== demoFlag(user)) {
+    return c.json({ message: "Temuan tidak ditemukan" }, 404);
+  }
   const b = await c.req.json<any>().catch(() => ({}));
   const allowed: Record<string, string> = {
     judul: "judul", deskripsi: "deskripsi", action_plan: "action_plan", no_laporan: "no_laporan",
@@ -583,8 +600,8 @@ app.patch("/:id", async (c) => {
   let targetDate: string | undefined;
   if (b.pic_id !== undefined) {
     picId = String(b.pic_id || "");
-    const pic = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1")
-      .bind(picId).first();
+    const pic = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1 AND is_demo = ?")
+      .bind(picId, existing.is_demo === 1 ? 1 : 0).first();
     if (!pic) return c.json({ message: "PIC tidak ditemukan atau tidak aktif" }, 400);
   }
   if (b.target_tanggal !== undefined) {
@@ -736,9 +753,12 @@ app.post("/:id/workflow", async (c) => {
   if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
   const id = c.req.param("id");
   const finding = await c.env.DB.prepare(
-    "SELECT id, status, created_by FROM findings WHERE id = ? AND archived_at IS NULL"
-  ).bind(id).first<{ id: string; status: string; created_by: string }>();
+    "SELECT id, status, created_by, is_demo FROM findings WHERE id = ? AND archived_at IS NULL"
+  ).bind(id).first<{ id: string; status: string; created_by: string; is_demo: number }>();
   if (!finding) return c.json({ message: "Temuan tidak ditemukan" }, 404);
+  if (!canCrossDemoWorld(user) && Number(finding.is_demo) !== demoFlag(user)) {
+    return c.json({ message: "Temuan tidak ditemukan" }, 404);
+  }
 
   const body = await c.req.json<any>().catch(() => ({}));
   const action = String(body.action || "");
@@ -855,8 +875,11 @@ app.get("/:id/versions", async (c) => {
   const user = c.get("user");
   if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
   const id = c.req.param("id");
-  const exists = await c.env.DB.prepare("SELECT id FROM findings WHERE id = ?").bind(id).first();
+  const exists = await c.env.DB.prepare("SELECT id, is_demo FROM findings WHERE id = ?").bind(id).first<{ id: string; is_demo: number }>();
   if (!exists) return c.json({ message: "Temuan tidak ditemukan" }, 404);
+  if (!canCrossDemoWorld(user) && Number(exists.is_demo) !== demoFlag(user)) {
+    return c.json({ message: "Temuan tidak ditemukan" }, 404);
+  }
   const rows = await c.env.DB.prepare(
     `SELECT id, changed_by, changed_by_nama, reason, created_at
      FROM finding_versions WHERE finding_id = ? ORDER BY created_at DESC LIMIT 100`
@@ -892,9 +915,12 @@ app.get("/:id/versions/:versionId", async (c) => {
   const versionId = c.req.param("versionId");
   const fieldList = VERSION_DIFF_FIELDS.map(([key]) => key).join(", ");
   const current = await c.env.DB.prepare(
-    `SELECT ${fieldList} FROM findings WHERE id = ?`
-  ).bind(id).first<Record<string, unknown>>();
+    `SELECT ${fieldList}, is_demo FROM findings WHERE id = ?`
+  ).bind(id).first<Record<string, unknown> & { is_demo?: number }>();
   if (!current) return c.json({ message: "Temuan tidak ditemukan" }, 404);
+  if (!canCrossDemoWorld(user) && Number(current.is_demo) !== demoFlag(user)) {
+    return c.json({ message: "Temuan tidak ditemukan" }, 404);
+  }
   const version = await c.env.DB.prepare(
     "SELECT snapshot, reason, changed_by_nama, created_at FROM finding_versions WHERE id = ? AND finding_id = ?"
   ).bind(versionId, id).first<{ snapshot: string; reason: string | null; changed_by_nama: string | null; created_at: string }>();
@@ -931,9 +957,12 @@ app.patch("/:id/versions/:versionId/restore", async (c) => {
   const id = c.req.param("id");
   const versionId = c.req.param("versionId");
   const activeFinding = await c.env.DB.prepare(
-    "SELECT id FROM findings WHERE id = ? AND archived_at IS NULL"
-  ).bind(id).first();
+    "SELECT id, is_demo FROM findings WHERE id = ? AND archived_at IS NULL"
+  ).bind(id).first<{ id: string; is_demo: number }>();
   if (!activeFinding) return c.json({ message: "Temuan tidak ditemukan atau sudah diarsipkan" }, 404);
+  if (!canCrossDemoWorld(user) && Number(activeFinding.is_demo) !== demoFlag(user)) {
+    return c.json({ message: "Temuan tidak ditemukan atau sudah diarsipkan" }, 404);
+  }
   const version = await c.env.DB.prepare(
     "SELECT snapshot FROM finding_versions WHERE id = ? AND finding_id = ?"
   ).bind(versionId, id).first<{ snapshot: string }>();
@@ -983,9 +1012,12 @@ app.post("/:id/action-plans", async (c) => {
   const user = c.get("user");
   if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
   const findingId = c.req.param("id");
-  const finding = await c.env.DB.prepare("SELECT id, status, archived_at, judul, nomor FROM findings WHERE id = ?")
-    .bind(findingId).first<{ id: string; status: string; archived_at: string | null; judul: string; nomor: string }>();
+  const finding = await c.env.DB.prepare("SELECT id, status, archived_at, judul, nomor, is_demo FROM findings WHERE id = ?")
+    .bind(findingId).first<{ id: string; status: string; archived_at: string | null; judul: string; nomor: string; is_demo: number }>();
   if (!finding || finding.archived_at) return c.json({ message: "Temuan tidak ditemukan atau sudah diarsipkan" }, 404);
+  if (!canCrossDemoWorld(user) && Number(finding.is_demo) !== demoFlag(user)) {
+    return c.json({ message: "Temuan tidak ditemukan atau sudah diarsipkan" }, 404);
+  }
   // Super Admin (Admin) boleh menambah Action Plan kapan pun, termasuk pada temuan Closed.
   if (user.role !== "Admin" && isFindingLockedForPlanMutation(finding.status)) {
     return c.json({ message: "Temuan sudah ditutup; Action Plan baru tidak dapat ditambahkan" }, 409);
@@ -997,7 +1029,8 @@ app.post("/:id/action-plans", async (c) => {
   if (!["Korektif", "Preventif"].includes(jenis)) return c.json({ message: "Jenis tindakan tidak valid" }, 400);
   const picId = String(body.pic_id || "");
   if (!picId) return c.json({ message: "PIC wajib dipilih" }, 400);
-  const pic = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1").bind(picId).first();
+  const pic = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1 AND is_demo = ?")
+    .bind(picId, finding.is_demo === 1 ? 1 : 0).first();
   if (!pic) return c.json({ message: "PIC tidak ditemukan atau tidak aktif" }, 400);
   const targetTanggal = String(body.target_tanggal || "");
   if (!isValidDate(targetTanggal)) return c.json({ message: "Tanggal target tidak valid" }, 400);
@@ -1028,9 +1061,12 @@ app.post("/:id/action-plans/split", async (c) => {
   const user = c.get("user");
   if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
   const findingId = c.req.param("id");
-  const finding = await c.env.DB.prepare("SELECT id, status, archived_at, judul, nomor FROM findings WHERE id = ?")
-    .bind(findingId).first<{ id: string; status: string; archived_at: string | null; judul: string; nomor: string }>();
+  const finding = await c.env.DB.prepare("SELECT id, status, archived_at, judul, nomor, is_demo FROM findings WHERE id = ?")
+    .bind(findingId).first<{ id: string; status: string; archived_at: string | null; judul: string; nomor: string; is_demo: number }>();
   if (!finding || finding.archived_at) return c.json({ message: "Temuan tidak ditemukan atau sudah diarsipkan" }, 404);
+  if (!canCrossDemoWorld(user) && Number(finding.is_demo) !== demoFlag(user)) {
+    return c.json({ message: "Temuan tidak ditemukan atau sudah diarsipkan" }, 404);
+  }
   if (user.role !== "Admin" && isFindingLockedForPlanMutation(finding.status)) {
     return c.json({ message: "Temuan sudah ditutup; Action Plan baru tidak dapat ditambahkan" }, 409);
   }
@@ -1049,7 +1085,8 @@ app.post("/:id/action-plans/split", async (c) => {
     if (!["Korektif", "Preventif"].includes(jenis)) return c.json({ message: "Jenis tindakan tidak valid" }, 400);
     if (!picId) return c.json({ message: "PIC wajib dipilih untuk setiap baris" }, 400);
     if (!isValidDate(targetTanggal)) return c.json({ message: "Tanggal target tidak valid" }, 400);
-    const pic = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1").bind(picId).first();
+    const pic = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1 AND is_demo = ?")
+      .bind(picId, finding.is_demo === 1 ? 1 : 0).first();
     if (!pic) return c.json({ message: "PIC tidak ditemukan atau tidak aktif" }, 400);
     normalized.push({ tindakan, jenis, pic_id: picId, target_tanggal: targetTanggal });
   }
@@ -1131,9 +1168,12 @@ app.patch("/:id/action-plans/:planId", async (c) => {
   const findingId = c.req.param("id");
   const planId = c.req.param("planId");
   const body = await c.req.json<any>().catch(() => ({}));
-  const finding = await c.env.DB.prepare("SELECT id, status, archived_at FROM findings WHERE id = ?")
-    .bind(findingId).first<{ id: string; status: string; archived_at: string | null }>();
+  const finding = await c.env.DB.prepare("SELECT id, status, archived_at, is_demo FROM findings WHERE id = ?")
+    .bind(findingId).first<{ id: string; status: string; archived_at: string | null; is_demo: number }>();
   if (!finding || finding.archived_at) return c.json({ message: "Temuan tidak ditemukan atau sudah diarsipkan" }, 404);
+  if (!canCrossDemoWorld(user) && Number(finding.is_demo) !== demoFlag(user)) {
+    return c.json({ message: "Temuan tidak ditemukan atau sudah diarsipkan" }, 404);
+  }
   // Super Admin (Admin) boleh mengubah Action Plan kapan pun, termasuk pada temuan Closed.
   // Minta Revisi per Action Plan (Auditor/Admin) juga dikecualikan dari kunci Closed:
   // plan yang direvisi dibuka kembali tanpa mengganggu plan lain yang sudah terverifikasi.
@@ -1166,7 +1206,8 @@ app.patch("/:id/action-plans/:planId", async (c) => {
     }
     if (body.pic_id !== undefined) {
       newPicId = String(body.pic_id || "");
-      const pic = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1").bind(newPicId).first();
+      const pic = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1 AND is_demo = ?")
+        .bind(newPicId, finding.is_demo === 1 ? 1 : 0).first();
       if (!pic) return c.json({ message: "PIC tidak ditemukan atau tidak aktif" }, 400);
       updates.push("pic_id = ?"); values.push(newPicId);
     }
@@ -1286,7 +1327,7 @@ app.patch("/:id/action-plans/:planId", async (c) => {
       type: "SUBMISSION",
       title: "Tindak lanjut menunggu verifikasi",
       message: `${user.nama} mengirim Action Plan untuk diverifikasi.`,
-    });
+    }, { isDemo: isDemoActor(user) });
   } else if (notificationKind === "VERIFIED") {
     await createNotification(c.env.DB, {
       userId: plan.pic_id,

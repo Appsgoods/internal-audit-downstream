@@ -241,7 +241,7 @@ function AppShell() {
             <Route path="/audit-logs" element={<AuditLogs />} />
           )}
           <Route path="/notifications" element={<Notifications />} />
-          <Route path="/profil-auditor" element={<AuditorProfile />} />
+          <Route path="/profil-auditor" element={<AuditorProfile user={user} />} />
           <Route path="/templates" element={<Templates user={user} />} />
           <Route path="/perencanaan" element={<Perencanaan user={user} />} />
           <Route path="/penugasan" element={<Penugasan user={user} />} />

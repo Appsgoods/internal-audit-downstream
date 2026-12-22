@@ -1,19 +1,25 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { useBranding } from "../lib/branding";
-import type { AuditorProfile as AuditorProfileData } from "../types";
+import { isReadOnly } from "../lib/roles";
+import type { AuditorProfile as AuditorProfileData, User } from "../types";
 import { Spinner } from "../components/icons";
+import AuditorProfileForm from "../components/AuditorProfileForm";
 
 /**
  * Halaman Profil Auditor: portofolio pemilik aplikasi untuk ditunjukkan
- * saat demo/interview. Isinya diatur Super Admin di Admin → Profil Auditor
- * dan bisa dikosongkan kapan pun.
+ * saat demo/interview. Dapat diisi Super Admin (Admin → Profil Auditor)
+ * maupun akun Auditor sendiri; akun Manajemen (read-only) dan akun demo
+ * hanya dapat melihat.
  */
-export default function AuditorProfile() {
+export default function AuditorProfile({ user }: { user: User }) {
   const { branding, logoUrl } = useBranding();
   const [profile, setProfile] = useState<AuditorProfileData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+
+  const canEdit = user.is_demo !== 1 && (user.role === "Admin" || (user.role === "Auditor" && !isReadOnly(user)));
 
   useEffect(() => {
     api<{ data: AuditorProfileData }>("/api/settings/auditor-profile")
@@ -39,6 +45,22 @@ export default function AuditorProfile() {
 
   return (
     <div className="space-y-5 animate-fadeIn">
+      {editing && canEdit && (
+        <section className="glass-panel rounded-xl p-5" aria-label="Edit profil auditor">
+          <h3 className="text-slate-900 font-bold">Edit Profil Auditor</h3>
+          <p className="mt-1 mb-4 max-w-3xl text-sm leading-relaxed text-slate-500">
+            Perubahan disimpan ke profil auditor aplikasi dan langsung tampil di halaman ini.
+          </p>
+          <AuditorProfileForm
+            initial={profile}
+            idPrefix="ap-page"
+            submitLabel="Simpan Perubahan"
+            onSaved={(next) => { setProfile(next); setEditing(false); }}
+            onCancel={() => setEditing(false)}
+          />
+        </section>
+      )}
+
       <section className="glass-panel overflow-hidden rounded-xl">
         <div className="relative overflow-hidden border-b border-slate-200/80 bg-deep px-6 py-8 text-white">
           <img src={logoUrl} alt="" className="absolute right-6 top-6 h-12 w-12 object-contain opacity-90" onError={(e) => { e.currentTarget.style.display = "none"; }} />
@@ -51,6 +73,15 @@ export default function AuditorProfile() {
           <p className="relative mt-4 text-xs text-slate-400">
             {branding.app_name} — {branding.company_name || branding.app_subtitle}
           </p>
+          {canEdit && !editing && (
+            <button
+              type="button"
+              className="btn-secondary relative mt-5 px-4"
+              onClick={() => setEditing(true)}
+            >
+              Edit Profil
+            </button>
+          )}
         </div>
 
         <div className="grid gap-6 p-6 md:grid-cols-3">
@@ -90,7 +121,9 @@ export default function AuditorProfile() {
 
         {!hasContent && (
           <p className="border-t border-slate-900/[0.08] bg-slate-900/[0.03] px-6 py-3 text-xs text-slate-500">
-            Profil ini masih kosong. Super Admin dapat mengisinya di Admin → Profil Auditor (Portofolio).
+            {canEdit
+              ? "Profil ini masih kosong. Klik Edit Profil untuk mengisinya."
+              : "Profil ini masih kosong. Super Admin atau akun Auditor dapat mengisinya."}
           </p>
         )}
       </section>

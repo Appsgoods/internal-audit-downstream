@@ -2,16 +2,27 @@ import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
 import { allow } from "../middleware/auth";
 import { writeLog } from "../lib/audit";
+import { canAccessCreatorWorld, demoCreatorCondition, isDemoActor } from "../lib/demo-scope";
 
 const app = new Hono<Env>();
 
 // --- Arsip dokumen (Berita Acara & LHA tersimpan) ---
 const DOC_TYPES = ["berita_acara", "lha"];
 
+// Arsip dokumen bersifat global; akun demo hanya membaca dunianya dan tidak
+// boleh menulis ke arsip bersama.
+app.use("*", async (c, next) => {
+  if (isDemoActor(c.get("user")) && !["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+    return c.json({ message: "Akun demo tidak dapat mengubah arsip dokumen" }, 403);
+  }
+  await next();
+});
+
 app.get("/documents", async (c) => {
+  const user = c.get("user");
   const assignmentId = c.req.query("assignment_id") || "";
   const docType = c.req.query("doc_type") || "";
-  const where: string[] = [];
+  const where: string[] = [demoCreatorCondition("d.created_by", user)];
   const binds: unknown[] = [];
   if (assignmentId) { where.push("d.assignment_id = ?"); binds.push(assignmentId); }
   if (docType) {
@@ -31,9 +42,12 @@ app.get("/documents", async (c) => {
 });
 
 app.get("/documents/:id", async (c) => {
-  const row = await c.env.DB.prepare("SELECT * FROM audit_documents WHERE id = ?")
-    .bind(c.req.param("id")).first();
+  const row = await c.env.DB.prepare(
+    `SELECT d.*, u.is_demo AS creator_is_demo FROM audit_documents d
+     LEFT JOIN users u ON u.id = d.created_by WHERE d.id = ?`
+  ).bind(c.req.param("id")).first<any>();
   if (!row) return c.json({ message: "Dokumen tidak ditemukan" }, 404);
+  if (!canAccessCreatorWorld(c.get("user"), row.creator_is_demo)) return c.json({ message: "Dokumen tidak ditemukan" }, 404);
   return c.json({ data: row });
 });
 
@@ -66,8 +80,12 @@ app.post("/documents", allow("Admin", "Auditor"), async (c) => {
 app.delete("/documents/:id", allow("Admin", "Auditor"), async (c) => {
   const user = c.get("user");
   const id = c.req.param("id");
-  const existing = await c.env.DB.prepare("SELECT title FROM audit_documents WHERE id = ?").bind(id).first<{ title: string }>();
+  const existing = await c.env.DB.prepare(
+    `SELECT d.title, u.is_demo AS creator_is_demo FROM audit_documents d
+     LEFT JOIN users u ON u.id = d.created_by WHERE d.id = ?`
+  ).bind(id).first<{ title: string; creator_is_demo: number | null }>();
   if (!existing) return c.json({ message: "Dokumen tidak ditemukan" }, 404);
+  if (!canAccessCreatorWorld(user, existing.creator_is_demo)) return c.json({ message: "Dokumen tidak ditemukan" }, 404);
   await c.env.DB.prepare("DELETE FROM audit_documents WHERE id = ?").bind(id).run();
   await writeLog(c.env.DB, user, "DOCUMENT_DELETED", `Menghapus dokumen tersimpan: ${existing.title}`);
   return c.json({ message: "Dokumen berhasil dihapus" });

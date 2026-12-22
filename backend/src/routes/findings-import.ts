@@ -5,6 +5,7 @@ import { writeLog } from "../lib/audit";
 import { createNotification } from "../lib/notifications";
 import { hashPassword } from "../lib/password";
 import { MAX_UPLOAD_BYTES } from "../lib/validation";
+import { isDemoActor } from "../lib/demo-scope";
 import {
   buildColumnMap,
   cellText,
@@ -153,6 +154,9 @@ app.post("/", async (c) => {
   if (user.role !== "Auditor" && user.role !== "Admin") {
     return c.json({ message: "Hanya Auditor dan Super Admin yang dapat mengimpor temuan" }, 403);
   }
+  if (isDemoActor(user)) {
+    return c.json({ message: "Akun demo tidak dapat mengimpor temuan. Data demo sudah disiapkan otomatis." }, 403);
+  }
 
   const body = await c.req.parseBody().catch(() => null);
   let file: File | undefined;
@@ -257,7 +261,7 @@ app.post("/", async (c) => {
 
   // Resolusi PIC: nama di sheet dicocokkan ke pengguna PIC aktif (abaikan kapital/spasi).
   const picRows = await c.env.DB.prepare(
-    "SELECT id, nama FROM users WHERE role = 'PIC' AND is_active = 1"
+    "SELECT id, nama FROM users WHERE role = 'PIC' AND is_active = 1 AND is_demo = 0"
   ).all<{ id: string; nama: string }>();
   const picByName = new Map<string, string>();
   const ambiguousPicNames = new Set<string>();
@@ -477,7 +481,7 @@ app.post("/", async (c) => {
     const rowNumbers = group.map((r) => r.rowNumber).join(", ");
     const existing = await db.prepare(
       `SELECT id FROM findings
-       WHERE archived_at IS NULL
+       WHERE archived_at IS NULL AND is_demo = 0
          AND lower(trim(coalesce(no_laporan, ''))) = ?
          AND lower(trim(urutan)) = ?
          AND lower(trim(judul)) = ?

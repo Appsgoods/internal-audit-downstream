@@ -4,6 +4,7 @@ import { allow } from "../middleware/auth";
 import { hashPassword, verifyPassword } from "../lib/password";
 import { writeLog } from "../lib/audit";
 import { createNotification } from "../lib/notifications";
+import { canAccessCreatorWorld, demoFlag } from "../lib/demo-scope";
 import { getSafeUploadExtension, validateUploadFileName, validateUploadSignature } from "../lib/validation";
 import {
   ALLOWED_SIGNATURE_IMAGE_TYPES,
@@ -41,6 +42,7 @@ type DocRow = {
   created_at: string;
   updated_at: string;
   locked_at: string | null;
+  creator_is_demo?: number | null;
 };
 
 type SignerRow = {
@@ -84,7 +86,11 @@ async function recordEvent(
 }
 
 async function loadDocument(db: D1Database, id: string): Promise<DocRow | null> {
-  return db.prepare("SELECT * FROM signature_documents WHERE id = ?").bind(id).first<DocRow>();
+  return db.prepare(
+    `SELECT d.*, u.is_demo AS creator_is_demo
+     FROM signature_documents d LEFT JOIN users u ON u.id = d.created_by
+     WHERE d.id = ?`
+  ).bind(id).first<DocRow>();
 }
 
 async function loadSigners(db: D1Database, docId: string): Promise<SignerRow[]> {
@@ -98,9 +104,12 @@ async function loadSigners(db: D1Database, docId: string): Promise<SignerRow[]> 
 
 async function canAccessDocument(
   db: D1Database,
-  user: { id: string; role: string; access_mode?: string },
+  user: { id: string; role: string; access_mode?: string; is_demo?: number },
   doc: DocRow
 ): Promise<boolean> {
+  // Dokumen tanda tangan hidup di dunia pembuatnya. Admin asli boleh
+  // mengelola dokumen demo, akun demo tidak pernah melihat dokumen asli.
+  if (!canAccessCreatorWorld(user, doc.creator_is_demo)) return false;
   if (user.role === "Admin") return true;
   if (user.role === "Auditor") return true; // Auditor & Manajemen boleh membaca dokumen
   if (doc.created_by === user.id) return true;
@@ -228,16 +237,22 @@ app.put("/me/pin", async (c) => {
 
 // Kandidat penandatangan (Admin/Auditor yang membuat dokumen).
 app.get("/signers-candidates", writeRoles, async (c) => {
+  const user = c.get("user");
   const rows = await c.env.DB.prepare(
     `SELECT id, nama, email, role, departemen, jabatan, access_mode FROM users
-     WHERE is_active = 1 AND is_demo = 0 ORDER BY nama ASC LIMIT 500`
-  ).all();
+     WHERE is_active = 1 AND is_demo = ? ORDER BY nama ASC LIMIT 500`
+  ).bind(demoFlag(user)).all();
   return c.json({ data: rows.results });
 });
 
 app.get("/documents", async (c) => {
   const user = c.get("user");
   const isPic = user.role === "PIC";
+  const where: string[] = [];
+  if (isPic) where.push("EXISTS (SELECT 1 FROM signature_signers s2 WHERE s2.document_id = d.id AND s2.user_id = ?)");
+  // Dokumen global dipisah per dunia: akun demo hanya dokumen demo, akun asli
+  // hanya dokumen asli (dokumen lama tanpa pembuat dianggap asli).
+  where.push(demoFlag(user) === 1 ? "u.is_demo = 1" : "(u.is_demo IS NULL OR u.is_demo = 0)");
   const sql = `SELECT d.*, u.nama AS created_by_nama,
       (SELECT COUNT(*) FROM signature_signers s WHERE s.document_id = d.id) AS signer_total,
       (SELECT COUNT(*) FROM signature_signers s WHERE s.document_id = d.id AND s.status = 'signed') AS signer_signed,
@@ -245,7 +260,7 @@ app.get("/documents", async (c) => {
       (SELECT s.sign_order FROM signature_signers s WHERE s.document_id = d.id AND s.user_id = ?) AS my_order,
       (SELECT MIN(s.sign_order) FROM signature_signers s WHERE s.document_id = d.id AND s.status = 'pending') AS next_order
     FROM signature_documents d LEFT JOIN users u ON u.id = d.created_by
-    ${isPic ? "WHERE EXISTS (SELECT 1 FROM signature_signers s2 WHERE s2.document_id = d.id AND s2.user_id = ?)" : ""}
+    WHERE ${where.join(" AND ")}
     ORDER BY d.created_at DESC LIMIT 300`;
   const binds = isPic ? [user.id, user.id, user.id] : [user.id, user.id];
   const rows = await c.env.DB.prepare(sql).bind(...binds).all<any>();
@@ -260,6 +275,7 @@ app.get("/documents/:id", async (c) => {
   const user = c.get("user");
   const doc = await loadDocument(c.env.DB, c.req.param("id") ?? "");
   if (!doc) return c.json({ message: "Dokumen tanda tangan tidak ditemukan" }, 404);
+  if (!canAccessCreatorWorld(user, doc.creator_is_demo)) return c.json({ message: "Akses ditolak" }, 403);
   if (!(await canAccessDocument(c.env.DB, user, doc))) return c.json({ message: "Akses ditolak" }, 403);
   const signers = await loadSigners(c.env.DB, doc.id);
   const mySigner = signers.find((s) => s.user_id === user.id) ?? null;
@@ -283,7 +299,11 @@ app.get("/documents/:id", async (c) => {
 
 type SignerInput = { user_id: string; jabatan?: string | null };
 
-async function validateSigners(db: D1Database, input: unknown): Promise<{ signers: Array<{ user_id: string; jabatan: string | null }>; errors: string[] }> {
+async function validateSigners(
+  db: D1Database,
+  input: unknown,
+  actor: { is_demo?: number }
+): Promise<{ signers: Array<{ user_id: string; jabatan: string | null }>; errors: string[] }> {
   const errors: string[] = [];
   const raw: unknown[] = Array.isArray(input) ? input : [];
   if (!raw.length) errors.push("Minimal satu penandatangan wajib dipilih");
@@ -299,7 +319,8 @@ async function validateSigners(db: D1Database, input: unknown): Promise<{ signer
     }
     seen.add(userId);
     const jabatan = s.jabatan ? String(s.jabatan).replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) : null;
-    const exists = await db.prepare("SELECT id FROM users WHERE id = ? AND is_active = 1").bind(userId).first();
+    const exists = await db.prepare("SELECT id FROM users WHERE id = ? AND is_active = 1 AND is_demo = ?")
+      .bind(userId, demoFlag(actor)).first();
     if (!exists) errors.push("Salah satu penandatangan tidak ditemukan atau tidak aktif");
     signers.push({ user_id: userId, jabatan: jabatan || null });
   }
@@ -326,7 +347,7 @@ app.post("/documents", writeRoles, async (c) => {
     const template = await c.env.DB.prepare("SELECT id FROM audit_templates WHERE id = ?").bind(templateId).first();
     if (!template) return c.json({ message: "Template tidak ditemukan" }, 400);
   }
-  const { signers, errors } = await validateSigners(c.env.DB, body.signers);
+  const { signers, errors } = await validateSigners(c.env.DB, body.signers, user);
   if (errors.length) return c.json({ message: errors.join("; ") }, 400);
 
   const now = new Date().toISOString();
@@ -354,6 +375,8 @@ app.put("/documents/:id", writeRoles, async (c) => {
   const user = c.get("user");
   const doc = await loadDocument(c.env.DB, c.req.param("id") ?? "");
   if (!doc) return c.json({ message: "Dokumen tanda tangan tidak ditemukan" }, 404);
+  if (!canAccessCreatorWorld(user, doc.creator_is_demo)) return c.json({ message: "Akses ditolak" }, 403);
+  if (!(await canAccessDocument(c.env.DB, user, doc))) return c.json({ message: "Akses ditolak" }, 403);
   if (doc.status !== "in_progress") return c.json({ message: "Dokumen yang sudah final/revisi tidak dapat diubah. Buat versi baru." }, 409);
   const anySigned = await c.env.DB.prepare(
     "SELECT id FROM signature_signers WHERE document_id = ? AND status != 'pending' LIMIT 1"
@@ -365,7 +388,7 @@ app.put("/documents/:id", writeRoles, async (c) => {
   const content = typeof body.content === "string" && body.content.trim() ? body.content.trim() : doc.content;
   if (!title || !content) return c.json({ message: "Judul dan isi dokumen wajib diisi" }, 400);
   if (content.length > 200000) return c.json({ message: "Isi dokumen terlalu panjang" }, 400);
-  const { signers, errors } = await validateSigners(c.env.DB, body.signers ?? []);
+  const { signers, errors } = await validateSigners(c.env.DB, body.signers ?? [], user);
   if (body.signers === undefined) {
     const existingSigners = await loadSigners(c.env.DB, doc.id);
     if (!existingSigners.length) return c.json({ message: "Minimal satu penandatangan" }, 400);
@@ -392,6 +415,7 @@ app.delete("/documents/:id", allow("Admin"), async (c) => {
   const user = c.get("user");
   const doc = await loadDocument(c.env.DB, c.req.param("id") ?? "");
   if (!doc) return c.json({ message: "Dokumen tanda tangan tidak ditemukan" }, 404);
+  if (!canAccessCreatorWorld(user, doc.creator_is_demo)) return c.json({ message: "Akses ditolak" }, 403);
   // Admin boleh menghapus permanen (bukan sekadar arsip), termasuk dokumen
   // yang sudah bertanda tangan. Snapshot tanda tangan di R2 ikut dibersihkan;
   // versi turunan tetap ada tetapi tautan induknya dilepas.
@@ -420,6 +444,7 @@ app.post("/documents/:id/sign", async (c) => {
   const user = c.get("user");
   const doc = await loadDocument(c.env.DB, c.req.param("id") ?? "");
   if (!doc) return c.json({ message: "Dokumen tanda tangan tidak ditemukan" }, 404);
+  if (!canAccessCreatorWorld(user, doc.creator_is_demo)) return c.json({ message: "Akses ditolak" }, 403);
   if (doc.status !== "in_progress") return c.json({ message: "Dokumen sudah dikunci atau ditolak. Buat versi baru untuk revisi." }, 409);
   const signers = await loadSigners(c.env.DB, doc.id);
   const mine = signers.find((s) => s.user_id === user.id);
@@ -508,6 +533,7 @@ app.post("/documents/:id/reject", async (c) => {
   const user = c.get("user");
   const doc = await loadDocument(c.env.DB, c.req.param("id") ?? "");
   if (!doc) return c.json({ message: "Dokumen tanda tangan tidak ditemukan" }, 404);
+  if (!canAccessCreatorWorld(user, doc.creator_is_demo)) return c.json({ message: "Akses ditolak" }, 403);
   if (doc.status !== "in_progress") return c.json({ message: "Dokumen sudah final/ditolak" }, 409);
   const body = await c.req.json<any>().catch(() => ({}));
   const reason = String(body.reason || "").trim().slice(0, 1000);
@@ -537,6 +563,7 @@ app.post("/documents/:id/revise", writeRoles, async (c) => {
   const user = c.get("user");
   const doc = await loadDocument(c.env.DB, c.req.param("id") ?? "");
   if (!doc) return c.json({ message: "Dokumen tanda tangan tidak ditemukan" }, 404);
+  if (!canAccessCreatorWorld(user, doc.creator_is_demo)) return c.json({ message: "Akses ditolak" }, 403);
   if (!["rejected", "signed_all"].includes(doc.status)) {
     return c.json({ message: "Revisi hanya untuk dokumen yang ditolak atau sudah lengkap. Dokumen berjalan bisa diedit selama belum ada tanda tangan." }, 409);
   }
@@ -547,7 +574,7 @@ app.post("/documents/:id/revise", writeRoles, async (c) => {
   const signersInput = Array.isArray(body.signers) && body.signers.length
     ? body.signers
     : oldSigners.map((s) => ({ user_id: s.user_id, jabatan: s.jabatan }));
-  const { signers, errors } = await validateSigners(c.env.DB, signersInput);
+  const { signers, errors } = await validateSigners(c.env.DB, signersInput, user);
   if (errors.length) return c.json({ message: errors.join("; ") }, 400);
 
   const newId = crypto.randomUUID();

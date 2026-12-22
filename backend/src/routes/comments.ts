@@ -2,12 +2,18 @@ import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
 import { findingAuditLabel, getFindingRef, writeLog } from "../lib/audit";
 import { createNotification } from "../lib/notifications";
+import { canCrossDemoWorld, demoFlag } from "../lib/demo-scope";
 
 const app = new Hono<Env>();
 
-async function canAccessFinding(db: D1Database, findingId: string, user: { id: string; role: string }) {
-  const finding = await db.prepare("SELECT id FROM findings WHERE id = ? AND archived_at IS NULL").bind(findingId).first();
+async function canAccessFinding(db: D1Database, findingId: string, user: { id: string; role: string; is_demo?: number }) {
+  const finding = await db.prepare("SELECT id, is_demo FROM findings WHERE id = ? AND archived_at IS NULL")
+    .bind(findingId).first<{ id: string; is_demo: number }>();
   if (!finding) return { ok: false as const, status: 404 as const, message: "Temuan tidak ditemukan" };
+  // Isolasi demo: diskusi temuan hanya lintas dunia yang sama (Admin asli boleh mengelola demo).
+  if (!canCrossDemoWorld(user) && Number(finding.is_demo) !== demoFlag(user)) {
+    return { ok: false as const, status: 404 as const, message: "Temuan tidak ditemukan" };
+  }
   if (user.role === "PIC") {
     const assigned = await db.prepare(
       "SELECT id FROM action_plans WHERE finding_id = ? AND pic_id = ? AND archived_at IS NULL LIMIT 1"

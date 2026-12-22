@@ -7,6 +7,7 @@ import { createToken } from "../lib/jwt";
 import { isValidEmail } from "../lib/validation";
 import { writeLog } from "../lib/audit";
 import { hashResetToken } from "../lib/password-reset";
+import { demoFlag } from "../lib/demo-scope";
 
 const app = new Hono<Env>();
 const MAX_FAILED = 5;
@@ -75,7 +76,7 @@ app.post("/login", async (c) => {
   }
 
   const user = await c.env.DB.prepare(
-    "SELECT id, nama, email, password_hash, role, departemen, jabatan, is_active, access_mode, session_version FROM users WHERE email = ?"
+    "SELECT id, nama, email, password_hash, role, departemen, jabatan, is_active, access_mode, is_demo, session_version FROM users WHERE email = ?"
   ).bind(email).first<any>();
   if (user && await verifyPassword(password, user.password_hash)) {
     if (user.is_active !== 1) {
@@ -88,7 +89,7 @@ app.post("/login", async (c) => {
     await c.env.DB.prepare("DELETE FROM login_attempts_v2 WHERE key = ?").bind(attemptKey).run();
     const token = await createToken(user.id, c.env.JWT_SECRET, Number(user.session_version ?? 1));
     return c.json({ token, user: {
-      id: user.id, nama: user.nama, email: user.email, role: user.role, departemen: user.departemen, jabatan: user.jabatan ?? null, access_mode: user.access_mode ?? "normal",
+      id: user.id, nama: user.nama, email: user.email, role: user.role, departemen: user.departemen, jabatan: user.jabatan ?? null, access_mode: user.access_mode ?? "normal", is_demo: user.is_demo === 1 ? 1 : 0,
     } });
   }
 
@@ -210,7 +211,7 @@ app.patch("/me", auth, async (c) => {
   await c.env.DB.prepare(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`).bind(...binds, user.id).run();
   await writeLog(c.env.DB, user, "PROFILE_UPDATED", "Memperbarui profil sendiri (nama/departemen/jabatan)");
   const fresh = await c.env.DB.prepare(
-    "SELECT id, nama, email, role, departemen, jabatan, access_mode FROM users WHERE id = ?"
+    "SELECT id, nama, email, role, departemen, jabatan, access_mode, is_demo FROM users WHERE id = ?"
   ).bind(user.id).first<Env["Variables"]["user"]>();
   return c.json({ data: fresh, message: "Profil berhasil diperbarui" });
 });
@@ -228,12 +229,13 @@ app.post("/presence", auth, async (c) => {
 // Status online PIC yang aktif (untuk pemilih PIC & daftar pengguna).
 // Online = denyut terakhir kurang dari 90 detik yang lalu.
 app.get("/presence", auth, async (c) => {
+  const user = c.get("user");
   const rows = await c.env.DB.prepare(
     `SELECT u.id, u.nama, u.departemen, u.email, p.last_seen_at
      FROM users u LEFT JOIN user_presence p ON p.user_id = u.id
-     WHERE u.role = 'PIC' AND u.is_active = 1
+     WHERE u.role = 'PIC' AND u.is_active = 1 AND u.is_demo = ?
      ORDER BY u.nama ASC`
-  ).all<{ id: string; nama: string; departemen: string | null; email: string; last_seen_at: string | null }>();
+  ).bind(demoFlag(user)).all<{ id: string; nama: string; departemen: string | null; email: string; last_seen_at: string | null }>();
   const now = Date.now();
   return c.json({
     data: (rows.results ?? []).map((r) => ({

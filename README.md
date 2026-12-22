@@ -153,16 +153,21 @@ tempat kerja cukup deploy ulang lalu isi ulang dari Admin.
   followup — bisa ditambah/diubah/dinonaktifkan/dihapus/import CSV
   (kolom `nama,kode,deskripsi`) dari Admin. Isi awal paket industri hanya
   titik berangkat dan bisa dihapus seluruhnya.
-- **Mode Demo Portofolio:** data fiktif terpisah (temuan + akun PIC/Auditor
-  demo, kredensial tampil sekali saat aktivasi) untuk demo interview.
-  Halaman login menandai mode demo secara jelas; sekali klik untuk menghapus
-  seluruh data demo tanpa menyentuh data asli.
+- **Mode Demo Portofolio:** data fiktif terpisah (temuan + action plan +
+  bukti R2 + komentar + aktivitas + akun PIC/Auditor demo, kredensial tampil
+  sekali saat aktivasi) untuk demo interview. Halaman login menandai mode
+  demo secara jelas. Akun demo hanya melihat data demo dan tidak bisa
+  menembus data asli; sebaliknya akun asli tidak melihat data demo (kecuali
+  Admin menampilkannya lewat filter “Tampilkan Data Demo”). Panel Admin
+  menampilkan sisa artefak demo dan bisa me-reset akun & data demo sekali
+  klik meski mode demo sudah nonaktif.
 - **Reset Data Perusahaan:** menghapus semua temuan/action plan/bukti/
-  komentar/notifikasi operasional (termasuk objek R2) untuk siap dipakai di
-  perusahaan berikutnya, **tanpa** menghapus pengguna, master data,
-  template, branding, dan pengaturan.
+  komentar/notifikasi operasional (termasuk objek R2) **beserta akun dan
+  seluruh jejak demo** untuk siap dipakai dengan data asli, **tanpa**
+  menghapus pengguna asli, master data, template, branding, dan pengaturan.
 - **Profil Auditor:** nama, jabatan, ringkasan, skill, pengalaman, dan
-  sertifikasi diatur Admin dan ditampilkan di menu Profil Auditor.
+  sertifikasi dapat diisi Super Admin maupun akun Auditor sendiri (bukan
+  akun demo/Manajemen read-only) dari menu Profil Auditor.
 - **Import PIC dari CSV** (nama,email,departemen; akun nonaktif, aktifkan
   lalu bagikan Tautan Reset) dan **peringatan storage** di panel bukti bila
   mendekati kuota gratis R2 10GB. Backup ZIP kini juga memuat `master_items`.
@@ -224,7 +229,9 @@ impor ulang pada awal Langkah 2, lengkap dengan penegakan read-only.
   Worker — jam lembur berlebih, piutang jatuh tempo yang belum terbayar,
   selisih stok sistem vs fisik, serta nilai penjualan outlier statistik
   (jenis data terdeteksi dari nama kolom; ambang bisa diisi manual).
-  Hasil (riwayat import) tersimpan di `analytics_imports`; setiap flag bisa
+  Template Excel per jenis (sheet Data berisi contoh baris yang memicu red
+  flag + sheet Petunjuk) dapat diunduh langsung dari halaman ini. Hasil
+  (riwayat import) tersimpan di `analytics_imports`; setiap flag bisa
   diubah menjadi temuan audit nyata dalam satu klik.
 - **Restore Backup** (Admin): pulihkan snapshot JSON hasil unduhan backup.
   Akun pengguna tidak pernah ditimpa (backup memang tanpa kata sandi),
@@ -252,9 +259,11 @@ impor ulang pada awal Langkah 2, lengkap dengan penegakan read-only.
   dapat dicetak/PDF dari detail penugasan.
 - **Arsip dokumen** (`audit_documents`): Berita Acara dan LHA yang disimpan
   tidak hilang saat refresh dan dapat dibuka/cetak ulang dari menu Laporan.
-- **Data demo terpisah**: daftar temuan & KPI dashboard default tidak
-  menghitung data demo; Admin bisa menampilkannya lewat filter
-  “Tampilkan Data Demo”.
+- **Data demo terpisah**: daftar temuan, dashboard, diskusi, bukti, log,
+  analitik, presence PIC, dan laporan default selalu dipisah per dunia
+  (akun demo ↔ data demo, akun asli ↔ data asli); Admin bisa menampilkan
+  data demo lewat filter “Tampilkan Data Demo”. Cron cut-off dan notifikasi
+  jatuh tempo tidak pernah menyentuh data demo.
 - **Restore aman**: metadata bukti hanya dipulihkan bila objek R2-nya ada;
   analitik dan dokumen ikut backup/restore/reset.
 - **Penugasan tim**: satu penugasan dapat melibatkan beberapa auditor

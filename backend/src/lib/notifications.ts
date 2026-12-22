@@ -32,12 +32,15 @@ export async function createNotification(db: D1Database, input: NotificationInpu
 export async function notifyRoles(
   db: D1Database,
   roles: Array<"Admin" | "Auditor" | "PIC">,
-  input: Omit<NotificationInput, "userId">
+  input: Omit<NotificationInput, "userId">,
+  opts: { isDemo?: boolean } = {}
 ) {
   if (!roles.length) return;
   const placeholders = roles.map(() => "?").join(",");
+  // Notifikasi tidak boleh menyeberang dunia demo: akun demo hanya menerima
+  // notifikasi demo, akun asli hanya notifikasi asli.
   const rows = await db.prepare(
-    `SELECT id FROM users WHERE is_active = 1 AND role IN (${placeholders})`
-  ).bind(...roles).all<{ id: string }>();
+    `SELECT id FROM users WHERE is_active = 1 AND is_demo = ? AND role IN (${placeholders})`
+  ).bind(opts.isDemo ? 1 : 0, ...roles).all<{ id: string }>();
   await Promise.all((rows.results ?? []).map((row) => createNotification(db, { ...input, userId: row.id })));
 }

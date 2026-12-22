@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "../middleware/auth";
+import { demoCreatorCondition } from "../lib/demo-scope";
 
 const app = new Hono<Env>();
 
@@ -12,7 +13,7 @@ app.get("/", async (c) => {
   const q = (c.req.query("q") || "").trim();
   const action = (c.req.query("action") || "").trim();
 
-  const where: string[] = [];
+  const where: string[] = [demoCreatorCondition("al.user_id", user)];
   const binds: unknown[] = [];
   if (q) {
     where.push("(al.details LIKE ? OR al.user_nama LIKE ? OR al.action LIKE ? OR f.no_laporan LIKE ? OR f.judul LIKE ?)");
@@ -24,7 +25,6 @@ app.get("/", async (c) => {
     binds.push(action);
   }
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
-
   const countStmt = c.env.DB.prepare(`SELECT COUNT(*) AS n FROM audit_logs al LEFT JOIN findings f ON f.id = al.finding_id ${whereSql}`);
   const countRow = await (binds.length ? countStmt.bind(...binds) : countStmt).first<{ n: number }>();
   const total = countRow?.n ?? 0;
@@ -38,7 +38,7 @@ app.get("/", async (c) => {
   ).bind(...binds, pageSize, (page - 1) * pageSize).all();
 
   const actionRows = await c.env.DB.prepare(
-    "SELECT DISTINCT action FROM audit_logs ORDER BY action ASC"
+    `SELECT DISTINCT action FROM audit_logs al WHERE ${demoCreatorCondition("al.user_id", user)} ORDER BY action ASC`
   ).all<{ action: string }>();
 
   return c.json({

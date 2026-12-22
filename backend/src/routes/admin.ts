@@ -9,7 +9,7 @@ import { UNASSIGNED_PIC_EMAIL } from "../lib/findings-import";
 import { generateResetToken, hashResetToken, resetTokenExpiry } from "../lib/password-reset";
 import { resolveAppBaseUrl } from "../lib/appUrl";
 import { parseCsvText } from "../lib/csv";
-import { deleteDemoData, generateTempPassword, resetCompanyData, seedDemo } from "../lib/demo";
+import { deleteDemoData, generateTempPassword, getDemoStatus, resetCompanyData, seedDemo } from "../lib/demo";
 import { restoreBackup } from "../lib/restore";
 import { CACHE_KEYS, cacheDelete } from "../lib/cache";
 
@@ -260,7 +260,7 @@ app.post("/findings/archive-all", async (c) => {
   if (body.confirm !== "HAPUS SEMUA") {
     return c.json({ message: "Konfirmasi tidak valid. Ketik HAPUS SEMUA untuk melanjutkan." }, 400);
   }
-  const countRow = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM findings WHERE archived_at IS NULL").first<{ n: number }>();
+  const countRow = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM findings WHERE archived_at IS NULL AND is_demo = 0").first<{ n: number }>();
   const archived = countRow?.n ?? 0;
   if (archived === 0) return c.json({ message: "Tidak ada temuan aktif untuk diarsipkan", archived: 0 });
 
@@ -268,9 +268,9 @@ app.post("/findings/archive-all", async (c) => {
   await c.env.DB.batch([
     c.env.DB.prepare(
       `UPDATE action_plans SET archived_at = ?, updated_at = ?
-       WHERE archived_at IS NULL AND finding_id IN (SELECT id FROM findings WHERE archived_at IS NULL)`
+       WHERE archived_at IS NULL AND finding_id IN (SELECT id FROM findings WHERE archived_at IS NULL AND is_demo = 0)`
     ).bind(now, now),
-    c.env.DB.prepare("UPDATE findings SET archived_at = ?, updated_at = ? WHERE archived_at IS NULL").bind(now, now),
+    c.env.DB.prepare("UPDATE findings SET archived_at = ?, updated_at = ? WHERE archived_at IS NULL AND is_demo = 0").bind(now, now),
   ]);
   await writeLog(c.env.DB, user, "ARCHIVE_ALL_FINDINGS", `Mengarsipkan semua temuan aktif (${archived} temuan beserta action plan-nya)`);
   return c.json({ message: `Berhasil mengarsipkan ${archived} temuan aktif`, archived });
@@ -294,7 +294,7 @@ app.post("/action-plans/reassign-unassigned", async (c) => {
   const body = await c.req.json<any>().catch(() => ({}));
   const toPicId = String(body.to_pic_id || "");
   if (!toPicId) return c.json({ message: "PIC tujuan wajib dipilih" }, 400);
-  const pic = await c.env.DB.prepare("SELECT id, nama FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1")
+  const pic = await c.env.DB.prepare("SELECT id, nama FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1 AND is_demo = 0")
     .bind(toPicId).first<{ id: string; nama: string }>();
   if (!pic) return c.json({ message: "PIC tujuan tidak ditemukan atau tidak aktif" }, 400);
   const ph = await c.env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(UNASSIGNED_PIC_EMAIL).first<{ id: string }>();
@@ -378,14 +378,19 @@ app.post("/users/import-pic", async (c) => {
   });
 });
 
+// Status Mode Demo: aktif + sisa artefak (akun/temuan/bukti) meski sudah nonaktif.
+app.get("/demo/status", async (c) => {
+  return c.json({ data: await getDemoStatus(c.env.DB) });
+});
+
 // Mode Demo Portofolio: buat data contoh fiktif (sekali tampilkan kredensial).
 app.post("/demo/activate", async (c) => {
   const user = c.get("user");
   try {
-    const result = await seedDemo(c.env.DB, user);
+    const result = await seedDemo(c.env.DB, c.env.EVIDENCE_BUCKET, user);
     await cacheDelete(c, CACHE_KEYS.branding);
     if (result.alreadyActive) {
-      return c.json({ message: "Mode demo sudah aktif. Hapus data demo terlebih dahulu untuk membuat ulang." }, 409);
+      return c.json({ message: "Data demo sudah ada. Reset akun & data demo terlebih dahulu untuk membuat ulang." }, 409);
     }
     return c.json({
       data: { findings_created: result.findingsCreated, credentials: result.credentials },
@@ -405,7 +410,7 @@ app.delete("/demo", async (c) => {
   }
   const result = await deleteDemoData(c.env.DB, c.env.EVIDENCE_BUCKET, user);
   await cacheDelete(c, CACHE_KEYS.branding);
-  return c.json({ ...result, message: `Data demo dihapus (${result.findingsDeleted} temuan fiktif)` });
+  return c.json({ ...result, message: `Data demo dihapus (${result.findingsDeleted} temuan fiktif, ${result.usersDeleted} akun demo)` });
 });
 
 // Restore backup JSON (hasil unduhan Admin → Backup). Pengguna tidak
@@ -439,7 +444,8 @@ app.post("/restore", async (c) => {
 });
 
 // Reset data perusahaan: hapus semua temuan/action plan/bukti/notifikasi
-// operasional, tanpa menyentuh pengguna, master data, branding, dan pengaturan.
+// operasional BESERTA akun & jejak demo, tanpa menyentuh pengguna asli,
+// master data, branding, dan pengaturan.
 app.post("/reset-company-data", async (c) => {
   const user = c.get("user");
   const body = await c.req.json<any>().catch(() => ({}));
@@ -450,7 +456,8 @@ app.post("/reset-company-data", async (c) => {
   await cacheDelete(c, CACHE_KEYS.branding);
   return c.json({
     ...result,
-    message: `Reset selesai: ${result.findingsDeleted} temuan dan ${result.evidenceDeleted} berkas bukti dihapus. Pengguna, master data, dan pengaturan dipertahankan.`,
+    message: `Reset selesai: ${result.findingsDeleted} temuan dan ${result.evidenceDeleted} berkas bukti dihapus` +
+      `${result.demoUsersDeleted ? `, termasuk ${result.demoUsersDeleted} akun demo` : ""}. Aplikasi siap dipakai dengan data asli; pengguna asli, master data, dan pengaturan dipertahankan.`,
   });
 });
 

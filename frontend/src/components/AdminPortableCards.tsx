@@ -1,96 +1,38 @@
-import { FormEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, apiUpload, saveBlob } from "../lib/api";
 import { useBranding } from "../lib/branding";
 import { notify } from "../lib/toast";
 import type { AuditorProfile } from "../types";
 import ConfirmDialog from "./ConfirmDialog";
+import AuditorProfileForm from "./AuditorProfileForm";
 
 /** Kartu-kartu portabel Langkah 1: profil auditor, mode demo, import PIC, reset data. */
 
 export function AuditorProfileCard() {
-  const [nama, setNama] = useState("");
-  const [jabatan, setJabatan] = useState("");
-  const [ringkasan, setRingkasan] = useState("");
-  const [skillsText, setSkillsText] = useState("");
-  const [pengalamanText, setPengalamanText] = useState("");
-  const [sertifikasiText, setSertifikasiText] = useState("");
-  const [saving, setSaving] = useState(false);
+  const [profile, setProfile] = useState<AuditorProfile | null>(null);
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     api<{ data: AuditorProfile }>("/api/settings/auditor-profile")
-      .then((res) => {
-        const d = res.data;
-        if (!d) return;
-        setNama(d.nama || "");
-        setJabatan(d.jabatan || "");
-        setRingkasan(d.ringkasan || "");
-        setSkillsText((d.skills || []).join("\n"));
-        setPengalamanText((d.pengalaman || []).join("\n"));
-        setSertifikasiText((d.sertifikasi || []).join("\n"));
-      })
-      .catch(() => undefined);
+      .then((res) => setProfile(res.data ?? null))
+      .catch(() => undefined)
+      .finally(() => setLoaded(true));
   }, []);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      const toLines = (text: string) => text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-      await api("/api/settings/auditor-profile", {
-        method: "PUT",
-        body: JSON.stringify({
-          nama,
-          jabatan,
-          ringkasan,
-          skills: toLines(skillsText),
-          pengalaman: toLines(pengalamanText),
-          sertifikasi: toLines(sertifikasiText),
-        }),
-      });
-      notify.success("Profil auditor berhasil disimpan");
-    } catch (err) {
-      notify.error(err instanceof Error ? err.message : "Gagal menyimpan profil auditor");
-    } finally {
-      setSaving(false);
-    }
-  }
 
   return (
     <section className="glass-panel rounded-xl p-5" aria-label="Profil auditor">
       <h3 className="text-slate-900 font-bold">Profil Auditor (Portofolio)</h3>
       <p className="mt-1 max-w-3xl text-sm leading-relaxed text-slate-500">
         Nama, jabatan, skill, dan pengalaman pemilik aplikasi — ditampilkan di halaman Profil Auditor saat demo/interview.
-        Kosongkan bila tidak ingin menampilkannya.
+        Kosongkan bila tidak ingin menampilkannya. Akun Auditor juga dapat mengisi profil ini sendiri dari halaman Profil Auditor.
       </p>
-      <form onSubmit={submit} className="mt-4 grid gap-4 sm:grid-cols-2">
-        <div>
-          <label htmlFor="ap-nama" className="field-label">Nama Auditor</label>
-          <input id="ap-nama" className="field" value={nama} maxLength={120} onChange={(e) => setNama(e.target.value)} placeholder="Nama lengkap auditor" />
-        </div>
-        <div>
-          <label htmlFor="ap-jabatan" className="field-label">Jabatan</label>
-          <input id="ap-jabatan" className="field" value={jabatan} maxLength={120} onChange={(e) => setJabatan(e.target.value)} placeholder="Contoh: Internal Auditor / Senior Auditor" />
-        </div>
-        <div className="sm:col-span-2">
-          <label htmlFor="ap-ringkasan" className="field-label">Ringkasan</label>
-          <textarea id="ap-ringkasan" className="field" rows={3} value={ringkasan} maxLength={1000} onChange={(e) => setRingkasan(e.target.value)} placeholder="Satu-dua paragraf tentang fokus dan pengalaman audit (satu baris)" />
-        </div>
-        <div>
-          <label htmlFor="ap-skills" className="field-label">Skill Audit (satu per baris)</label>
-          <textarea id="ap-skills" className="field" rows={4} value={skillsText} onChange={(e) => setSkillsText(e.target.value)} placeholder={"Audit operasional\nFraud awareness\nData analytics (Excel)"} />
-        </div>
-        <div>
-          <label htmlFor="ap-sertifikasi" className="field-label">Sertifikasi (satu per baris)</label>
-          <textarea id="ap-sertifikasi" className="field" rows={4} value={sertifikasiText} onChange={(e) => setSertifikasiText(e.target.value)} placeholder={"Sertifikasi profesional (kosongkan bila tidak ada)"} />
-        </div>
-        <div className="sm:col-span-2">
-          <label htmlFor="ap-pengalaman" className="field-label">Pengalaman (satu per baris)</label>
-          <textarea id="ap-pengalaman" className="field" rows={4} value={pengalamanText} onChange={(e) => setPengalamanText(e.target.value)} placeholder={"2026 — Audit operasional cabang (contoh)\n2025 — Audit piutang dan persediaan (contoh)"} />
-        </div>
-        <button type="submit" disabled={saving} className="btn-primary sm:col-span-2">
-          {saving ? "Menyimpan…" : "Simpan Profil Auditor"}
-        </button>
-      </form>
+      <div className="mt-4">
+        {loaded ? (
+          <AuditorProfileForm initial={profile} onSaved={setProfile} idPrefix="ap-admin" submitLabel="Simpan Profil Auditor" />
+        ) : (
+          <p className="text-sm text-slate-500">Memuat profil auditor…</p>
+        )}
+      </div>
     </section>
   );
 }
@@ -100,11 +42,42 @@ type DemoCredentials = {
   auditor: { email: string; password: string };
 };
 
+type DemoStatus = {
+  active: boolean;
+  has_artifacts: boolean;
+  counts: {
+    users: number;
+    findings: number;
+    action_plans: number;
+    evidence: number;
+    analytics_imports: number;
+    comments: number;
+  };
+};
+
 export function DemoModeCard() {
   const { branding, reloadBranding } = useBranding();
   const [busy, setBusy] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [credentials, setCredentials] = useState<DemoCredentials | null>(null);
+  const [status, setStatus] = useState<DemoStatus | null>(null);
+
+  async function loadStatus() {
+    try {
+      const res = await api<{ data: DemoStatus }>("/api/admin/demo/status");
+      setStatus(res.data ?? null);
+    } catch {
+      setStatus(null);
+    }
+  }
+
+  useEffect(() => {
+    void loadStatus();
+  }, []);
+
+  const active = status?.active ?? branding.demo_active;
+  const hasArtifacts = status?.has_artifacts ?? branding.demo_active;
+  const hasFindings = (status?.counts.findings ?? 0) > 0;
 
   async function activate() {
     setBusy(true);
@@ -115,7 +88,7 @@ export function DemoModeCard() {
       );
       setCredentials(res.data?.credentials ?? null);
       notify.success(res.message || "Mode demo aktif");
-      await reloadBranding();
+      await Promise.all([reloadBranding(), loadStatus()]);
     } catch (err) {
       notify.error(err instanceof Error ? err.message : "Gagal mengaktifkan mode demo");
     } finally {
@@ -134,7 +107,7 @@ export function DemoModeCard() {
       notify.success(res.message || "Data demo dihapus");
       setCredentials(null);
       setConfirmOpen(false);
-      await reloadBranding();
+      await Promise.all([reloadBranding(), loadStatus()]);
     } catch (err) {
       notify.error(err instanceof Error ? err.message : "Gagal menghapus data demo");
     } finally {
@@ -149,13 +122,24 @@ export function DemoModeCard() {
           <h3 className="text-slate-900 font-bold">Mode Demo Portofolio</h3>
           <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-500">
             Data contoh fiktif untuk demo interview — terpisah dari data asli, ditandai jelas, dan bisa dihapus sekali klik.
-            Saat aktif, halaman login menampilkan tanda Mode Demo.
+            Saat aktif, halaman login menampilkan tanda Mode Demo. Akun demo hanya melihat data demo; data asli tetap tertutup.
           </p>
         </div>
-        <span className={`rounded-full border px-3 py-1 text-xs font-bold ${branding.demo_active ? "border-amber-200 bg-amber-50 text-amber-800" : "border-slate-300 bg-slate-100 text-slate-600"}`}>
-          {branding.demo_active ? "Demo aktif" : "Demo nonaktif"}
+        <span className={`rounded-full border px-3 py-1 text-xs font-bold ${active ? "border-amber-200 bg-amber-50 text-amber-800" : "border-slate-300 bg-slate-100 text-slate-600"}`}>
+          {active ? "Demo aktif" : "Demo nonaktif"}
         </span>
       </div>
+
+      {status && hasArtifacts && (
+        <div className="mt-3 rounded-xl border border-slate-900/10 bg-surface px-4 py-3 text-xs leading-relaxed text-slate-600">
+          <p className="font-semibold text-slate-700">Artefak demo tersisa</p>
+          <p className="mt-0.5">
+            {status.counts.users} akun · {status.counts.findings} temuan · {status.counts.action_plans} action plan ·{" "}
+            {status.counts.evidence} bukti · {status.counts.analytics_imports} import analitik · {status.counts.comments} komentar
+          </p>
+          {!active && <p className="mt-1 text-amber-800">Mode demo nonaktif, tetapi akun/data demo masih ada. Gunakan tombol reset untuk membersihkannya.</p>}
+        </div>
+      )}
 
       {credentials && (
         <div role="alert" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-900">
@@ -167,19 +151,19 @@ export function DemoModeCard() {
       )}
 
       <div className="mt-4 flex flex-wrap gap-2">
-        <button type="button" className="btn-primary px-4" disabled={busy || branding.demo_active} onClick={() => void activate()}>
+        <button type="button" className="btn-primary px-4" disabled={busy || active || hasFindings} onClick={() => void activate()}>
           {busy ? "Memproses…" : "Aktifkan Mode Demo"}
         </button>
-        <button type="button" className="btn-secondary px-4 text-red-700 hover:text-red-800" disabled={busy || !branding.demo_active} onClick={() => setConfirmOpen(true)}>
-          Hapus Semua Data Demo
+        <button type="button" className="btn-secondary px-4 text-red-700 hover:text-red-800" disabled={busy || !hasArtifacts} onClick={() => setConfirmOpen(true)}>
+          Reset Akun &amp; Data Demo
         </button>
       </div>
 
       <ConfirmDialog
         open={confirmOpen}
-        title="Hapus Data Demo"
-        message="Seluruh temuan fiktif mode demo beserta akun demo (PIC Demo & Auditor Demo) akan dihapus permanen. Data asli tidak ikut terhapus. Tindakan ini tidak dapat dibatalkan."
-        confirmLabel="Ya, Hapus Demo"
+        title="Reset Akun & Data Demo"
+        message="Seluruh temuan fiktif mode demo beserta akun demo (PIC Demo & Auditor Demo), bukti, komentar, dan jejak aktivitasnya akan dihapus permanen. Data asli tidak ikut terhapus. Tindakan ini tidak dapat dibatalkan."
+        confirmLabel="Ya, Reset Demo"
         tone="danger"
         busy={busy}
         onCancel={() => { if (!busy) setConfirmOpen(false); }}
@@ -357,8 +341,9 @@ export function ResetDataCard() {
     <section className="rounded-xl border border-red-200 bg-red-500/[0.04] p-5" aria-label="Reset data perusahaan">
       <h3 className="font-bold text-red-700">Reset Data Perusahaan</h3>
       <p className="mt-1 max-w-3xl text-sm leading-relaxed text-slate-600">
-        Hapus **seluruh** temuan, action plan, bukti, komentar, dan notifikasi untuk siap dipakai di perusahaan berikutnya.
-        Pengguna, master data, template, branding, dan pengaturan **tidak** ikut terhapus. Unduh backup ZIP terlebih dahulu.
+        Hapus **seluruh** temuan, action plan, bukti, komentar, notifikasi, <strong>akun demo</strong>, dan data demo
+        agar aplikasi siap dipakai dengan data asli perusahaan. Pengguna asli, master data, template, branding, dan
+        pengaturan **tidak** ikut terhapus. Unduh backup ZIP terlebih dahulu.
       </p>
       <div className="mt-4 flex flex-wrap items-end gap-3">
         <div className="min-w-[220px]">
@@ -379,7 +364,7 @@ export function ResetDataCard() {
       <ConfirmDialog
         open={confirmOpen}
         title="Reset Data Perusahaan?"
-        message="Seluruh temuan, action plan, bukti (termasuk berkas di R2), komentar, dan notifikasi audit akan dihapus permanen. Pengguna, master data, dan pengaturan dipertahankan. Tindakan ini tidak dapat dibatalkan."
+        message="Seluruh temuan, action plan, bukti (termasuk berkas di R2), komentar, notifikasi audit, akun demo, dan data demo akan dihapus permanen. Pengguna asli, master data, dan pengaturan dipertahankan. Tindakan ini tidak dapat dibatalkan."
         confirmLabel="Ya, Reset"
         tone="danger"
         busy={busy}

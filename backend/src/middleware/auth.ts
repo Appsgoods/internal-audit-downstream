@@ -24,6 +24,8 @@ export type Env = {
       // 'readonly' = akun Manajemen: role tersimpan Auditor, tetapi semua
       // mutasi ditolak di middleware ini (lihat auth()).
       access_mode?: string;
+      // 1 = akun Mode Demo Portofolio (fiktif); scope datanya terpisah dari data asli.
+      is_demo?: number;
     };
   };
 };
@@ -53,7 +55,7 @@ export async function auth(c: Context<Env>, next: Next) {
   }
 
   const row = await c.env.DB.prepare(
-    "SELECT id, nama, email, role, departemen, jabatan, access_mode, session_version FROM users WHERE id = ? AND is_active = 1"
+    "SELECT id, nama, email, role, departemen, jabatan, access_mode, is_demo, session_version FROM users WHERE id = ? AND is_active = 1"
   ).bind(payload.id).first<Env["Variables"]["user"] & { session_version: number }>();
 
   if (!row) {
@@ -98,6 +100,7 @@ export async function auth(c: Context<Env>, next: Next) {
     departemen: row.departemen,
     jabatan: row.jabatan ?? null,
     access_mode: accessMode,
+    is_demo: row.is_demo === 1 ? 1 : 0,
   });
   await next();
 }

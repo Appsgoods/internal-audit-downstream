@@ -381,6 +381,7 @@ export default function FindingsList({ user }: { user: User }) {
       if (status === "open") params.set("finding_status", "open");
       else if (["Open", "In Progress", "Menunggu Verifikasi", "Perlu Perbaikan", "Closed"].includes(status)) params.set("finding_status", status);
       if (prioritas) params.set("prioritas", prioritas);
+      if (showDemo) params.set("include_demo", "1");
       const q = params.toString();
       await apiDownload(
         `/api/findings/export-action-plans${q ? `?${q}` : ""}`,
@@ -413,6 +414,7 @@ export default function FindingsList({ user }: { user: User }) {
       if (sort) params.set("sort", sort);
       if (dir) params.set("dir", dir);
       if (showArchived) params.set("archived", "1");
+      if (showDemo) params.set("include_demo", "1");
       const query = params.toString();
       await apiDownload(
         `/api/findings/export${query ? `?${query}` : ""}`,

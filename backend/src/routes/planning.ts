@@ -6,9 +6,19 @@ import { getBrandingSettings } from "../lib/branding";
 import { renderTemplateText, templateLinesToChecklist } from "../lib/template-render";
 import { createNotification } from "../lib/notifications";
 import { isValidDate } from "../lib/validation";
+import { demoCreatorCondition, demoFlag, isDemoActor } from "../lib/demo-scope";
 
 const app = new Hono<Env>();
 const writeRoles = allow("Admin", "Auditor");
+
+// Perencanaan audit bersifat global. Akun demo hanya membaca data dunianya;
+// mutasi dari akun demo ditolak agar tidak mengubah rencana asli.
+app.use("*", async (c, next) => {
+  if (isDemoActor(c.get("user")) && !["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+    return c.json({ message: "Akun demo tidak dapat mengubah data perencanaan audit" }, 403);
+  }
+  await next();
+});
 
 function cleanText(value: unknown, max: number): string {
   return typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
@@ -21,15 +31,18 @@ function optionalText(value: unknown, max: number): string | null {
 
 // Daftar auditor untuk dropdown penugasan (Admin & Auditor aktif).
 app.get("/auditors", async (c) => {
+  const user = c.get("user");
   const rows = await c.env.DB.prepare(
-    "SELECT id, nama, email, role FROM users WHERE role IN ('Admin', 'Auditor') AND is_active = 1 ORDER BY nama ASC LIMIT 500"
-  ).all();
+    "SELECT id, nama, email, role FROM users WHERE role IN ('Admin', 'Auditor') AND is_active = 1 AND is_demo = ? ORDER BY nama ASC LIMIT 500"
+  ).bind(demoFlag(user)).all();
   return c.json({ data: rows.results });
 });
 
 // --- Audit Universe ---
 app.get("/universe", async (c) => {
-  const rows = await c.env.DB.prepare("SELECT * FROM audit_universe ORDER BY area_audit ASC, nama ASC").all();
+  const rows = await c.env.DB.prepare(
+    `SELECT * FROM audit_universe WHERE ${demoCreatorCondition("created_by", c.get("user"))} ORDER BY area_audit ASC, nama ASC`
+  ).all();
   return c.json({ data: rows.results });
 });
 
@@ -100,10 +113,11 @@ const PKPT_STATUSES = ["Direncanakan", "Berlangsung", "Selesai", "Ditunda"];
 
 app.get("/pkpt", async (c) => {
   const tahun = c.req.query("tahun") || "";
+  const scope = demoCreatorCondition("p.created_by", c.get("user"));
   const base = `SELECT p.*, u.nama AS universe_nama FROM audit_pkpt p LEFT JOIN audit_universe u ON u.id = p.universe_id`;
   const rows = tahun
-    ? await c.env.DB.prepare(`${base} WHERE p.tahun = ? ORDER BY p.jadwal_mulai ASC, p.nama ASC`).bind(Number(tahun)).all()
-    : await c.env.DB.prepare(`${base} ORDER BY p.tahun DESC, p.jadwal_mulai ASC, p.nama ASC`).all();
+    ? await c.env.DB.prepare(`${base} WHERE p.tahun = ? AND ${scope} ORDER BY p.jadwal_mulai ASC, p.nama ASC`).bind(Number(tahun)).all()
+    : await c.env.DB.prepare(`${base} WHERE ${scope} ORDER BY p.tahun DESC, p.jadwal_mulai ASC, p.nama ASC`).all();
   return c.json({ data: rows.results });
 });
 
@@ -221,6 +235,7 @@ app.get("/assignments", async (c) => {
      FROM audit_assignments a
      JOIN users u ON u.id = a.auditor_id
      LEFT JOIN audit_pkpt p ON p.id = a.pkpt_id
+     WHERE ${demoCreatorCondition("a.created_by", c.get("user"))}
      ORDER BY a.created_at DESC LIMIT 500`
   ).all();
   return c.json({ data: rows.results });
@@ -391,6 +406,10 @@ app.delete("/assignments/:id", writeRoles, async (c) => {
 // --- Program Audit & Checklist (dari template) ---
 app.get("/assignments/:id/programs", async (c) => {
   const assignmentId = c.req.param("id");
+  const assignment = await c.env.DB.prepare(
+    `SELECT id FROM audit_assignments WHERE id = ? AND ${demoCreatorCondition("created_by", c.get("user"))}`
+  ).bind(assignmentId).first();
+  if (!assignment) return c.json({ message: "Penugasan audit tidak ditemukan" }, 404);
   const programs = await c.env.DB.prepare(
     `SELECT p.*, t.nama AS template_nama FROM audit_programs p
      LEFT JOIN audit_templates t ON t.id = p.template_id
