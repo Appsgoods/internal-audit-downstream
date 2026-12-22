@@ -16,7 +16,7 @@ app.get("/unread-count", async (c) => {
 app.get("/", async (c) => {
   const user = c.get("user");
   const rows = await c.env.DB.prepare(
-    `SELECT id, finding_id, action_plan_id, type, title, message, is_read, created_at
+    `SELECT id, finding_id, action_plan_id, type, title, message, link, is_read, created_at
      FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`
   ).bind(user.id).all();
   const unread = await c.env.DB.prepare(

@@ -655,13 +655,117 @@ async function canReadEntitySignatures(
   return Boolean(own);
 }
 
-// Inbox giliran TTD: baris pending milik pengguna yang login.
+// Halaman tujuan notifikasi TTD: langsung ke entitas terkait.
+async function signatureLink(db: D1Database, entityType: string, entityId: string): Promise<string> {
+  switch (entityType) {
+    case "finding":
+    case "verifikasi":
+    case "penutupan":
+      return `/findings?open=${encodeURIComponent(entityId)}`;
+    case "action_plan": {
+      const plan = await db.prepare("SELECT finding_id FROM action_plans WHERE id = ?").bind(entityId)
+        .first<{ finding_id: string }>();
+      return plan ? `/findings?open=${encodeURIComponent(plan.finding_id)}` : "/findings";
+    }
+    case "laporan":
+    case "berita_acara":
+    case "executive_summary":
+    case "format_laporan":
+      return "/report-format";
+    case "perencanaan":
+      return "/perencanaan";
+    case "penugasan":
+      return "/penugasan";
+    default:
+      return "/tanda-tangan";
+  }
+}
+
+async function entityCreatorId(db: D1Database, entityType: string, entityId: string): Promise<string | null> {
+  if (["finding", "verifikasi", "penutupan"].includes(entityType)) {
+    const row = await db.prepare("SELECT created_by FROM findings WHERE id = ?").bind(entityId).first<{ created_by: string }>();
+    return row?.created_by ?? null;
+  }
+  if (entityType === "action_plan") {
+    const row = await db.prepare(
+      "SELECT f.created_by FROM action_plans ap JOIN findings f ON f.id = ap.finding_id WHERE ap.id = ?"
+    ).bind(entityId).first<{ created_by: string }>();
+    return row?.created_by ?? null;
+  }
+  if (["laporan", "berita_acara", "executive_summary", "format_laporan"].includes(entityType)) {
+    const row = await db.prepare("SELECT created_by FROM audit_reports WHERE id = ?").bind(entityId).first<{ created_by: string }>();
+    return row?.created_by ?? null;
+  }
+  if (entityType === "perencanaan") {
+    const row = await db.prepare("SELECT created_by FROM audit_pkpt WHERE id = ?").bind(entityId).first<{ created_by: string }>();
+    return row?.created_by ?? null;
+  }
+  if (entityType === "penugasan") {
+    const row = await db.prepare("SELECT created_by FROM audit_assignments WHERE id = ?").bind(entityId).first<{ created_by: string }>();
+    return row?.created_by ?? null;
+  }
+  return null;
+}
+
+async function nextPendingSignature(
+  db: D1Database,
+  entityType: string,
+  entityId: string,
+  documentVersion: number
+): Promise<{ id: string; sign_order: number; signer_user_id: string | null; signer_role: string } | null> {
+  return db.prepare(
+    `SELECT id, sign_order, signer_user_id, signer_role FROM document_signatures
+     WHERE entity_type = ? AND entity_id = ? AND document_version = ? AND status = 'pending'
+     ORDER BY sign_order ASC, created_at ASC LIMIT 1`
+  ).bind(entityType, entityId, documentVersion).first();
+}
+
+/** Beri tahu penandatangan berikutnya (urutan otomatis mengarah ke tujuannya). */
+async function notifySignatureTurn(
+  db: D1Database,
+  entityType: string,
+  entityId: string,
+  documentVersion: number
+): Promise<void> {
+  const next = await nextPendingSignature(db, entityType, entityId, documentVersion);
+  if (!next?.signer_user_id) return;
+  const label = SIGNATURE_ENTITY_LABELS[entityType as keyof typeof SIGNATURE_ENTITY_LABELS] || entityType;
+  await createNotification(db, {
+    userId: next.signer_user_id,
+    type: "SIGNATURE_REQUEST",
+    title: "Menunggu TTD Anda",
+    message: `${label} · ${next.signer_role} (versi ${documentVersion}). Buka notifikasi untuk menandatangani.`,
+    link: await signatureLink(db, entityType, entityId),
+  });
+}
+
+/** Kabari pembuat entitas saat TTD selesai/ditolak. */
+async function notifySignatureProgress(
+  db: D1Database,
+  opts: { entityType: string; entityId: string; actorId: string; actorName: string; rejected: boolean }
+): Promise<void> {
+  const creatorId = await entityCreatorId(db, opts.entityType, opts.entityId);
+  if (!creatorId || creatorId === opts.actorId) return;
+  const label = SIGNATURE_ENTITY_LABELS[opts.entityType as keyof typeof SIGNATURE_ENTITY_LABELS] || opts.entityType;
+  await createNotification(db, {
+    userId: creatorId,
+    type: opts.rejected ? "SIGNATURE_REJECTED" : "SIGNATURE_SIGNED",
+    title: opts.rejected ? "TTD ditolak" : "TTD masuk",
+    message: `${opts.actorName} ${opts.rejected ? "menolak" : "menandatangani"} ${label}.`,
+    link: await signatureLink(db, opts.entityType, opts.entityId),
+  });
+}
+
+
 app.get("/inbox", async (c) => {
   const user = c.get("user");
   const rows = await c.env.DB.prepare(
     `SELECT ds.*, u.nama AS signer_nama_akun
      FROM document_signatures ds LEFT JOIN users u ON u.id = ds.signer_user_id
      WHERE ds.signer_user_id = ? AND ds.status = 'pending'
+       AND ds.sign_order = (SELECT MIN(s2.sign_order) FROM document_signatures s2
+         WHERE s2.entity_type = ds.entity_type AND s2.entity_id = ds.entity_id
+           AND s2.document_version = ds.document_version AND s2.status = 'pending')
      ORDER BY ds.created_at DESC LIMIT 100`
   ).bind(user.id).all();
   return c.json({ data: rows.results ?? [] });
@@ -680,7 +784,7 @@ app.get("/entity/:entityType/:entityId", async (c) => {
     `SELECT ds.*, u.nama AS signer_nama_akun
      FROM document_signatures ds LEFT JOIN users u ON u.id = ds.signer_user_id
      WHERE ds.entity_type = ? AND ds.entity_id = ?
-     ORDER BY ds.document_version DESC, ds.created_at ASC LIMIT 200`
+     ORDER BY ds.document_version DESC, ds.sign_order ASC, ds.created_at ASC LIMIT 200`
   ).bind(entityType, entityId).all();
   return c.json({ data: rows.results ?? [], label: SIGNATURE_ENTITY_LABELS[entityType] });
 });
@@ -702,7 +806,8 @@ app.post("/request", writeRoles, async (c) => {
 
   const statements: D1PreparedStatement[] = [];
   const seen = new Set<string>();
-  for (const raw of rawSigners) {
+  for (const [index, raw] of rawSigners.entries()) {
+    const signOrder = index + 1;
     const userId = raw?.user_id ? String(raw.user_id) : "";
     const method = String(raw?.signature_method || "digital");
     if (!isSignatureMethod(method)) return c.json({ message: "Metode TTD tidak valid" }, 400);
@@ -714,7 +819,7 @@ app.post("/request", writeRoles, async (c) => {
       ).bind(userId, demoFlag(user)).first<{ id: string; nama: string; role: string }>();
       if (!signer) return c.json({ message: "Salah satu penandatangan tidak ditemukan atau tidak aktif" }, 400);
       statements.push(signatureStatement(c.env.DB, {
-        entityType, entityId, documentVersion,
+        entityType, entityId, documentVersion, signOrder,
         signerUserId: signer.id, signerName: signer.nama, signerRole: signer.role,
         signerType: "internal", signatureMethod: method,
       }));
@@ -726,7 +831,7 @@ app.post("/request", writeRoles, async (c) => {
       if (seen.has(key)) return c.json({ message: "Penandatangan duplikat" }, 400);
       seen.add(key);
       statements.push(signatureStatement(c.env.DB, {
-        entityType, entityId, documentVersion,
+        entityType, entityId, documentVersion, signOrder,
         signerUserId: null, signerName: name,
         signerRole: String(raw?.signer_role || "Eksternal").slice(0, 60),
         signerType: "external", signatureMethod: method,
@@ -734,6 +839,8 @@ app.post("/request", writeRoles, async (c) => {
     }
   }
   await c.env.DB.batch(statements);
+  // Urutan otomatis: hanya penandatangan pertama yang langsung diberi tahu.
+  await notifySignatureTurn(c.env.DB, entityType, entityId, documentVersion);
   await writeLog(c.env.DB, user, "SIGNATURE_REQUESTED",
     `Mengajukan ${statements.length} TTD untuk ${SIGNATURE_ENTITY_LABELS[entityType]} ${entityId} (versi ${documentVersion})`);
   return c.json({ message: `${statements.length} permintaan TTD dibuat`, requested: statements.length }, 201);
@@ -750,6 +857,10 @@ app.post("/:id/sign", async (c) => {
   if (!row.signer_user_id || row.signer_user_id !== user.id) {
     return c.json({ message: "Bukan giliran TTD Anda" }, 403);
   }
+  const next = await nextPendingSignature(c.env.DB, row.entity_type, row.entity_id, row.document_version);
+  if (!next || next.sign_order !== row.sign_order) {
+    return c.json({ message: "Menunggu penandatangan sebelumnya" }, 409);
+  }
   const acting = await resolveActing(c.env.DB, user, body.acting_as, body.delegation_id);
   if (!acting.ok) return c.json({ message: acting.message }, 400);
   const note = typeof body.note === "string" ? body.note.trim().slice(0, 2000) : "";
@@ -764,6 +875,12 @@ app.post("/:id/sign", async (c) => {
   await writeLog(c.env.DB, user, "SIGNATURE_SIGNED",
     `Menandatangani ${SIGNATURE_ENTITY_LABELS[row.entity_type as keyof typeof SIGNATURE_ENTITY_LABELS] || row.entity_type} ${row.entity_id}` +
     `${acting.actingAs ? ` sebagai ${acting.actingAs} (delegasi ${acting.delegation?.id})` : ""}${note ? ` — catatan: ${note}` : ""}`);
+  // Arahkan otomatis ke penandatangan berikutnya + kabari pembuat entitas.
+  await notifySignatureTurn(c.env.DB, row.entity_type, row.entity_id, row.document_version);
+  await notifySignatureProgress(c.env.DB, {
+    entityType: row.entity_type, entityId: row.entity_id,
+    actorId: user.id, actorName: user.nama || user.id, rejected: false,
+  });
   return c.json({ message: "TTD tercatat", status: "signed" });
 });
 
@@ -778,12 +895,18 @@ app.post("/:id/reject", async (c) => {
   if (!row) return c.json({ message: "Permintaan TTD tidak ditemukan" }, 404);
   if (row.status !== "pending") return c.json({ message: "TTD ini sudah diproses" }, 409);
   if (!row.signer_user_id || row.signer_user_id !== user.id) return c.json({ message: "Bukan giliran TTD Anda" }, 403);
+  const next = await nextPendingSignature(c.env.DB, row.entity_type, row.entity_id, row.document_version);
+  if (!next || next.sign_order !== row.sign_order) return c.json({ message: "Menunggu penandatangan sebelumnya" }, 409);
   const now = new Date().toISOString();
   await c.env.DB.prepare(
     "UPDATE document_signatures SET status = 'rejected', signed_at = ?, note = ? WHERE id = ? AND status = 'pending'"
   ).bind(now, note, id).run();
   await writeLog(c.env.DB, user, "SIGNATURE_REJECTED",
     `Menolak TTD ${row.entity_type} ${row.entity_id}: ${note}`);
+  await notifySignatureProgress(c.env.DB, {
+    entityType: row.entity_type, entityId: row.entity_id,
+    actorId: user.id, actorName: user.nama || user.id, rejected: true,
+  });
   return c.json({ message: "Penolakan TTD tercatat", status: "rejected" });
 });
 
@@ -803,6 +926,8 @@ app.post("/:id/external", writeRoles, async (c) => {
   if (!row) return c.json({ message: "Permintaan TTD tidak ditemukan" }, 404);
   if (row.status !== "pending") return c.json({ message: "TTD ini sudah diproses" }, 409);
   if (row.signer_user_id) return c.json({ message: "TTD ini milik pengguna internal, bukan eksternal" }, 400);
+  const next = await nextPendingSignature(c.env.DB, row.entity_type, row.entity_id, row.document_version);
+  if (!next || next.sign_order !== row.sign_order) return c.json({ message: "Menunggu penandatangan sebelumnya" }, 409);
   const now = new Date().toISOString();
   await c.env.DB.prepare(
     `UPDATE document_signatures
@@ -811,6 +936,11 @@ app.post("/:id/external", writeRoles, async (c) => {
   ).bind(method, signatureRef, now, note || null, id).run();
   await writeLog(c.env.DB, user, "SIGNATURE_EXTERNAL_RECORDED",
     `Mencatat TTD eksternal (${method}) untuk ${row.entity_type} ${row.entity_id} oleh ${row.signer_name} — ref ${signatureRef.slice(0, 120)}`);
+  await notifySignatureTurn(c.env.DB, row.entity_type, row.entity_id, row.document_version);
+  await notifySignatureProgress(c.env.DB, {
+    entityType: row.entity_type, entityId: row.entity_id,
+    actorId: user.id, actorName: user.nama || user.id, rejected: false,
+  });
   return c.json({ message: "TTD eksternal tercatat", status: "signed" });
 });
 

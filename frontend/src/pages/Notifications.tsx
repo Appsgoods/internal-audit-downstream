@@ -10,6 +10,7 @@ type NotificationItem = {
   id: string;
   finding_id: string | null;
   action_plan_id?: string | null;
+  link?: string | null;
   type: string;
   title: string;
   message: string;
@@ -91,7 +92,9 @@ export default function Notifications() {
       setUnread((u) => Math.max(0, u - 1));
       api(`/api/notifications/${item.id}/read`, { method: "PATCH" }).then(() => emitNotificationsChanged(), () => emitNotificationsChanged());
     }
-    if (item.finding_id) {
+    if (item.link) {
+      navigate(item.link);
+    } else if (item.finding_id) {
       navigate(`/findings?open=${encodeURIComponent(item.finding_id)}`);
     } else {
       notify.info("Notifikasi ditandai telah dibaca");

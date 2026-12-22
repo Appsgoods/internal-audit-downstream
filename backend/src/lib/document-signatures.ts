@@ -106,6 +106,7 @@ export type SignatureRecord = {
   entityType: SignatureEntityType;
   entityId: string;
   documentVersion?: number;
+  signOrder?: number;
   signerUserId?: string | null;
   signerName: string;
   signerRole: string;
@@ -123,15 +124,16 @@ export type SignatureRecord = {
 export function signatureStatement(db: D1Database, record: SignatureRecord): D1PreparedStatement {
   return db.prepare(
     `INSERT INTO document_signatures
-      (id, entity_type, entity_id, document_version, signer_user_id, signer_name,
+      (id, entity_type, entity_id, document_version, sign_order, signer_user_id, signer_name,
        signer_role, signer_type, signature_method, signature_ref, acting_as,
        delegation_id, status, signed_at, note, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(
     crypto.randomUUID(),
     record.entityType,
     record.entityId,
     record.documentVersion ?? 1,
+    record.signOrder ?? 1,
     record.signerUserId ?? null,
     record.signerName.slice(0, 200),
     record.signerRole.slice(0, 60),

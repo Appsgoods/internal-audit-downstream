@@ -58,8 +58,9 @@ test("signatureStatement membatasi teks, menandai status, dan mengisi signed_at"
   const binds = calls[0].binds;
   assert.equal(binds[1], "finding");
   assert.equal(binds[2], "finding-1");
-  assert.equal(String(binds[5]).length, 200);
-  assert.equal(binds[12], "signed");
-  assert.ok(typeof binds[13] === "string" && binds[13]);
-  assert.equal(binds[14], "catatan approval");
+  assert.equal(binds[4], 1, "sign_order default 1");
+  assert.equal(String(binds[6]).length, 200);
+  assert.equal(binds[13], "signed");
+  assert.ok(typeof binds[14] === "string" && binds[14]);
+  assert.equal(binds[15], "catatan approval");
 });

@@ -5,14 +5,16 @@ export type NotificationInput = {
   type: string;
   title: string;
   message: string;
+  /** Tautan tujuan (mis. /findings?open=...) agar notifikasi bisa dilacak langsung. */
+  link?: string | null;
 };
 
 export async function createNotification(db: D1Database, input: NotificationInput) {
   if (!input.userId) return;
   try {
     await db.prepare(
-      `INSERT INTO notifications (id, user_id, finding_id, action_plan_id, type, title, message, is_read, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`
+      `INSERT INTO notifications (id, user_id, finding_id, action_plan_id, type, title, message, link, is_read, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
     ).bind(
       crypto.randomUUID(),
       input.userId,
@@ -21,6 +23,7 @@ export async function createNotification(db: D1Database, input: NotificationInpu
       input.type,
       input.title.slice(0, 200),
       input.message.slice(0, 1000),
+      input.link ? input.link.slice(0, 500) : null,
       new Date().toISOString()
     ).run();
   } catch (error) {

@@ -16,6 +16,8 @@ import { useTheme } from "../lib/theme";
 type NotificationItem = {
   id: string;
   finding_id: string | null;
+  action_plan_id?: string | null;
+  link?: string | null;
   type: string;
   title: string;
   message: string;
@@ -849,7 +851,8 @@ function NotificationsBell() {
       api(`/api/notifications/${n.id}/read`, { method: "PATCH" }).then(() => emitNotificationsChanged(), () => emitNotificationsChanged());
     }
     setOpen(false);
-    if (n.finding_id) navigate(`/findings?open=${encodeURIComponent(n.finding_id)}`);
+    const target = n.link || (n.finding_id ? `/findings?open=${encodeURIComponent(n.finding_id)}` : null);
+    if (target) navigate(target);
     else notify.info("Notifikasi ditandai telah dibaca");
   }
 
