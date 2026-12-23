@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { api } from "../lib/api";
+import { api, apiFetchBlob, saveBlob } from "../lib/api";
 import { fmtDateTime } from "../lib/format";
 import { notify } from "../lib/toast";
 import { CANONICAL_ROLE_LABELS, canAuditContent, canonicalRole, isAdminSystem, isManagerUser, isReadOnly, isSupervisorUser, type CanonicalRole } from "../lib/roles";
@@ -187,6 +187,8 @@ export default function LaporanDetail({ user }: { user: User }) {
   const [reportHeader, setReportHeader] = useState<ReportOptions | null>(null);
   const [reportFindings, setReportFindings] = useState<ReportFindingData[]>([]);
   const [contextData, setContextData] = useState<ReportContext | null>(null);
+  const [sourceMeta, setSourceMeta] = useState<{ id: string; file_name: string; size_bytes: number; created_at: string; uploaded_by_nama?: string | null; sha256?: string } | null>(null);
+  const [finalizeBusy, setFinalizeBusy] = useState(false);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get("tab") || "konten";
@@ -286,6 +288,9 @@ export default function LaporanDetail({ user }: { user: User }) {
         setReportStatus(reportRes.data?.status ?? "");
         setReportHeader(reportRes.data?.header ?? null);
         setReportFindings(reportRes.data?.findings ?? []);
+        api<{ data: typeof sourceMeta }>(`/api/report-import/${reportId}/source/meta`)
+          .then((r) => { if (!cancelled) setSourceMeta(r.data); })
+          .catch(() => { if (!cancelled) setSourceMeta(null); });
         const assignmentId = reportRes.data?.assignment_id;
         if (assignmentId) {
           api<{ data: ReportContext }>(`/api/report-format/context/${assignmentId}`)
@@ -643,6 +648,34 @@ export default function LaporanDetail({ user }: { user: User }) {
     }
   }
 
+  async function finalizeReport() {
+    if (finalizeBusy || !reportHeader) return;
+    const plans = reportFindings.reduce((n, f) => n + f.action_plans.length, 0);
+    const unmapped = reportFindings.reduce((n, f) => n + f.action_plans.filter((plan) => !plan.pic_id).length, 0);
+    const missingDue = reportFindings.reduce((n, f) => n + f.action_plans.filter((plan) => !plan.due_date).length, 0);
+    const summary = [
+      `Nomor laporan: ${reportHeader.nomor_laporan || "-"}`,
+      `Judul audit: ${reportHeader.audit_title || "-"}`,
+      `Temuan: ${reportFindings.length}`,
+      `Action plan: ${plans}`,
+      `PIC belum dipetakan: ${unmapped}`,
+      `Due date kosong: ${missingDue}`,
+      "",
+      "Finalisasi akan mengunci laporan dan membuat findings/action plans. Lanjutkan?",
+    ].join("\n");
+    if (!window.confirm(summary)) return;
+    setFinalizeBusy(true);
+    try {
+      const res = await api<{ message?: string }>(`/api/report-format/reports/${reportId}/finalize`, { method: "POST", body: JSON.stringify({}) });
+      notify.success(res.message || "Laporan difinalisasi");
+      await loadCollab();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal finalisasi laporan");
+    } finally {
+      setFinalizeBusy(false);
+    }
+  }
+
   const effectiveReportStatus = collab?.report_status ?? reportStatus;
   const [distributionText, setDistributionText] = useState("");
 
@@ -728,6 +761,22 @@ export default function LaporanDetail({ user }: { user: User }) {
             {teamLine && <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{teamLine}</p>}
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               Status dokumen: {reportStatus || "-"} · Versi konten {collab?.content_version ?? "-"} · TTD {totalSignersAll ? `${signedSignersAll}/${totalSignersAll}` : "Belum Ditetapkan"}
+            </p>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Sumber: {sourceMeta ? "Upload Word" : "Manual / aplikasi"}
+              {sourceMeta ? ` · ${sourceMeta.file_name} · ${(sourceMeta.size_bytes / 1024).toFixed(0)} KB · ${fmtDateTime(sourceMeta.created_at)}${sourceMeta.uploaded_by_nama ? ` · oleh ${sourceMeta.uploaded_by_nama}` : ""}` : ""}
+              {sourceMeta && (
+                <> · <button type="button" className="font-bold text-teal-700 underline dark:text-teal-300" onClick={() => {
+                  void (async () => {
+                    try {
+                      const blob = await apiFetchBlob(`/api/report-import/${reportId}/source`);
+                      saveBlob(blob, sourceMeta.file_name || "laporan.docx");
+                    } catch (e) {
+                      notify.error(e instanceof Error ? e.message : "Gagal mengunduh file asli");
+                    }
+                  })();
+                }}>Unduh file Word asli</button></>
+              )}
             </p>
           </div>
           <Link to="/report-format" className="btn-secondary px-4"><AppIcon name="fileText" className="h-4 w-4" /> Format Laporan</Link>
@@ -1221,7 +1270,8 @@ export default function LaporanDetail({ user }: { user: User }) {
         {effectiveReportStatus === "draft" && (
           <>
             <button type="button" className="btn-secondary px-3" onClick={() => void saveContent()}>Simpan Draft</button>
-            <button type="button" className="btn-primary px-3" onClick={() => void changeReportStatus("in_review")}>Ajukan Review</button>
+            <button type="button" className="btn-primary px-3" disabled={finalizeBusy} onClick={() => void finalizeReport()}>{finalizeBusy ? "Memfinalisasi…" : "Finalisasi & Kirim ke Temuan"}</button>
+            <button type="button" className="btn-secondary px-3" onClick={() => void changeReportStatus("in_review")}>Ajukan Review</button>
           </>
         )}
         {effectiveReportStatus === "in_review" && (

@@ -76,7 +76,10 @@ export default function Laporan({ user }: { user: User }) {
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Laporan yang sedang disusun, direview, disetujui, dan didistribusikan.</p>
           </div>
           {canCreateReport && (
-            <Link to="/laporan/baru" className="btn-primary px-4">+ Buat Laporan Baru</Link>
+            <div className="flex flex-wrap gap-2">
+              <Link to="/laporan/baru" className="btn-primary px-4">+ Buat Laporan Baru</Link>
+              <Link to="/laporan/baru?mode=upload" className="btn-secondary px-4">Upload Laporan Word</Link>
+            </div>
           )}
         </div>
         <div className="mt-4 grid gap-2 sm:grid-cols-3">

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { notify } from "../lib/toast";
 import { contextToDraft } from "../lib/reportDraft";
 import type { ReportContext, ReportOptions } from "../lib/reportHtml";
 import type { AuditAssignment, User } from "../types";
 import { Spinner } from "../components/icons";
+import WordReportUpload from "../components/WordReportUpload";
 
 const STEPS = ["Pilih Penugasan", "Konfirmasi Metadata", "Isi Narasi", "Pilih Temuan"] as const;
 
@@ -40,6 +41,8 @@ const NARRATIVE_FIELDS: Array<{ key: keyof ReportOptions; label: string }> = [
 
 export default function LaporanBaru({ user }: { user: User }) {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const uploadMode = searchParams.get("mode") === "upload";
   const [step, setStep] = useState(0);
   const [assignments, setAssignments] = useState<AuditAssignment[]>([]);
   const [assignmentId, setAssignmentId] = useState("");
@@ -126,6 +129,10 @@ export default function LaporanBaru({ user }: { user: User }) {
     } finally {
       setSaving(false);
     }
+  }
+
+  if (uploadMode) {
+    return <WordReportUpload user={user} />;
   }
 
   return (

@@ -494,14 +494,14 @@ app.post("/reports/:id/finalize", allow("Admin", "Auditor"), async (c) => {
       await c.env.DB.batch([
         c.env.DB.prepare(
           `INSERT INTO findings (id, nomor, no_laporan, periode, nama_pt, judul, deskripsi, kriteria, faktor_penyebab,
-             indikasi_risiko, rekomendasi, action_plan, prioritas, tipe_risiko, nilai_temuan, status, created_by, created_at, updated_at, assignment_id, is_demo)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Operasional', 0, 'Open', ?, ?, ?, ?, ?)`
+             indikasi_risiko, rekomendasi, action_plan, prioritas, tipe_risiko, nilai_temuan, status, created_by, created_at, updated_at, assignment_id, is_demo, source_report_id, source_finding_key)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Operasional', 0, 'Open', ?, ?, ?, ?, ?, ?, ?)`
         ).bind(
           findingId, nomor, payload.header.nomor_laporan || null, payload.header.periode || null,
           assignment?.area_audit || payload.header.audit_title || null, finding.judul, finding.kondisi,
           finding.kriteria || null, finding.faktor.join("; ") || null, finding.indikasi_risiko.join("; ") || null,
           finding.rekomendasi.join("; ") || null, finding.action_plans[0]?.text || "Tindak lanjut sesuai action plan",
-          prioritas, user.id, now, now, row.assignment_id, reportDemo
+          prioritas, user.id, now, now, row.assignment_id, reportDemo, row.id, finding.id
         ),
         c.env.DB.prepare(
           `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
