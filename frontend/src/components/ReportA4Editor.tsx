@@ -127,6 +127,160 @@ function TableControls({ editor }: { editor: Editor }) {
   );
 }
 
+type FindingDraft = {
+  finding_key: string;
+  title: string;
+  risk_level: string;
+  cause: string;
+  impact: string;
+  recommendation: string;
+  management_response: string;
+  action_plan: string;
+  pic_user_id: string;
+  pic_name: string;
+  target_date: string;
+  sort_order: number;
+  already_exists?: boolean;
+};
+
+type PicOption = { id: string; nama: string };
+
+function FindingDraftPanel({ reportId, editor }: { reportId: string; editor: Editor }) {
+  const [drafts, setDrafts] = useState<FindingDraft[]>([]);
+  const [pics, setPics] = useState<PicOption[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      api<{ data: FindingDraft[] }>(`/api/laporan/${reportId}/finding-drafts`).catch(() => ({ data: [] as FindingDraft[] })),
+      api<{ data: PicOption[] }>("/api/findings/pics").catch(() => ({ data: [] as PicOption[] })),
+    ]).then(([draftsRes, picsRes]) => {
+      if (!active) return;
+      setDrafts(draftsRes.data ?? []);
+      setPics(picsRes.data ?? []);
+      setLoaded(true);
+    });
+    return () => { active = false; };
+  }, [reportId]);
+
+  function patch(index: number, next: Partial<FindingDraft>) {
+    setDrafts((prev) => prev.map((draft, i) => (i === index ? { ...draft, ...next } : draft)));
+  }
+
+  async function detect() {
+    if (busy) return;
+    setBusy("detect");
+    setWarnings([]);
+    try {
+      const res = await api<{ data: FindingDraft[]; warnings?: string[] }>(`/api/laporan/${reportId}/finding-drafts/detect`, {
+        method: "POST",
+        body: JSON.stringify({ content_json: editor.getJSON() }),
+      });
+      const detected = res.data ?? [];
+      setDrafts((prev) => {
+        const byKey = new Map(prev.map((draft) => [draft.finding_key, draft]));
+        let added = 0;
+        for (const draft of detected) {
+          if (byKey.has(draft.finding_key)) continue;
+          byKey.set(draft.finding_key, { ...draft, pic_user_id: "", pic_name: "", target_date: "" });
+          added++;
+        }
+        if (!added) notify.info("Tidak ada temuan baru dari editor");
+        return [...byKey.values()].sort((a, b) => a.sort_order - b.sort_order);
+      });
+      setWarnings(res.warnings ?? []);
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal mendeteksi temuan");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function save() {
+    if (busy) return;
+    setBusy("save");
+    try {
+      const res = await api<{ data: FindingDraft[] }>(`/api/laporan/${reportId}/finding-drafts`, {
+        method: "PUT",
+        body: JSON.stringify({ drafts: drafts.map((draft, index) => ({ ...draft, sort_order: index })) }),
+      });
+      setDrafts(res.data ?? drafts);
+      notify.success("Draft temuan disimpan");
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal menyimpan draft temuan");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function addManual() {
+    setDrafts((prev) => [...prev, {
+      finding_key: `fk-manual-${crypto.randomUUID().slice(0, 8)}`,
+      title: "Temuan manual baru", risk_level: "", cause: "", impact: "", recommendation: "",
+      management_response: "", action_plan: "", pic_user_id: "", pic_name: "", target_date: "",
+      sort_order: prev.length,
+    }]);
+  }
+
+  return (
+    <aside className="glass-panel h-fit rounded-xl p-3 xl:sticky xl:top-16" aria-label="Panel temuan">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-bold text-slate-800 dark:text-white">Temuan Terstruktur ({drafts.length})</h3>
+        <div className="flex flex-wrap gap-1">
+          <button type="button" className="btn-secondary px-2 text-xs" disabled={busy !== null} onClick={() => void detect()}>{busy === "detect" ? "Mendeteksi…" : "Deteksi dari Editor"}</button>
+          <button type="button" className="btn-primary px-2 text-xs" disabled={busy !== null || !loaded} onClick={() => void save()}>{busy === "save" ? "Menyimpan…" : "Simpan Draft Temuan"}</button>
+        </div>
+      </div>
+      {warnings.length > 0 && (
+        <ul className="mt-2 list-disc rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-[11px] text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+          {warnings.map((warning) => <li key={warning}>{warning}</li>)}
+        </ul>
+      )}
+      {drafts.length === 0 ? (
+        <p className="mt-2 text-xs italic text-slate-500 dark:text-slate-400">Belum ada draft temuan. Klik “Deteksi dari Editor” atau tambah manual.</p>
+      ) : (
+        <div className="mt-2 space-y-2">
+          {drafts.map((draft, index) => (
+            <details key={draft.finding_key} className="rounded-xl border border-slate-900/10 p-2 dark:border-white/[0.1]">
+              <summary className="cursor-pointer text-xs font-bold text-slate-700 dark:text-slate-200">
+                {index + 1}. {draft.title || "(tanpa judul)"} {draft.risk_level ? `· ${draft.risk_level}` : "· risiko belum dipilih"}
+              </summary>
+              <div className="mt-2 grid gap-1.5">
+                <input aria-label="Judul temuan" className="field" value={draft.title} onChange={(e) => patch(index, { title: e.target.value })} />
+                <select aria-label="Risiko" className="field select-chevron" value={draft.risk_level} onChange={(e) => patch(index, { risk_level: e.target.value })}>
+                  <option value="">— Pilih risiko (wajib sebelum final) —</option>
+                  <option value="Tinggi">Tinggi</option>
+                  <option value="Menengah">Menengah</option>
+                  <option value="Rendah">Rendah</option>
+                </select>
+                {([
+                  ["cause", "Faktor Penyebab"], ["impact", "Indikasi Risiko"], ["recommendation", "Rekomendasi"],
+                  ["management_response", "Tanggapan Manajemen"], ["action_plan", "Action Plan"],
+                ] as const).map(([key, label]) => (
+                  <textarea key={key} aria-label={label} className="field" rows={2} placeholder={label} value={draft[key]} onChange={(e) => patch(index, { [key]: e.target.value } as Partial<FindingDraft>)} />
+                ))}
+                <select aria-label="PIC temuan" className="field select-chevron" value={draft.pic_user_id} onChange={(e) => {
+                  const pic = pics.find((item) => item.id === e.target.value);
+                  patch(index, { pic_user_id: e.target.value, pic_name: pic?.nama ?? draft.pic_name });
+                }}>
+                  <option value="">{draft.pic_name ? `PIC Word: ${draft.pic_name}` : "Pilih PIC…"}</option>
+                  {pics.map((pic) => <option key={pic.id} value={pic.id}>{pic.nama}</option>)}
+                </select>
+                <input aria-label="Target tanggal" type="date" className="field" value={draft.target_date} onChange={(e) => patch(index, { target_date: e.target.value })} />
+                <button type="button" className="btn-secondary justify-self-start px-2 text-xs text-red-700" onClick={() => setDrafts((prev) => prev.filter((_, i) => i !== index))}>Hapus Temuan</button>
+              </div>
+            </details>
+          ))}
+        </div>
+      )}
+      <button type="button" className="btn-secondary mt-2 px-2 text-xs" onClick={addManual}>+ Tambah Manual</button>
+    </aside>
+  );
+}
+
 export default function ReportA4Editor({ reportId }: { reportId: string }) {
   const storageKey = `ia_report_editor_${reportId}`;
   const initial = useMemo(() => readStored(storageKey), [storageKey]);
@@ -292,10 +446,13 @@ export default function ReportA4Editor({ reportId }: { reportId: string }) {
         )}
       </div>
 
-      <div className="overflow-x-auto rounded-xl bg-slate-100 p-2 dark:bg-white/[0.03] sm:p-4">
-        <div className="mx-auto w-full max-w-[794px] rounded-md bg-white px-4 py-8 shadow-panel sm:min-h-[1123px] sm:px-16 sm:py-14">
-          <EditorContent editor={editor} />
+      <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="overflow-x-auto rounded-xl bg-slate-100 p-2 dark:bg-white/[0.03] sm:p-4">
+          <div className="mx-auto w-full max-w-[794px] rounded-md bg-white px-4 py-8 shadow-panel sm:min-h-[1123px] sm:px-16 sm:py-14">
+            <EditorContent editor={editor} />
+          </div>
         </div>
+        <FindingDraftPanel reportId={reportId} editor={editor} />
       </div>
     </div>
   );

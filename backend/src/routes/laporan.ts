@@ -3,6 +3,7 @@ import type { Env } from "../middleware/auth";
 import { demoFlag, isDemoActor } from "../lib/demo-scope";
 import { auditContentBlock, canonicalRole as canonicalOf, resolveActing, isManager, isSupervisor } from "../lib/access-control";
 import { writeLog } from "../lib/audit";
+import { isValidDate } from "../lib/validation";
 import { canAccessCreatorWorld } from "../lib/demo-scope";
 import {
   isSignatureMethod,
@@ -337,6 +338,161 @@ app.post("/:id/signers/lock", async (c) => {
     .bind(new Date().toISOString(), report.id).run();
   await writeCollabLog(c.env.DB, gate.user, "SIGNERS_LOCKED", "Mengunci daftar penandatangan laporan", report.id, { version: report.version });
   return c.json({ message: "Daftar penandatangan dikunci" });
+});
+
+// ---------------------------------------------------------------------------
+// Draft temuan terstruktur (Langkah 3): preview sebelum finalisasi.
+// ---------------------------------------------------------------------------
+type FindingDraftInput = {
+  finding_key?: unknown; title?: unknown; cause?: unknown; impact?: unknown; risk_level?: unknown;
+  amount?: unknown; recommendation?: unknown; management_response?: unknown; action_plan?: unknown;
+  pic_user_id?: unknown; pic_name?: unknown; target_date?: unknown; sort_order?: unknown;
+};
+
+const DRAFT_RISK_LEVELS = ["", "Tinggi", "Menengah", "Rendah"];
+
+function tiptapText(node: any): string {
+  if (!node) return "";
+  if (node.type === "text") return String(node.text ?? "");
+  if (node.type === "hardBreak") return "\n";
+  const inner = Array.isArray(node.content) ? node.content.map(tiptapText).join("") : "";
+  return node.type === "paragraph" || node.type === "heading" ? inner + "\n" : inner;
+}
+
+function afterLabel(text: string, label: RegExp): string {
+  const match = label.exec(text);
+  if (!match) return "";
+  const rest = text.slice(match.index + match[0].length);
+  const stop = /\n\s*(?:Faktor Penyebab|Indikasi Risiko|Rekomendasi|Tanggapan Manajemen|Action Plan)\b/i.exec(rest);
+  return (stop ? rest.slice(0, stop.index) : rest).trim().slice(0, 10000);
+}
+
+/** Deteksi temuan dari TipTap JSON: heading yang diikuti label standar temuan. */
+export function detectFindingDrafts(contentJson: any): Array<Record<string, unknown>> {
+  const nodes = Array.isArray(contentJson?.content) ? contentJson.content : [];
+  const drafts: Array<Record<string, unknown>> = [];
+  let index = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    if (node?.type !== "heading") continue;
+    const title = tiptapText(node).trim();
+    if (!title) continue;
+    let section = "";
+    for (let j = i + 1; j < nodes.length && nodes[j]?.type !== "heading"; j++) section += "\n" + tiptapText(nodes[j]);
+    if (!node?.attrs?.findingKey && !/faktor penyebab|indikasi risiko|action plan/i.test(section)) continue;
+    index++;
+    const risk = /indikasi risiko\s*[:\-]?\s*(Tinggi|Menengah|Rendah)/i.exec(section);
+    drafts.push({
+      finding_key: String(node?.attrs?.findingKey || `fk-${index}`),
+      title: title.slice(0, 300),
+      cause: afterLabel(section, /faktor penyebab\s*[:\-]?/i),
+      impact: afterLabel(section, /indikasi risiko\s*[:\-]?/i),
+      risk_level: risk ? risk[1][0].toUpperCase() + risk[1].slice(1).toLowerCase() : "",
+      recommendation: afterLabel(section, /rekomendasi(?:\s+internal audit)?\s*[:\-]?/i),
+      management_response: afterLabel(section, /tanggapan manajemen\s*[:\-]?/i),
+      action_plan: afterLabel(section, /action plan(?:\s+management)?\s*[:\-]?/i),
+      sort_order: index,
+    });
+  }
+  return drafts;
+}
+
+async function loadDrafts(db: D1Database, reportId: string) {
+  const rows = await db.prepare(
+    `SELECT d.*, u.nama AS pic_user_nama FROM report_finding_drafts d
+     LEFT JOIN users u ON u.id = d.pic_user_id
+     WHERE d.report_id = ? ORDER BY d.sort_order ASC, d.created_at ASC`
+  ).bind(reportId).all();
+  return rows.results ?? [];
+}
+
+app.get("/:id/finding-drafts", async (c) => {
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const report = await loadReport(c.env.DB, gate.user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  return c.json({ data: await loadDrafts(c.env.DB, report.id) });
+});
+
+app.post("/:id/finding-drafts/detect", async (c) => {
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const report = await loadReport(c.env.DB, gate.user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  const body = await c.req.json<any>().catch(() => ({}));
+  if (body.content_json === undefined) return c.json({ message: "content_json wajib dikirim" }, 400);
+  const detected = detectFindingDrafts(body.content_json);
+  const existing = new Set((await loadDrafts(c.env.DB, report.id)).map((d: any) => d.finding_key));
+  return c.json({
+    data: detected.map((draft) => ({ ...draft, already_exists: existing.has(String(draft.finding_key)) })),
+    warnings: detected.length ? [] : ["Tidak ada temuan yang terdeteksi. Pastikan heading temuan diikuti label Faktor Penyebab / Indikasi Risiko."],
+  });
+});
+
+app.put("/:id/finding-drafts", async (c) => {
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const { user } = gate;
+  const report = await loadReport(c.env.DB, user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  if (report.status !== "draft") return c.json({ message: "Laporan terkunci" }, 409);
+  const body = await c.req.json<any>().catch(() => ({}));
+  const raw = Array.isArray(body.drafts) ? body.drafts as FindingDraftInput[] : [];
+  if (raw.length > 200) return c.json({ message: "Maksimal 200 draft temuan" }, 400);
+  const existingRows = await loadDrafts(c.env.DB, report.id);
+  const existingByKey = new Map(existingRows.map((row: any) => [row.finding_key, row]));
+  const seen = new Set<string>();
+  const now = new Date().toISOString();
+  const statements: D1PreparedStatement[] = [];
+  const keys: string[] = [];
+  for (const [index, item] of raw.entries()) {
+    const key = String(item.finding_key ?? "").trim().slice(0, 100);
+    if (!key || seen.has(key)) return c.json({ message: `finding_key kosong/duplikat pada baris ${index + 1}` }, 400);
+    seen.add(key); keys.push(key);
+    const title = String(item.title ?? "").trim().slice(0, 300);
+    if (!title) return c.json({ message: `Judul temuan baris ${index + 1} wajib diisi` }, 400);
+    const risk = String(item.risk_level ?? "");
+    if (!DRAFT_RISK_LEVELS.includes(risk)) return c.json({ message: `Risiko baris ${index + 1} tidak valid` }, 400);
+    const targetDate = String(item.target_date ?? "").trim().slice(0, 20);
+    if (targetDate && !isValidDate(targetDate)) return c.json({ message: `Target tanggal baris ${index + 1} tidak valid` }, 400);
+    const picId = item.pic_user_id ? String(item.pic_user_id) : null;
+    if (picId) {
+      const pic = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND is_active = 1 AND is_demo = ?")
+        .bind(picId, demoFlag(user)).first();
+      if (!pic) return c.json({ message: `PIC baris ${index + 1} tidak ditemukan/tidak aktif` }, 400);
+    }
+    const existing = existingByKey.get(key) as any;
+    const amount = Number(item.amount ?? 0);
+    statements.push(c.env.DB.prepare(
+      `INSERT INTO report_finding_drafts
+        (id, report_id, finding_key, finding_id, sort_order, title, cause, impact, risk_level, amount,
+         recommendation, management_response, action_plan, pic_user_id, pic_name, target_date, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(report_id, finding_key) DO UPDATE SET
+         sort_order = excluded.sort_order, title = excluded.title, cause = excluded.cause, impact = excluded.impact,
+         risk_level = excluded.risk_level, amount = excluded.amount, recommendation = excluded.recommendation,
+         management_response = excluded.management_response, action_plan = excluded.action_plan,
+         pic_user_id = excluded.pic_user_id, pic_name = excluded.pic_name, target_date = excluded.target_date,
+         updated_at = excluded.updated_at`
+    ).bind(
+      existing?.id ?? crypto.randomUUID(), report.id, key, existing?.finding_id ?? null, index,
+      title, String(item.cause ?? "").slice(0, 10000) || null, String(item.impact ?? "").slice(0, 10000) || null,
+      risk || null, Number.isFinite(amount) ? amount : 0,
+      String(item.recommendation ?? "").slice(0, 10000) || null, String(item.management_response ?? "").slice(0, 10000) || null,
+      String(item.action_plan ?? "").slice(0, 10000) || null, picId,
+      String(item.pic_name ?? "").slice(0, 200) || null, targetDate || null, user.id, now, now
+    ));
+  }
+  // Hapus draft yang tidak lagi dikirim (kecuali yang sudah terhubung finding).
+  const keep = new Set(keys);
+  for (const row of existingRows as any[]) {
+    if (!keep.has(row.finding_key) && !row.finding_id) {
+      statements.push(c.env.DB.prepare("DELETE FROM report_finding_drafts WHERE id = ?").bind(row.id));
+    }
+  }
+  if (statements.length) await c.env.DB.batch(statements);
+  await writeCollabLog(c.env.DB, user, "FINDING_DRAFTS_SAVED", `Menyimpan ${raw.length} draft temuan`, report.id, { version: report.content_version });
+  return c.json({ data: await loadDrafts(c.env.DB, report.id), message: "Draft temuan disimpan" });
 });
 
 // ---------------------------------------------------------------------------
