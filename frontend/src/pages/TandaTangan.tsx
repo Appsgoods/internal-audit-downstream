@@ -291,7 +291,9 @@ export default function TandaTangan({ user }: { user: User }) {
     setEditId(null);
     setDocType("berita_acara");
     setTitle("");
-    setContent("");
+    // Form langsung terisi template otomatis sistem (bukan textarea kosong).
+    setContent(renderTemplateContent(AUTO_TEMPLATES.berita_acara, ""));
+    setContentAuto(true);
     setAssignmentId("");
     setTemplateId("");
     setSignerRows([{ user_id: "", jabatan: "" }]);
@@ -302,6 +304,7 @@ export default function TandaTangan({ user }: { user: User }) {
     setDocType(doc.doc_type);
     setTitle(doc.title);
     setContent(doc.content);
+    setContentAuto(false);
     setAssignmentId(doc.assignment_id || "");
     setTemplateId(doc.template_id || "");
     setSignerRows((doc.signers ?? []).map((s) => ({ user_id: s.user_id, jabatan: s.jabatan || "" })));
@@ -596,7 +599,7 @@ export default function TandaTangan({ user }: { user: User }) {
               <div className="lg:col-span-2">
                 <label htmlFor="sig-template" className="field-label">Template (slot penandatangan)</label>
                 <select id="sig-template" className="field select-chevron" value={templateId} onChange={(e) => applyTemplate(e.target.value)}>
-                  <option value="">— Tanpa template —</option>
+                  <option value="">Template otomatis sistem</option>
                   {eligibleTemplates.map((t) => <option key={t.id} value={t.id}>{t.nama}</option>)}
                 </select>
                 <p className="mt-1 text-xs text-slate-500">Tanpa template = template otomatis sistem sesuai jenis dokumen dan data penugasan.</p>
