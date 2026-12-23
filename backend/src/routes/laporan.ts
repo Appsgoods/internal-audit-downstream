@@ -21,6 +21,7 @@ type ReportRow = {
   content_version: number;
   locked_by_review: number;
   signers_locked: number;
+  signers_draft_json?: string | null;
   created_by: string | null;
   lead_author_id: string | null;
   reviewer_id: string | null;
@@ -125,7 +126,83 @@ app.get("/:id/signers", async (c) => {
      WHERE ds.entity_type = 'laporan' AND ds.entity_id = ?
      ORDER BY ds.document_version DESC, ds.sign_order ASC, ds.created_at ASC LIMIT 200`
   ).bind(report.id).all();
+  let draft: unknown[] = [];
+  try { draft = report.signers_draft_json ? JSON.parse(report.signers_draft_json) : []; } catch { draft = []; }
+  return c.json({ data: rows.results ?? [], draft, locked: report.signers_locked === 1 });
+});
+
+// Kandidat signer per laporan: anggota tim penugasan + pembuat/lead + Manager/PIC aktif.
+app.get("/:id/eligible-signers", async (c) => {
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const { user } = gate;
+  const report = await loadReport(c.env.DB, user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  const ids = new Set<string>();
+  if (report.assignment_id) {
+    const assignment = await c.env.DB.prepare(
+      "SELECT auditor_id, created_by FROM audit_assignments WHERE id = ? AND deleted_at IS NULL"
+    ).bind(report.assignment_id).first<{ auditor_id: string | null; created_by: string | null }>();
+    if (assignment?.auditor_id) ids.add(assignment.auditor_id);
+    if (assignment?.created_by) ids.add(assignment.created_by);
+    const members = await c.env.DB.prepare(
+      "SELECT user_id FROM audit_assignment_auditors WHERE assignment_id = ?"
+    ).bind(report.assignment_id).all<{ user_id: string }>();
+    for (const member of members.results ?? []) ids.add(member.user_id);
+  }
+  if (report.created_by) ids.add(report.created_by);
+  if (report.lead_author_id) ids.add(report.lead_author_id);
+  const extras = await c.env.DB.prepare(
+    "SELECT id FROM users WHERE is_active = 1 AND is_demo = ? AND canonical_role IN ('manager','auditee_pic')"
+  ).bind(demoFlag(user)).all<{ id: string }>();
+  for (const extra of extras.results ?? []) ids.add(extra.id);
+  if (!ids.size) return c.json({ data: [] });
+  const list = [...ids];
+  const placeholders = list.map(() => "?").join(",");
+  const rows = await c.env.DB.prepare(
+    `SELECT id, nama, jabatan, role, job_level, canonical_role FROM users
+     WHERE is_active = 1 AND is_demo = ? AND id IN (${placeholders}) ORDER BY nama ASC LIMIT 100`
+  ).bind(demoFlag(user), ...list).all();
   return c.json({ data: rows.results ?? [] });
+});
+
+// Simpan pilihan signer sebagai DRAFT (belum membuat baris pending/TTD).
+app.put("/:id/signers/draft", async (c) => {
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const { user } = gate;
+  const report = await loadReport(c.env.DB, user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  if (report.status !== "draft") return c.json({ message: "Draft signer hanya saat laporan draft" }, 409);
+  if (report.signers_locked === 1) return c.json({ message: "Daftar penandatangan sudah dikunci" }, 409);
+  const signedRows = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM document_signatures WHERE entity_type = 'laporan' AND entity_id = ? AND document_version = ? AND status = 'signed'"
+  ).bind(report.id, report.version).first<{ n: number }>();
+  if ((signedRows?.n ?? 0) > 0) return c.json({ message: "Sudah ada tanda tangan; pilihan tidak dapat diubah" }, 409);
+  const body = await c.req.json<any>().catch(() => ({}));
+  const raw = Array.isArray(body.signers) ? body.signers : [];
+  if (raw.length > 20) return c.json({ message: "Maksimal 20 penandatangan" }, 400);
+  const clean: Array<Record<string, unknown>> = [];
+  for (const item of raw) {
+    const slot = String(item?.slot || "");
+    if (!isSignatureSlot(slot)) return c.json({ message: `Slot tidak valid: ${slot || "(kosong)"}` }, 400);
+    if (item?.user_id) {
+      const signer = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND is_active = 1 AND is_demo = ?")
+        .bind(String(item.user_id), demoFlag(user)).first();
+      if (!signer) return c.json({ message: "Signer tidak ditemukan atau tidak aktif" }, 400);
+      clean.push({ slot, user_id: String(item.user_id) });
+    } else {
+      const name = String(item?.signer_name || "").trim().slice(0, 200);
+      const method = String(item?.signature_method || "otp_email");
+      if (!name) return c.json({ message: "Nama signer eksternal wajib diisi" }, 400);
+      if (method !== "upload_basah" && method !== "otp_email") return c.json({ message: "Metode signer eksternal tidak valid" }, 400);
+      clean.push({ slot, signer_name: name, signature_method: method });
+    }
+  }
+  await c.env.DB.prepare("UPDATE audit_reports SET signers_draft_json = ?, updated_at = ? WHERE id = ?")
+    .bind(JSON.stringify(clean), new Date().toISOString(), report.id).run();
+  await writeCollabLog(c.env.DB, user, "SIGNERS_DRAFT_SAVED", `Menyimpan draft ${clean.length} penandatangan LHA`, report.id, { version: report.version });
+  return c.json({ data: clean, message: "Pilihan tersimpan (belum ditetapkan)" });
 });
 
 app.put("/:id/signers", async (c) => {
@@ -252,7 +329,11 @@ app.post("/:id/signers/lock", async (c) => {
   const report = await loadReport(c.env.DB, gate.user, c.req.param("id") ?? "");
   if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
   if (report.status !== "draft") return c.json({ message: "Laporan sudah final; penandatangan terkunci" }, 409);
-  await c.env.DB.prepare("UPDATE audit_reports SET signers_locked = 1, updated_at = ? WHERE id = ?")
+  const pendingCount = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM document_signatures WHERE entity_type = 'laporan' AND entity_id = ? AND document_version = ? AND status = 'pending'"
+  ).bind(report.id, report.version).first<{ n: number }>();
+  if ((pendingCount?.n ?? 0) === 0) return c.json({ message: "Tetapkan penandatangan terlebih dahulu (belum ada baris pending)" }, 400);
+  await c.env.DB.prepare("UPDATE audit_reports SET signers_locked = 1, signers_draft_json = NULL, updated_at = ? WHERE id = ?")
     .bind(new Date().toISOString(), report.id).run();
   await writeCollabLog(c.env.DB, gate.user, "SIGNERS_LOCKED", "Mengunci daftar penandatangan laporan", report.id, { version: report.version });
   return c.json({ message: "Daftar penandatangan dikunci" });
@@ -342,6 +423,57 @@ app.post("/:id/sections/:key/lock/takeover", async (c) => {
   return c.json({ data: section, lock_expires_at: expiresAt });
 });
 
+const SECTION_FLOW: Record<string, string[]> = {
+  draft: ["ready_for_review"],
+  ready_for_review: ["in_review"],
+  in_review: ["approved", "needs_revision"],
+  needs_revision: ["ready_for_review"],
+  approved: [],
+};
+
+type TransitionError = { code: 400 | 403 | 409; message: string };
+
+async function sectionTransitionError(
+  db: D1Database,
+  report: ReportRow,
+  key: string,
+  next: string,
+  actor: { id: string },
+  role: string,
+  note: string
+): Promise<TransitionError | null> {
+  const section = await loadSection(db, report.id, key);
+  const current = section?.status ?? "draft";
+  if (current === next) return { code: 409, message: `Status section sudah ${next}` };
+  if (current === "approved" && next === "needs_revision") {
+    return { code: 409, message: "Section approved hanya dapat dikembalikan lewat aksi Kembalikan untuk Revisi" };
+  }
+  if (!(SECTION_FLOW[current] ?? []).includes(next)) {
+    return { code: 409, message: `Transisi ${current} → ${next} tidak diizinkan` };
+  }
+  const ownerId = section?.owner_user_id ?? null;
+  const leadId = report.lead_author_id ?? report.created_by;
+  if (next === "ready_for_review" && !(actor.id === ownerId || actor.id === leadId || role === "supervisor" || role === "manager")) {
+    return { code: 403, message: "Hanya pemilik section, lead author, Supervisor, atau Manager yang dapat mengajukan review" };
+  }
+  if (next === "in_review" && role !== "supervisor" && role !== "manager") {
+    return { code: 403, message: "Hanya Supervisor atau Manager yang dapat memulai review section" };
+  }
+  if ((next === "approved" || next === "needs_revision") && role !== "supervisor" && role !== "manager") {
+    return { code: 403, message: "Hanya Supervisor atau Manager yang dapat memutuskan hasil review" };
+  }
+  if (next === "needs_revision" && !note) {
+    return { code: 400, message: "Catatan/alasan wajib diisi saat meminta revisi" };
+  }
+  if (next === "approved") {
+    const blocker = await db.prepare(
+      "SELECT COUNT(*) AS n FROM report_review_notes WHERE report_id = ? AND section_key = ? AND status = 'open' AND severity = 'blocker'"
+    ).bind(report.id, key).first<{ n: number }>();
+    if ((blocker?.n ?? 0) > 0) return { code: 409, message: "Masih ada catatan blocker yang belum selesai" };
+  }
+  return null;
+}
+
 app.put("/:id/sections/:key", async (c) => {
   const gate = requireAuditContent(c);
   if (gate instanceof Response) return gate;
@@ -379,23 +511,19 @@ app.put("/:id/sections/:key", async (c) => {
       return c.json({ message: "Status section tidak valid" }, 400);
     }
     nextStatus = String(body.status);
-    if ((nextStatus === "approved" || nextStatus === "needs_revision") && role === "staff_auditor") {
-      return c.json({ message: "Staff hanya dapat menandai ready_for_review" }, 403);
-    }
-    if (nextStatus === "approved") {
-      const blocker = await c.env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM report_review_notes WHERE report_id = ? AND section_key = ? AND status = 'open' AND severity = 'blocker'"
-      ).bind(report.id, key).first<{ n: number }>();
-      if ((blocker?.n ?? 0) > 0) return c.json({ message: "Masih ada catatan blocker yang belum selesai" }, 409);
-    }
+    const note = String(body.note ?? body.reason ?? "").trim();
+    const transitionError = await sectionTransitionError(c.env.DB, report, key, nextStatus, user, role, note);
+    if (transitionError) return c.json({ message: transitionError.message }, transitionError.code);
   }
   const contentText = typeof body.content_json === "string" ? body.content_json : JSON.stringify(body.content_json);
   if (contentText.length > 500000) return c.json({ message: "Konten section terlalu besar" }, 413);
   const newVersion = section.version + 1;
+  // Simpan memperpanjang heartbeat lock (TTL 5 menit) agar tidak kedaluwarsa di tengah edit.
+  const extendedLock = new Date(Date.now() + LOCK_TTL_MS).toISOString();
   await c.env.DB.batch([
     c.env.DB.prepare(
-      "UPDATE report_sections SET content_json = ?, status = COALESCE(?, status), version = ?, updated_by = ?, updated_at = ? WHERE id = ?"
-    ).bind(contentText, nextStatus, newVersion, user.id, nowIso, section.id),
+      "UPDATE report_sections SET content_json = ?, status = COALESCE(?, status), version = ?, updated_by = ?, lock_expires_at = ?, updated_at = ? WHERE id = ?"
+    ).bind(contentText, nextStatus, newVersion, user.id, extendedLock, nowIso, section.id),
     c.env.DB.prepare("UPDATE audit_reports SET content_version = content_version + 1, updated_at = ? WHERE id = ?")
       .bind(nowIso, report.id),
   ]);
@@ -446,15 +574,9 @@ app.post("/:id/sections/:key/status", async (c) => {
   if (!(SECTION_STATUSES as readonly string[]).includes(status)) {
     return c.json({ message: "Status section tidak valid" }, 400);
   }
-  if ((status === "approved" || status === "needs_revision") && role === "staff_auditor") {
-    return c.json({ message: "Staff hanya dapat menandai ready_for_review" }, 403);
-  }
-  if (status === "approved") {
-    const blocker = await c.env.DB.prepare(
-      "SELECT COUNT(*) AS n FROM report_review_notes WHERE report_id = ? AND section_key = ? AND status = 'open' AND severity = 'blocker'"
-    ).bind(report.id, key).first<{ n: number }>();
-    if ((blocker?.n ?? 0) > 0) return c.json({ message: "Masih ada catatan blocker yang belum selesai" }, 409);
-  }
+  const note = String(body.note ?? body.reason ?? "").trim();
+  const transitionError = await sectionTransitionError(c.env.DB, report, key, status, user, role, note);
+  if (transitionError) return c.json({ message: transitionError.message }, transitionError.code);
   await c.env.DB.prepare("UPDATE report_sections SET status = ?, updated_by = ?, updated_at = ? WHERE id = ?")
     .bind(status, user.id, new Date().toISOString(), section.id).run();
   await writeCollabLog(c.env.DB, user, "SECTION_STATUS_CHANGED",
@@ -491,14 +613,20 @@ app.get("/:id/collab", async (c) => {
     "SELECT slot, status, COUNT(*) AS n FROM document_signatures WHERE entity_type = 'laporan' AND entity_id = ? AND document_version = ? GROUP BY slot, status"
   ).bind(report.id, report.version).all<{ slot: string | null; status: string; n: number }>();
   const activity = await c.env.DB.prepare(
-    `SELECT user_nama, user_role, action, details, section_key, entity_version, acting_as, created_at
-     FROM audit_logs WHERE entity_type = 'laporan' AND entity_id = ?
-     ORDER BY created_at DESC LIMIT 10`
+    `SELECT al.user_nama, al.user_role, al.action, al.details, al.section_key, al.entity_version, al.acting_as, al.created_at,
+            au.canonical_role AS actor_canonical_role, au.job_level AS actor_job_level, au.role AS actor_role_now
+     FROM audit_logs al LEFT JOIN users au ON au.id = al.user_id
+     WHERE al.entity_type = 'laporan' AND al.entity_id = ?
+     ORDER BY al.created_at DESC LIMIT 10`
   ).bind(report.id).all();
+  let signersDraft: unknown[] = [];
+  try { signersDraft = report.signers_draft_json ? JSON.parse(report.signers_draft_json) : []; } catch { signersDraft = []; }
   return c.json({
     data: {
       content_version: report.content_version,
       locked_by_review: report.locked_by_review === 1,
+      signers_locked: report.signers_locked === 1,
+      signers_draft: signersDraft,
       report_status: report.status,
       report_version: report.version,
       sections: sections.results ?? [],
@@ -519,9 +647,6 @@ app.post("/:id/review/notes", async (c) => {
   const gate = requireAuditContent(c);
   if (gate instanceof Response) return gate;
   const { user, role } = gate;
-  if (role !== "supervisor" && role !== "manager") {
-    return c.json({ message: "Hanya Supervisor atau Manager yang dapat membuat catatan review" }, 403);
-  }
   const report = await loadReport(c.env.DB, user, c.req.param("id") ?? "");
   if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
   const body = await c.req.json<any>().catch(() => ({}));
@@ -541,14 +666,19 @@ app.post("/:id/review/notes", async (c) => {
     if (!parent) return c.json({ message: "Catatan induk tidak ditemukan pada section ini" }, 400);
     parentId = String(body.parent_id);
   }
+  // Catatan baru hanya Supervisor/Manager; balasan (parent_id) boleh Staff.
+  if (!parentId && role !== "supervisor" && role !== "manager") {
+    return c.json({ message: "Hanya Supervisor atau Manager yang dapat membuat catatan review baru" }, 403);
+  }
+  const finalSeverity = parentId && role === "staff_auditor" ? "info" : severity;
   const noteId = crypto.randomUUID();
   const now = new Date().toISOString();
   const statements: D1PreparedStatement[] = [
     c.env.DB.prepare(
       "INSERT INTO report_review_notes (id, report_id, section_key, reviewer_id, parent_id, note, severity, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)"
-    ).bind(noteId, report.id, sectionKey, user.id, parentId, note, severity, now),
+    ).bind(noteId, report.id, sectionKey, user.id, parentId, note, finalSeverity, now),
   ];
-  if (severity === "blocker") {
+  if (finalSeverity === "blocker") {
     statements.push(
       c.env.DB.prepare(
         `INSERT INTO report_sections (id, report_id, section_key, section_type, content_json, status, version, updated_at)
@@ -656,7 +786,7 @@ async function setReviewLock(c: Context<Env>, mode: "start" | "return" | "comple
   }
   if (mode === "return") {
     statements.push(c.env.DB.prepare(
-      "UPDATE report_sections SET status = 'needs_revision', updated_at = ? WHERE report_id = ? AND status = 'in_review'"
+      "UPDATE report_sections SET status = 'needs_revision', updated_at = ? WHERE report_id = ? AND status IN ('in_review','approved')"
     ).bind(now, report.id));
   }
   await c.env.DB.batch(statements);
@@ -710,7 +840,8 @@ async function saveNarrativeTable(c: Context<Env>) {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(report_id, table_key) DO UPDATE SET
        title = excluded.title, columns_json = excluded.columns_json, rows_json = excluded.rows_json,
-       footnote = excluded.footnote, sort_order = excluded.sort_order`
+       footnote = excluded.footnote, sort_order = excluded.sort_order,
+       deleted_at = NULL, deleted_by = NULL`
   ).bind(
     crypto.randomUUID(), report.id, tableKey, title, JSON.stringify(cleanColumns), JSON.stringify(cleanRows),
     body.footnote ? String(body.footnote).slice(0, 1000) : null, sortOrder, now
@@ -722,6 +853,25 @@ async function saveNarrativeTable(c: Context<Env>) {
 
 app.post("/:id/narrative-tables", saveNarrativeTable);
 app.put("/:id/narrative-tables", saveNarrativeTable);
+
+app.delete("/:id/narrative-tables/:tableKey", async (c) => {
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const report = await loadReport(c.env.DB, gate.user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  if (report.status !== "draft") return c.json({ message: "Laporan final terkunci" }, 409);
+  const tableKey = c.req.param("tableKey") ?? "";
+  const existing = await c.env.DB.prepare(
+    "SELECT id FROM report_narrative_tables WHERE report_id = ? AND table_key = ? AND deleted_at IS NULL"
+  ).bind(report.id, tableKey).first();
+  if (!existing) return c.json({ message: "Tabel naratif tidak ditemukan" }, 404);
+  await c.env.DB.prepare(
+    "UPDATE report_narrative_tables SET deleted_at = ?, deleted_by = ? WHERE report_id = ? AND table_key = ? AND deleted_at IS NULL"
+  ).bind(new Date().toISOString(), gate.user.id, report.id, tableKey).run();
+  await writeCollabLog(c.env.DB, gate.user, "NARRATIVE_TABLE_DELETED",
+    `Mengarsipkan tabel naratif ${tableKey}`, report.id, { version: report.content_version });
+  return c.json({ message: "Tabel naratif diarsipkan" });
+});
 
 app.post("/:id/summary-columns", async (c) => {
   const gate = requireAuditContent(c);
@@ -771,7 +921,7 @@ app.get("/:id/narrative-tables", async (c) => {
   const report = await loadReport(c.env.DB, gate.user, c.req.param("id") ?? "");
   if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
   const rows = await c.env.DB.prepare(
-    "SELECT * FROM report_narrative_tables WHERE report_id = ? ORDER BY sort_order ASC, created_at ASC"
+    "SELECT * FROM report_narrative_tables WHERE report_id = ? AND deleted_at IS NULL ORDER BY sort_order ASC, created_at ASC"
   ).bind(report.id).all();
   return c.json({
     data: (rows.results ?? []).map((row: any) => ({

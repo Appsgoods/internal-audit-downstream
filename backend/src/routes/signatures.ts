@@ -737,13 +737,13 @@ async function notifySignatureTurn(
 ): Promise<void> {
   // Semua signer pada slot aktif (sign_order terkecil) diberi tahu, bukan hanya satu.
   const active = await db.prepare(
-    `SELECT signer_user_id, signer_role FROM document_signatures
+    `SELECT id, signer_user_id, signer_role FROM document_signatures
      WHERE entity_type = ? AND entity_id = ? AND document_version = ? AND status = 'pending'
        AND sign_order = (SELECT MIN(sign_order) FROM document_signatures
          WHERE entity_type = ? AND entity_id = ? AND document_version = ? AND status = 'pending')
      ORDER BY created_at ASC`
   ).bind(entityType, entityId, documentVersion, entityType, entityId, documentVersion)
-    .all<{ signer_user_id: string | null; signer_role: string }>();
+    .all<{ id: string; signer_user_id: string | null; signer_role: string }>();
   const label = SIGNATURE_ENTITY_LABELS[entityType as keyof typeof SIGNATURE_ENTITY_LABELS] || entityType;
   const link = await signatureLink(db, entityType, entityId);
   const notified = new Set<string>();
@@ -756,6 +756,7 @@ async function notifySignatureTurn(
       title: "Menunggu TTD Anda",
       message: `${label} · ${row.signer_role} (versi ${documentVersion}). Buka notifikasi untuk menandatangani.`,
       link,
+      signatureId: row.id,
     });
   }
 }
@@ -993,6 +994,8 @@ app.post("/:id/sign", async (c) => {
      WHERE id = ? AND status = 'pending'`
   ).bind(now, note || null, finalActingAs, finalDelegationId, id).run();
   if ((updated.meta?.changes ?? 0) < 1) return c.json({ message: "TTD berubah oleh pengguna lain. Muat ulang." }, 409);
+  await c.env.DB.prepare("UPDATE notifications SET is_read = 1 WHERE signature_id = ? AND user_id = ?")
+    .bind(id, user.id).run().catch(() => undefined);
   await writeLog(c.env.DB, user, "SIGNATURE_SIGNED",
     `Menandatangani ${SIGNATURE_ENTITY_LABELS[row.entity_type as keyof typeof SIGNATURE_ENTITY_LABELS] || row.entity_type} ${row.entity_id}` +
     `${finalActingAs ? ` sebagai ${finalActingAs} (delegasi ${finalDelegationId})` : ""}${note ? ` — catatan: ${note}` : ""}`);
@@ -1024,6 +1027,8 @@ app.post("/:id/reject", async (c) => {
   await c.env.DB.prepare(
     "UPDATE document_signatures SET status = 'rejected', signed_at = ?, note = ? WHERE id = ? AND status = 'pending'"
   ).bind(now, note, id).run();
+  await c.env.DB.prepare("UPDATE notifications SET is_read = 1 WHERE signature_id = ? AND user_id = ?")
+    .bind(id, user.id).run().catch(() => undefined);
   await writeLog(c.env.DB, user, "SIGNATURE_REJECTED",
     `Menolak TTD ${row.entity_type} ${row.entity_id}: ${note}`);
   await notifySignatureProgress(c.env.DB, {
@@ -1059,6 +1064,7 @@ app.post("/:id/external", writeRoles, async (c) => {
      SET status = 'signed', signature_method = ?, signature_ref = ?, signed_at = ?, note = ?
      WHERE id = ? AND status = 'pending'`
   ).bind(method, signatureRef, now, note || null, id).run();
+  await c.env.DB.prepare("UPDATE notifications SET is_read = 1 WHERE signature_id = ?").bind(id).run().catch(() => undefined);
   await writeLog(c.env.DB, user, "SIGNATURE_EXTERNAL_RECORDED",
     `Mencatat TTD eksternal (${method}) untuk ${row.entity_type} ${row.entity_id} oleh ${row.signer_name} — ref ${signatureRef.slice(0, 120)}`);
   await notifySignatureTurn(c.env.DB, row.entity_type, row.entity_id, row.document_version);

@@ -14,8 +14,14 @@ type CollabSection = {
   version: number;
   owner_user_id: string | null;
   owner_name: string | null;
+  owner_role?: string | null;
+  owner_job_level?: string | null;
+  owner_canonical?: string | null;
   lock_user_id: string | null;
   lock_name: string | null;
+  lock_role?: string | null;
+  lock_job_level?: string | null;
+  lock_canonical?: string | null;
   lock_expires_at: string | null;
   updated_by_name: string | null;
   updated_at: string | null;
@@ -26,10 +32,16 @@ type CollabData = {
   locked_by_review: boolean;
   report_status: string;
   report_version: number;
+  signers_locked: boolean;
+  signers_draft: Array<{ slot: string; user_id?: string; signer_name?: string; signature_method?: string }>;
   sections: CollabSection[];
   review_notes: { open: number; blocker: number };
   signers_summary: Array<{ slot: string | null; status: string; n: number }>;
-  activity: Array<{ user_nama: string; user_role?: string; action: string; details: string; section_key: string | null; entity_version: number | null; acting_as: string | null; created_at: string }>;
+  activity: Array<{
+    user_nama: string; user_role?: string; action: string; details: string;
+    section_key: string | null; entity_version: number | null; acting_as: string | null; created_at: string;
+    actor_canonical_role?: string | null; actor_job_level?: string | null; actor_role_now?: string | null;
+  }>;
 };
 
 type ReviewNote = {
@@ -77,8 +89,33 @@ type SignatureRow = {
 };
 
 const DEFAULT_SECTIONS = ["overview", "dasar", "scope", "tujuan", "teknik", "latar", "conclusion"] as const;
-const SLOT_RANK: Record<string, number> = { prepared: 1, reviewed: 2, approved: 3, received: 4 };
+const SLOT_RANK: Record<string, number> = { prepared: 1, reviewed: 2, verified: 2, approved: 3, received: 4, committed: 1, acknowledged: 4, issued: 1 };
 const STANDARD_SUMMARY_COLUMNS = ["judul", "status", "prioritas", "pic", "due_date", "nilai_temuan"];
+const SECTION_LABELS: Record<string, string> = {
+  overview: "Ringkasan / Overview",
+  dasar: "Dasar Pemeriksaan",
+  scope: "Ruang Lingkup",
+  tujuan: "Tujuan Pemeriksaan",
+  teknik: "Teknik Pemeriksaan",
+  latar: "Latar Belakang",
+  conclusion: "Kesimpulan",
+  summary_columns: "Kolom Ringkasan",
+  signer_selection: "Pilihan Penandatangan",
+};
+const COLUMN_LABELS: Record<string, string> = {
+  judul: "Judul", status: "Status", prioritas: "Prioritas", pic: "PIC",
+  due_date: "Target Tanggal", nilai_temuan: "Nilai Temuan",
+};
+const SECTION_STATUS_LABELS: Record<string, string> = {
+  draft: "Draft", ready_for_review: "Siap Review", in_review: "Sedang Direview",
+  needs_revision: "Perlu Revisi", approved: "Disetujui",
+};
+const sectionLabel = (key: string) => SECTION_LABELS[key] ?? key.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+const columnLabel = (key: string) => COLUMN_LABELS[key] ?? key;
+
+function roleLabel(userLike: { role?: string | null; job_level?: string | null; canonical_role?: string | null } | null | undefined): string {
+  return CANONICAL_ROLE_LABELS[canonicalRole({ role: (userLike?.role ?? "Auditor") as never, job_level: userLike?.job_level, canonical_role: userLike?.canonical_role })];
+}
 
 function parseAllowed(json: string): string[] {
   try {
@@ -121,6 +158,7 @@ export default function LaporanDetail({ user }: { user: User }) {
   const [signatures, setSignatures] = useState<SignatureRow[]>([]);
   const [slotConfigs, setSlotConfigs] = useState<SlotConfig[]>([]);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const [signersLocked, setSignersLocked] = useState(false);
   const [nowMs, setNowMs] = useState(Date.now());
 
   const [editingKey, setEditingKey] = useState<string | null>(null);
@@ -132,6 +170,7 @@ export default function LaporanDetail({ user }: { user: User }) {
   const [takeoverReason, setTakeoverReason] = useState("");
 
   const [noteText, setNoteText] = useState<Record<string, string>>({});
+  const [revisionNotes, setRevisionNotes] = useState<Record<string, string>>({});
   const [newNote, setNewNote] = useState("");
   const [newSeverity, setNewSeverity] = useState("info");
   const [newNoteSection, setNewNoteSection] = useState("overview");
@@ -148,6 +187,7 @@ export default function LaporanDetail({ user }: { user: User }) {
   const [narrativeRows, setNarrativeRows] = useState("");
   const [narrativeFootnote, setNarrativeFootnote] = useState("");
   const [narrativeBusy, setNarrativeBusy] = useState(false);
+  const [narrativeTables, setNarrativeTables] = useState<Array<{ id: string; table_key: string; title: string; columns_json: Array<{ label: string }>; rows_json: unknown[][]; footnote?: string | null }>>([]);
 
   const loadCollab = useCallback(async () => {
     if (!reportId) return;
@@ -168,11 +208,18 @@ export default function LaporanDetail({ user }: { user: User }) {
   const loadSignatures = useCallback(async () => {
     if (!reportId) return;
     try {
-      const res = await api<{ data: SignatureRow[] }>(`/api/laporan/${reportId}/signers`);
+      const res = await api<{
+        data: SignatureRow[];
+        draft?: Array<{ slot: string; user_id?: string; signer_name?: string; signature_method?: string }>;
+        locked?: boolean;
+      }>(`/api/laporan/${reportId}/signers`);
       const rows = res.data ?? [];
+      const locked = res.locked === true;
       setSignatures(rows);
+      setSignersLocked(locked);
       setSelection((current) => {
         if (current.length) return current;
+        if (!locked && Array.isArray(res.draft) && res.draft.length) return res.draft;
         return rows.map((r) => ({
           slot: r.slot ?? "prepared",
           user_id: r.signer_user_id ?? undefined,
@@ -215,8 +262,11 @@ export default function LaporanDetail({ user }: { user: User }) {
           api<{ data: SlotConfig[] }>("/api/laporan/signature-slots")
             .then((r) => { if (!cancelled) setSlotConfigs((r.data ?? []).filter((s) => s.document_type === "laporan")); })
             .catch(() => undefined),
-          api<{ data: Candidate[] }>("/api/signatures/signers-candidates")
+          api<{ data: Candidate[] }>(`/api/laporan/${reportId}/eligible-signers`)
             .then((r) => { if (!cancelled) setCandidates(r.data ?? []); })
+            .catch(() => undefined),
+          api<{ data: typeof narrativeTables }>(`/api/laporan/${reportId}/narrative-tables`)
+            .then((r) => { if (!cancelled) setNarrativeTables(r.data ?? []); })
             .catch(() => undefined),
           api<{ data: { content_json?: { columns?: string[] } } }>(`/api/laporan/${reportId}/sections/summary_columns`)
             .then((r) => {
@@ -330,12 +380,12 @@ export default function LaporanDetail({ user }: { user: User }) {
     }
   }
 
-  async function setSectionStatus(key: string, status: string) {
+  async function setSectionStatus(key: string, status: string, note?: string) {
     setBusyKey(`status:${key}`);
     try {
       await api(`/api/laporan/${reportId}/sections/${key}/status`, {
         method: "POST",
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status, note }),
       });
       notify.success(`Status section ${key}: ${status}`);
       await loadCollab();
@@ -435,7 +485,10 @@ export default function LaporanDetail({ user }: { user: User }) {
   function fillDefaultSigners() {
     const next: typeof selection = [];
     const byCanonical = (role: CanonicalRole) => candidates.filter((c) => candidateCanonical(c) === role);
-    for (const staff of byCanonical("staff_auditor").slice(0, 5)) next.push({ slot: "prepared", user_id: staff.id });
+    // Prepared by: staff tim. Manager tidak dimasukkan ke prepared kecuali memang staff.
+    const preparedIds = byCanonical("staff_auditor").slice(0, 5).map((c) => c.id);
+    if (!preparedIds.length && myCanonical === "staff_auditor") preparedIds.push(user.id);
+    for (const id of preparedIds) next.push({ slot: "prepared", user_id: id });
     const spv = byCanonical("supervisor")[0];
     if (spv) next.push({ slot: "reviewed", user_id: spv.id });
     const mgr = candidates.find((c) => candidateCanonical(c) === "manager" && c.id !== user.id) ?? byCanonical("manager")[0];
@@ -445,14 +498,17 @@ export default function LaporanDetail({ user }: { user: User }) {
   }
 
   async function submitSigners(lockAfter: boolean) {
-    if (signerBusy) return;
+    if (signerBusy || signersLocked) return;
     setSignerBusy(true);
     try {
-      await api(`/api/laporan/${reportId}/signers`, { method: "PUT", body: JSON.stringify({ signers: selection }) });
       if (lockAfter) {
+        await api(`/api/laporan/${reportId}/signers`, { method: "PUT", body: JSON.stringify({ signers: selection }) });
         await api(`/api/laporan/${reportId}/signers/lock`, { method: "POST", body: JSON.stringify({}) });
+        notify.success("Penandatangan ditetapkan dan dikunci");
+      } else {
+        await api(`/api/laporan/${reportId}/signers/draft`, { method: "PUT", body: JSON.stringify({ signers: selection }) });
+        notify.success("Pilihan tersimpan (belum ditetapkan)");
       }
-      notify.success(lockAfter ? "Penandatangan ditetapkan dan dikunci" : "Penandatangan disimpan");
       await Promise.all([loadSignatures(), loadCollab()]);
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal menyimpan penandatangan");
@@ -460,6 +516,16 @@ export default function LaporanDetail({ user }: { user: User }) {
       setSignerBusy(false);
     }
   }
+
+  function slotTotal(slot: string): number {
+    if (signersLocked) return signatures.filter((sig) => (sig.slot ?? "prepared") === slot).length;
+    return selection.filter((item) => item.slot === slot).length;
+  }
+  function slotSigned(slot: string): number {
+    return signatures.filter((sig) => (sig.slot ?? "prepared") === slot && sig.status === "signed").length;
+  }
+  const totalSignersAll = laporanSlots.reduce((sum, cfg) => sum + slotTotal(cfg.slot), 0);
+  const signedSignersAll = laporanSlots.reduce((sum, cfg) => sum + slotSigned(cfg.slot), 0);
 
   const pendingSignatures = signatures.filter((s) => s.status === "pending");
   const minPendingRank = pendingSignatures.reduce((min, s) => Math.min(min, SLOT_RANK[s.slot ?? "prepared"] ?? 99), Number.POSITIVE_INFINITY);
@@ -519,6 +585,8 @@ export default function LaporanDetail({ user }: { user: User }) {
       });
       notify.success("Tabel naratif disimpan");
       setNarrativeTitle(""); setNarrativeColumns(""); setNarrativeRows(""); setNarrativeFootnote("");
+      const refreshed = await api<{ data: typeof narrativeTables }>(`/api/laporan/${reportId}/narrative-tables`).catch(() => null);
+      if (refreshed) setNarrativeTables(refreshed.data ?? []);
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal menyimpan tabel naratif");
     } finally {
@@ -542,7 +610,6 @@ export default function LaporanDetail({ user }: { user: User }) {
     if (noteFilter === "resolved") return n.status === "resolved";
     return true;
   });
-  const signedCount = signatures.filter((s) => s.status === "signed").length;
 
   return (
     <div className="space-y-5 animate-fadeIn">
@@ -553,7 +620,7 @@ export default function LaporanDetail({ user }: { user: User }) {
             <h2 className="mt-1 text-xl font-semibold text-slate-900 dark:text-white">{reportTitle || "Laporan"}</h2>
             {teamLine && <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{teamLine}</p>}
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Status dokumen: {reportStatus || "-"} · Versi konten {collab?.content_version ?? "-"} · TTD {signedCount}/{signatures.length}
+              Status dokumen: {reportStatus || "-"} · Versi konten {collab?.content_version ?? "-"} · TTD {totalSignersAll ? `${signedSignersAll}/${totalSignersAll}` : "Belum Ditetapkan"}
             </p>
           </div>
           <Link to="/report-format" className="btn-secondary px-4"><AppIcon name="fileText" className="h-4 w-4" /> Format Laporan</Link>
@@ -563,11 +630,25 @@ export default function LaporanDetail({ user }: { user: User }) {
             Laporan sedang direview; pengeditan staff ditutup sementara.
           </p>
         )}
-        {isSupervisorOrManager && (
+        {isSupervisorOrManager && !["approved", "final", "distributed", "archived"].includes(reportStatus) && (
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className="btn-secondary px-3" onClick={() => void reviewAction("start")}>Mulai Review</button>
-            <button type="button" className="btn-secondary px-3" onClick={() => void reviewAction("return")}>Kembalikan untuk Revisi</button>
-            <button type="button" className="btn-primary px-3" onClick={() => void reviewAction("complete")}>Selesaikan Review</button>
+            {!collab?.locked_by_review && (
+              <button type="button" className="btn-secondary px-3" onClick={() => void reviewAction("start")}>Mulai Review</button>
+            )}
+            {collab?.locked_by_review && (
+              <>
+                <button type="button" className="btn-secondary px-3" onClick={() => void reviewAction("return")}>Kembalikan untuk Revisi</button>
+                <button
+                  type="button"
+                  className="btn-primary px-3"
+                  disabled={(collab?.review_notes.blocker ?? 0) > 0}
+                  title={(collab?.review_notes.blocker ?? 0) > 0 ? `${collab?.review_notes.blocker} catatan blocker belum selesai` : undefined}
+                  onClick={() => void reviewAction("complete")}
+                >
+                  Selesaikan Review
+                </button>
+              </>
+            )}
           </div>
         )}
       </section>
@@ -594,14 +675,14 @@ export default function LaporanDetail({ user }: { user: User }) {
             <article key={key} className="glass-panel rounded-xl p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold capitalize text-slate-900 dark:text-white">{key}</h3>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">{sectionLabel(key)}</h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {meta ? `v${meta.version} · ${meta.status}${meta.updated_by_name ? ` · diubah ${meta.updated_by_name}` : ""}` : "Belum dibuat"}
-                    {meta?.owner_name ? ` · Pemilik: ${meta.owner_name}` : ""}
+                    {meta ? `v${meta.version} · ${SECTION_STATUS_LABELS[meta.status] ?? meta.status}${meta.updated_by_name ? ` · diubah ${meta.updated_by_name}` : ""}` : "Belum dibuat"}
+                    {meta?.owner_name ? ` · Pemilik: ${meta.owner_name} · ${roleLabel({ role: meta.owner_role, job_level: meta.owner_job_level, canonical_role: meta.owner_canonical })}` : ""}
                   </p>
                   {lockedByOther && (
                     <p className="mt-1 text-xs font-semibold text-amber-800 dark:text-amber-200">
-                      Dikunci oleh {meta?.lock_name ?? "pengguna lain"} · sisa {remainingLabel(meta?.lock_expires_at ?? null, nowMs)}
+                      Dikunci oleh {meta?.lock_name ?? "pengguna lain"} ({roleLabel({ role: meta?.lock_role, job_level: meta?.lock_job_level, canonical_role: meta?.lock_canonical })}) · sisa {remainingLabel(meta?.lock_expires_at ?? null, nowMs)}
                     </p>
                   )}
                 </div>
@@ -624,16 +705,27 @@ export default function LaporanDetail({ user }: { user: User }) {
               </div>
 
               {!isEditing && meta && (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {meta.status !== "ready_for_review" && meta.status !== "approved" && (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  {["draft", "needs_revision"].includes(meta.status) && (meta.owner_user_id === user.id || isSupervisorOrManager) && (
                     <button type="button" className="btn-secondary px-3" disabled={busyKey !== null} onClick={() => void setSectionStatus(key, "ready_for_review")}>Ajukan Review</button>
                   )}
-                  {isSupervisorOrManager && meta.status !== "approved" && (
-                    <button type="button" className="btn-primary px-3" disabled={busyKey !== null} onClick={() => void setSectionStatus(key, "approved")}>Setujui Section</button>
+                  {meta.status === "ready_for_review" && isSupervisorOrManager && (
+                    <button type="button" className="btn-primary px-3" disabled={busyKey !== null} onClick={() => void setSectionStatus(key, "in_review")}>Mulai Review</button>
                   )}
-                  {isSupervisorOrManager && meta.status !== "needs_revision" && (
-                    <button type="button" className="btn-secondary px-3" disabled={busyKey !== null} onClick={() => void setSectionStatus(key, "needs_revision")}>Minta Revisi</button>
+                  {meta.status === "in_review" && isSupervisorOrManager && (
+                    <>
+                      <input
+                        aria-label={`Alasan revisi section ${key}`}
+                        className="field max-w-[260px]"
+                        placeholder="Alasan revisi (wajib untuk minta revisi)"
+                        value={revisionNotes[key] ?? ""}
+                        onChange={(e) => setRevisionNotes((prev) => ({ ...prev, [key]: e.target.value }))}
+                      />
+                      <button type="button" className="btn-primary px-3" disabled={busyKey !== null} onClick={() => void setSectionStatus(key, "approved")}>Setujui Section</button>
+                      <button type="button" className="btn-secondary px-3" disabled={busyKey !== null || !(revisionNotes[key] ?? "").trim()} title={!(revisionNotes[key] ?? "").trim() ? "Alasan revisi wajib diisi" : undefined} onClick={() => void setSectionStatus(key, "needs_revision", revisionNotes[key])}>Minta Revisi</button>
+                    </>
                   )}
+                  {meta.status === "approved" && <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">✓ Section disetujui (terkunci)</span>}
                 </div>
               )}
 
@@ -675,13 +767,18 @@ export default function LaporanDetail({ user }: { user: User }) {
       <section className="glass-panel rounded-xl p-5 print:hidden" aria-label="Penandatangan laporan">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">Penandatangan Laporan ({signedCount}/{signatures.length})</h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Penandatangan Laporan ({totalSignersAll ? `${signedSignersAll}/${totalSignersAll}` : "Belum Ditetapkan"})</h3>
+              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${signersLocked ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200" : "border-slate-300 bg-slate-100 text-slate-600 dark:border-white/20 dark:bg-white/10 dark:text-slate-300"}`}>
+                {signersLocked ? "Ditetapkan (Terkunci)" : "Belum Ditetapkan"}
+              </span>
+            </div>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Tambah/hapus signer saat draft & belum ada TTD. Tetapkan mengunci daftar.</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn-secondary px-3" onClick={fillDefaultSigners}>Isi Default</button>
-            <button type="button" className="btn-secondary px-3" disabled={signerBusy} onClick={() => void submitSigners(false)}>Simpan Pilihan</button>
-            <button type="button" className="btn-primary px-3" disabled={signerBusy} onClick={() => void submitSigners(true)}>Tetapkan Penandatangan</button>
+            <button type="button" className="btn-secondary px-3" disabled={signerBusy || signersLocked} onClick={fillDefaultSigners}>Isi Default</button>
+            <button type="button" className="btn-secondary px-3" disabled={signerBusy || signersLocked} onClick={() => void submitSigners(false)}>Simpan Pilihan</button>
+            <button type="button" className="btn-primary px-3" disabled={signerBusy || signersLocked} onClick={() => void submitSigners(true)}>Tetapkan Penandatangan</button>
           </div>
         </div>
 
@@ -697,7 +794,7 @@ export default function LaporanDetail({ user }: { user: User }) {
               <div key={config.id} className="rounded-xl border border-slate-900/10 dark:border-white/[0.1] bg-slate-900/[0.02] dark:bg-white/[0.04] p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-sm font-bold text-slate-800 dark:text-slate-100">{config.label} <span className="font-normal text-slate-500 dark:text-slate-400">({config.min_signers}–{config.max_signers} signer)</span></h4>
-                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">{slotRows.filter((r) => r.status === "signed").length}/{slotRows.length} signed</span>
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">{slotSigned(config.slot)}/{slotTotal(config.slot)} signed</span>
                 </div>
                 <ul className="mt-2 space-y-1">
                   {slotSelection.map((sel, idx) => {
@@ -710,7 +807,7 @@ export default function LaporanDetail({ user }: { user: User }) {
                           <button
                             type="button"
                             aria-label={`Hapus signer ${label}`}
-                            className="rounded-lg px-2 py-1 text-xs font-bold text-red-600 dark:text-red-300 hover:bg-red-50"
+                            className="min-h-[44px] rounded-lg px-3 py-1 text-xs font-bold text-red-600 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-500/10 lg:min-h-[32px]"
                             onClick={() => setSelection((prev) => prev.filter((_, i) => !(prev[i] === sel)))}
                           >
                             × Hapus
@@ -727,13 +824,15 @@ export default function LaporanDetail({ user }: { user: User }) {
                       aria-label={`Tambah signer ${config.label}`}
                       className="field max-w-[280px]"
                       defaultValue=""
+                      disabled={available.length === 0}
+                      title={available.length === 0 ? (candidates.length ? "Semua kandidat sudah dipilih" : "Belum ada anggota tim lain") : undefined}
                       onChange={(e) => {
                         const uid = e.target.value;
                         if (uid) setSelection((prev) => [...prev, { slot: config.slot, user_id: uid }]);
                         e.target.value = "";
                       }}
                     >
-                      <option value="">+ Tambah signer internal…</option>
+                      <option value="">{available.length === 0 ? (candidates.length ? "Semua kandidat sudah dipilih" : "Belum ada anggota tim lain") : "+ Tambah signer internal…"}</option>
                       {available.map((cand) => (
                         <option key={cand.id} value={cand.id}>{cand.nama} — {CANONICAL_ROLE_LABELS[candidateCanonical(cand)]}</option>
                       ))}
@@ -797,16 +896,19 @@ export default function LaporanDetail({ user }: { user: User }) {
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">Catatan Review ({collab?.review_notes.open ?? notes.filter((n) => n.status === "open").length} terbuka · {collab?.review_notes.blocker ?? 0} blocker)</h3>
           <div className="flex gap-1" role="group" aria-label="Filter catatan">
             {(["all", "open", "blocker", "resolved"] as const).map((f) => (
-              <button key={f} type="button" aria-pressed={noteFilter === f} className={`rounded-lg px-2.5 py-1.5 text-xs font-bold ${noteFilter === f ? "bg-teal-700 text-white" : "bg-slate-900/[0.05] text-slate-600"}`} onClick={() => setNoteFilter(f)}>
+              <button key={f} type="button" aria-pressed={noteFilter === f} className={`min-h-[44px] rounded-lg px-3 py-1.5 text-xs font-bold lg:min-h-[32px] ${noteFilter === f ? "bg-teal-700 text-white" : "bg-slate-900/[0.05] text-slate-600 dark:bg-white/[0.08] dark:text-slate-200"}`} onClick={() => setNoteFilter(f)}>
                 {f === "all" ? "Semua" : f === "open" ? "Open" : f === "blocker" ? "Blocker" : "Resolved"}
               </button>
             ))}
           </div>
         </div>
+        {!isSupervisorOrManager && (
+          <p className="mt-2 text-xs italic text-slate-500 dark:text-slate-400">Hanya Supervisor/Manager yang dapat membuat catatan baru; Anda dapat membalas dan menandai selesai.</p>
+        )}
         {isSupervisorOrManager && (
           <div className="mt-3 grid gap-2 rounded-xl border border-slate-900/10 dark:border-white/[0.1] bg-slate-900/[0.02] dark:bg-white/[0.04] p-3 sm:grid-cols-[160px_minmax(0,1fr)_140px_auto]">
             <select aria-label="Section catatan" className="field select-chevron" value={newNoteSection} onChange={(e) => setNewNoteSection(e.target.value)}>
-              {displaySectionKeys.map((k) => <option key={k} value={k}>{k}</option>)}
+              {displaySectionKeys.map((k) => <option key={k} value={k}>{sectionLabel(k)}</option>)}
             </select>
             <input aria-label="Isi catatan review" className="field" value={newNote} onChange={(e) => setNewNote(e.target.value)} placeholder="Tulis catatan review…" />
             <select aria-label="Severity catatan" className="field select-chevron" value={newSeverity} onChange={(e) => setNewSeverity(e.target.value)}>
@@ -831,7 +933,7 @@ export default function LaporanDetail({ user }: { user: User }) {
                     <span className={`rounded-full border px-2 py-0.5 font-bold ${note.severity === "blocker" ? "border-red-200 bg-red-50 text-red-700" : note.severity === "minor" ? "border-amber-200 bg-amber-50 text-amber-800" : "border-slate-300 bg-slate-100 text-slate-600"}`}>{note.severity}</span>
                     <span className="font-semibold text-slate-700 dark:text-slate-200">{note.reviewer_name ?? note.reviewer_id}</span>
                     <span className="rounded-full bg-teal-50 dark:bg-teal-500/15 px-2 py-0.5 font-bold text-teal-800 dark:text-teal-200">{roleLabel}</span>
-                    <span className="text-slate-400">{note.section_key} · {fmtDateTime(note.created_at)}</span>
+                    <span className="text-slate-400">{sectionLabel(note.section_key)} · {fmtDateTime(note.created_at)}</span>
                   </div>
                   <p className="mt-1 text-sm text-slate-700 dark:text-slate-200">{note.note}</p>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -841,7 +943,7 @@ export default function LaporanDetail({ user }: { user: User }) {
                     {note.status === "resolved" && isSupervisorOrManager && (
                       <button type="button" className="btn-secondary px-3" onClick={() => void reopenNote(note.id)}>Buka lagi</button>
                     )}
-                    {isSupervisorOrManager && (
+                    {canCollab && (
                       <>
                         <input
                           aria-label={`Balasan untuk catatan ${note.id}`}
@@ -874,7 +976,7 @@ export default function LaporanDetail({ user }: { user: User }) {
                   checked={summaryColumns.includes(col)}
                   onChange={(e) => setSummaryColumns((prev) => e.target.checked ? [...prev, col] : prev.filter((c) => c !== col))}
                 />
-                {col}
+                {columnLabel(col)}
               </label>
             ))}
           </div>
@@ -894,6 +996,31 @@ export default function LaporanDetail({ user }: { user: User }) {
               {narrativeBusy ? "Menyimpan…" : "Simpan Tabel Naratif"}
             </button>
           </div>
+          {narrativeTables.length > 0 && (
+            <ul className="mt-3 divide-y divide-slate-900/[0.07] dark:divide-white/[0.08] border-t border-slate-900/[0.07] dark:border-white/[0.08]">
+              {narrativeTables.map((table) => (
+                <li key={table.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <span className="min-w-0 text-sm">
+                    <span className="font-semibold text-slate-800 dark:text-slate-100">{table.title}</span>
+                    <span className="ml-2 text-xs text-slate-500 dark:text-slate-400">{table.columns_json?.length ?? 0} kolom · {(table.rows_json ?? []).length} baris</span>
+                  </span>
+                  <span className="flex gap-1">
+                    <button type="button" className="min-h-[44px] rounded-lg px-2.5 text-xs font-bold text-teal-700 hover:bg-teal-50 dark:text-teal-300 dark:hover:bg-teal-500/10 lg:min-h-[32px]" onClick={() => {
+                      setNarrativeTitle(table.title);
+                      setNarrativeColumns((table.columns_json ?? []).map((col) => col.label).join(", "));
+                      setNarrativeRows((table.rows_json ?? []).map((row) => row.map((cell) => String(cell ?? "")).join(" | ")).join("\n"));
+                      setNarrativeFootnote(table.footnote ?? "");
+                    }}>Edit</button>
+                    <button type="button" aria-label={`Arsipkan tabel ${table.title}`} className="min-h-[44px] rounded-lg px-2.5 text-xs font-bold text-red-600 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-500/10 lg:min-h-[32px]" onClick={() => {
+                      void api(`/api/laporan/${reportId}/narrative-tables/${encodeURIComponent(table.table_key)}`, { method: "DELETE" })
+                        .then(async () => { notify.success("Tabel naratif diarsipkan"); setNarrativeTables((prev) => prev.filter((t) => t.id !== table.id)); })
+                        .catch((e) => notify.error(e instanceof Error ? e.message : "Gagal mengarsipkan tabel"));
+                    }}>Hapus</button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </section>
 
@@ -906,7 +1033,7 @@ export default function LaporanDetail({ user }: { user: User }) {
             {(collab?.activity ?? []).map((a, i) => (
               <li key={`${a.created_at}-${i}`} className="py-2 text-sm">
                 <span className="font-semibold text-slate-800 dark:text-slate-100">{a.user_nama}</span>{" "}
-                <span className="text-slate-500 dark:text-slate-400">({a.user_role})</span> — {a.details}{" "}
+                <span className="text-slate-500 dark:text-slate-400">({roleLabel({ role: a.actor_role_now ?? a.user_role, job_level: a.actor_job_level, canonical_role: a.actor_canonical_role })})</span> — {a.details}{" "}
                 <span className="text-xs text-slate-400">{fmtDateTime(a.created_at)}</span>
               </li>
             ))}

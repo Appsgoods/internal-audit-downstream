@@ -244,7 +244,7 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
     }`;
   const location = useLocation();
   const pageMeta = PAGE_META[location.pathname]
-    ?? (location.pathname.startsWith("/verify/") ? "Verifikasi Dokumen" : undefined);
+    ?? (location.pathname.startsWith("/laporan/") ? "Laporan Hasil Audit" : location.pathname.startsWith("/verify/") ? "Verifikasi Dokumen" : undefined);
   const meta = pageMeta ?? branding.app_name;
 
   // Judul tab dinamis per rute: "Dashboard | IA - System", dst.
