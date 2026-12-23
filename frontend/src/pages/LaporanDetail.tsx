@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { api, apiFetchBlob, saveBlob } from "../lib/api";
+import { api, apiFetchBlob, apiUpload, saveBlob } from "../lib/api";
 import { fmtDateTime } from "../lib/format";
 import { notify } from "../lib/toast";
 import { CANONICAL_ROLE_LABELS, canAuditContent, canonicalRole, isAdminSystem, isManagerUser, isReadOnly, isSupervisorUser, type CanonicalRole } from "../lib/roles";
 import { confirmPermanentDelete } from "../lib/permanentDelete";
+import { compressImageFile } from "../lib/imageCompress";
 import AppIcon, { Spinner } from "../components/icons";
 import EmptyState from "../components/EmptyState";
 import type { User } from "../types";
 import { contextToDraft, draftToContext, emptyFinding, type ReportFindingData } from "../lib/reportDraft";
 import type { ReportContext, ReportOptions } from "../lib/reportHtml";
 import { REPORT_CSS, buildReportPages } from "../lib/reportHtml";
+import PhotoAnnotator from "../components/PhotoAnnotator";
 import { printHtmlDocument } from "../lib/printHtml";
 
 type CollabSection = {
@@ -177,6 +179,110 @@ function remainingLabel(expiresAt: string | null, nowMs: number): string {
   return `${mm}:${ss}`;
 }
 
+function ReportPhoto({ photoKey, onRemove, onAnnotate }: { photoKey: string; onRemove: () => void; onAnnotate: (src: string) => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+    apiFetchBlob(`/api/report-format/photos/${encodeURIComponent(photoKey)}`)
+      .then((blob) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(blob);
+        setUrl(objectUrl);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [photoKey]);
+  return (
+    <figure className="relative">
+      {url ? <img src={url} alt="Foto pendukung temuan" className="h-20 w-24 rounded-lg border border-slate-900/10 object-cover dark:border-white/[0.1]" />
+        : <div className="flex h-20 w-24 items-center justify-center rounded-lg border border-dashed text-[10px] text-slate-400">memuat…</div>}
+      <button type="button" aria-label="Hapus foto" className="absolute -right-1 -top-1 flex h-6 w-6 items-center justify-center rounded-full bg-red-600 text-xs font-bold text-white" onClick={onRemove}>×</button>
+      {url && (
+        <button type="button" className="mt-1 w-24 rounded-lg bg-slate-900/[0.06] px-1 py-1 text-[10px] font-bold text-slate-600 dark:bg-white/[0.08] dark:text-slate-200" onClick={() => onAnnotate(url)}>
+          Tandai
+        </button>
+      )}
+    </figure>
+  );
+}
+
+function TableEditor({ table, onChange }: {
+  table: { headers: string[]; rows: string[][] };
+  onChange: (next: { headers: string[]; rows: string[][] }) => void;
+}) {
+  const [pasteText, setPasteText] = useState("");
+  const width = Math.max(table.headers.length, ...table.rows.map((r) => r.length), 1);
+  const headers = [...table.headers, ...Array(Math.max(0, width - table.headers.length)).fill("")];
+  const rows = table.rows.map((row) => [...row, ...Array(Math.max(0, width - row.length)).fill("")]);
+
+  function setCell(rowIndex: number, colIndex: number, value: string) {
+    if (rowIndex < 0) {
+      onChange({ ...table, headers: headers.map((h, i) => (i === colIndex ? value : h)) });
+      return;
+    }
+    onChange({ ...table, rows: rows.map((row, r) => (r === rowIndex ? row.map((cell, ci) => (ci === colIndex ? value : cell)) : row)) });
+  }
+  function applyPaste() {
+    const lines = pasteText.split(/\r?\n/).filter((line) => line.trim() !== "");
+    if (!lines.length) return;
+    // Dukung tempel Excel (TSV) maupun CSV (koma/titik koma).
+    const first = lines[0];
+    const delimiter = first.includes("\t") ? "\t" : first.includes(";") ? ";" : ",";
+    const parsed = lines.map((line) => line.split(delimiter));
+    onChange({ headers: parsed[0].map((h) => h.trim()), rows: parsed.slice(1) });
+    setPasteText("");
+  }
+
+  return (
+    <div className="mt-3 rounded-xl border border-slate-900/10 p-3 dark:border-white/[0.1]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Tabel Data (ala Excel)</p>
+        <div className="flex flex-wrap gap-1">
+          <button type="button" className="btn-secondary px-2 text-xs" onClick={() => onChange({ headers: [...headers, ""], rows: rows.map((row) => [...row, ""]) })}>+ Kolom</button>
+          <button type="button" className="btn-secondary px-2 text-xs" onClick={() => onChange({ headers, rows: [...rows, Array(width).fill("")] })}>+ Baris</button>
+          <button type="button" className="btn-secondary px-2 text-xs" disabled={width <= 1} onClick={() => onChange({ headers: headers.slice(0, -1), rows: rows.map((row) => row.slice(0, -1)) })}>− Kolom</button>
+          <button type="button" className="btn-secondary px-2 text-xs" disabled={!rows.length} onClick={() => onChange({ headers, rows: rows.slice(0, -1) })}>− Baris</button>
+        </div>
+      </div>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full min-w-[420px] border-collapse text-xs">
+          <thead>
+            <tr>
+              {headers.map((header, colIndex) => (
+                <th key={colIndex} className="border border-slate-900/10 p-1 dark:border-white/[0.1]">
+                  <input aria-label={`Header kolom ${colIndex + 1}`} className="w-full bg-transparent px-1 font-bold outline-none" value={header} onChange={(e) => setCell(-1, colIndex, e.target.value)} />
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, rowIndex) => (
+              <tr key={rowIndex}>
+                {row.map((cell, colIndex) => (
+                  <td key={colIndex} className="border border-slate-900/10 p-1 dark:border-white/[0.1]">
+                    <input aria-label={`Baris ${rowIndex + 1} kolom ${colIndex + 1}`} className="w-full bg-transparent px-1 outline-none" value={cell} onChange={(e) => setCell(rowIndex, colIndex, e.target.value)} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="mt-2 flex flex-wrap items-end gap-2">
+        <div className="min-w-[220px] flex-1">
+          <label className="field-label" htmlFor="paste-excel">Tempel dari Excel (TSV)</label>
+          <textarea id="paste-excel" rows={2} className="field font-mono text-xs" placeholder="Salin sel Excel lalu tempel di sini…" value={pasteText} onChange={(e) => setPasteText(e.target.value)} />
+        </div>
+        <button type="button" className="btn-secondary px-3" disabled={!pasteText.trim()} onClick={applyPaste}>Terapkan</button>
+      </div>
+    </div>
+  );
+}
+
 export default function LaporanDetail({ user }: { user: User }) {
   const { id } = useParams<{ id: string }>();
   const reportId = id ?? "";
@@ -193,6 +299,7 @@ export default function LaporanDetail({ user }: { user: User }) {
   const [contextData, setContextData] = useState<ReportContext | null>(null);
   const [sourceMeta, setSourceMeta] = useState<{ id: string; file_name: string; size_bytes: number; created_at: string; uploaded_by_nama?: string | null; sha256?: string } | null>(null);
   const [finalizeBusy, setFinalizeBusy] = useState(false);
+  const [annotateTarget, setAnnotateTarget] = useState<{ findingId: string; photoKey: string; src: string } | null>(null);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get("tab") || "konten";
@@ -705,6 +812,21 @@ export default function LaporanDetail({ user }: { user: User }) {
     setReportFindings((prev) => prev.map((finding) => (finding.id === id ? { ...finding, ...patch } : finding)));
   }
 
+  async function uploadReportPhoto(findingId: string, file: File) {
+    // Kompres gambar di browser agar byte yang lewat Worker & disimpan di R2 kecil.
+    const prepared = await compressImageFile(file);
+    const formData = new FormData();
+    formData.append("file", prepared);
+    try {
+      const res = await apiUpload<{ key: string; name: string }>("/api/report-format/photos", formData);
+      // Functional update: beberapa upload paralel tidak saling menimpa.
+      setReportFindings((prev) => prev.map((f) => (f.id === findingId ? { ...f, foto: [...f.foto, res.key] } : f)));
+      notify.success("Foto diunggah — simpan temuan untuk menyimpan");
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal mengunggah foto");
+    }
+  }
+
   function moveReportFinding(id: string, direction: -1 | 1) {
     setReportFindings((prev) => {
       const index = prev.findIndex((f) => f.id === id);
@@ -941,6 +1063,31 @@ export default function LaporanDetail({ user }: { user: User }) {
                       ))}
                     </ul>
                   </div>
+                  <TableEditor table={finding.data_table} onChange={(next) => patchReportFinding(finding.id, { data_table: next })} />
+                  <div className="mt-3 rounded-xl border border-slate-900/10 p-3 dark:border-white/[0.1]">
+                    <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Foto Pendukung ({finding.foto.length})</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {finding.foto.map((key) => (
+                        <ReportPhoto key={key} photoKey={key} onAnnotate={(src) => setAnnotateTarget({ findingId: finding.id, photoKey: key, src })} onRemove={() => patchReportFinding(finding.id, { foto: finding.foto.filter((k) => k !== key) })} />
+                      ))}
+                    </div>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      multiple
+                      aria-label="Unggah foto pendukung"
+                      className="mt-2 block w-full text-xs text-slate-600 file:mr-2 file:rounded-lg file:border-0 file:bg-teal-700 file:px-3 file:py-2 file:text-xs file:font-bold file:text-white dark:text-slate-300"
+                      onChange={(e) => {
+                        const files = Array.from(e.target.files ?? []);
+                        e.target.value = "";
+                        for (const file of files) void uploadReportPhoto(finding.id, file);
+                      }}
+                    />
+                    <div className="mt-2">
+                      <label className="field-label" htmlFor={`rf-sumber-foto-${finding.id}`}>Catatan / Sumber Foto</label>
+                      <input id={`rf-sumber-foto-${finding.id}`} className="field" value={finding.sumber_foto} onChange={(e) => patchReportFinding(finding.id, { sumber_foto: e.target.value })} placeholder="Contoh: Dokumentasi gudang, 23 Des 2026" />
+                    </div>
+                  </div>
                 </details>
               ))}
             </div>
@@ -1106,7 +1253,10 @@ export default function LaporanDetail({ user }: { user: User }) {
               <div key={config.id} className="rounded-xl border border-slate-900/10 dark:border-white/[0.1] bg-slate-900/[0.02] dark:bg-white/[0.04] p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-sm font-bold text-slate-800 dark:text-slate-100">{config.label} <span className="font-normal text-slate-500 dark:text-slate-400">({config.min_signers}–{config.max_signers} signer)</span></h4>
-                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">{slotSigned(config.slot)}/{slotTotal(config.slot)} signed</span>
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  {slotSigned(config.slot)}/{slotTotal(config.slot)} signed
+                  {slotSigned(config.slot) > 0 && slotSigned(config.slot) < slotTotal(config.slot) ? " · Partial" : ""}
+                </span>
                 </div>
                 <ul className="mt-2 space-y-1">
                   {slotSelection.map((sel, idx) => {
@@ -1346,6 +1496,19 @@ export default function LaporanDetail({ user }: { user: User }) {
           </ul>
         )}
       </section>
+
+      {annotateTarget && (
+        <PhotoAnnotator
+          src={annotateTarget.src}
+          onCancel={() => setAnnotateTarget(null)}
+          onSaved={async (blob) => {
+            const target = annotateTarget;
+            await uploadReportPhoto(target.findingId, new File([blob], "anotasi.png", { type: "image/png" }));
+            setAnnotateTarget(null);
+            notify.success("Anotasi disimpan sebagai foto baru (foto asli tetap ada)");
+          }}
+        />
+      )}
 
       <footer className="sticky bottom-0 z-30 flex flex-wrap items-center justify-end gap-2 rounded-xl border border-slate-900/10 bg-surface/95 p-2 backdrop-blur dark:border-white/[0.1] dark:bg-surface/95 print:hidden" aria-label="Aksi laporan">
         {effectiveReportStatus === "draft" && (
