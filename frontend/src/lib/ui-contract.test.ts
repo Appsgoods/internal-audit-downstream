@@ -81,7 +81,6 @@ test("golongan menu mengikuti siklus audit, label baku, dan ikon unik", () => {
     'label: "Temuan"',
     'label: "Tindak Lanjut & Verifikasi"',
     'label: "Laporan & Arsip"',
-    'label: "Analitik"',
     'label: "Pengaturan"',
     'label: "Perencanaan Audit"',
     'label: "Penugasan Audit"',
@@ -93,7 +92,6 @@ test("golongan menu mengikuti siklus audit, label baku, dan ikon unik", () => {
     'label: "Tanda Tangan"',
     'label: "Laporan Hasil Audit & Arsip"',
     'label: "Format Laporan Audit"',
-    'label: "Analitik Red Flag"',
     'label: "Profil Auditor"',
     'label: "Admin"',
     'label: "Jejak Audit"',
@@ -106,7 +104,6 @@ test("golongan menu mengikuti siklus audit, label baku, dan ikon unik", () => {
     'label: "Temuan"',
     'label: "Tindak Lanjut & Verifikasi"',
     'label: "Laporan & Arsip"',
-    'label: "Analitik"',
     'label: "Pengaturan"',
   ];
   const positions = order.map((label) => tree.indexOf(label));
@@ -123,7 +120,7 @@ test("golongan menu mengikuti siklus audit, label baku, dan ikon unik", () => {
   const icons = [...tree.matchAll(/icon: "([^"]+)"/g)].map((match) => match[1]);
   assert.equal(new Set(icons).size, icons.length, `ikon menu duplikat: ${icons.join(", ")}`);
   // Semua rute lama tetap ada di pohon menu.
-  for (const route of ['"/perencanaan"', '"/penugasan"', '"/templates"', '"/findings"', '"/findings/import"', '"/tanda-tangan"', '"/laporan"', '"/report-format"', '"/analytics"', '"/profil-auditor"', '"/admin"', '"/audit-logs"']) {
+  for (const route of ['"/perencanaan"', '"/penugasan"', '"/templates"', '"/findings"', '"/findings/import"', '"/tanda-tangan"', '"/laporan"', '"/report-format"', '"/profil-auditor"', '"/admin"', '"/audit-logs"']) {
     assert.ok(tree.includes(`to: ${route}`), `rute menu hilang: ${route}`);
   }
   // Semua grup selain Dashboard tetap accordion (termasuk Analitik).
@@ -134,10 +131,7 @@ test("label halaman dan menu memakai istilah baku", () => {
   const layout = read("src/components/Layout.tsx");
   assert.match(layout, /"\/laporan": "Laporan Hasil Audit & Arsip"/);
   assert.match(layout, /"\/report-format": "Format Laporan Audit"/);
-  assert.match(layout, /"\/analytics": "Analitik Red Flag"/);
-  assert.match(read("src/lib/menuPermissions.ts"), /analytics: "Analitik Red Flag"/);
   assert.match(read("src/pages/ReportFormat.tsx"), />Format Laporan Audit</);
-  assert.match(read("src/pages/Analytics.tsx"), />Analitik Red Flag</);
   const laporanPage = read("src/pages/Laporan.tsx");
   assert.equal(laporanPage.includes("Laporan Hasil Audit &amp; Arsip"), false, "judul halaman tidak diduplikasi di konten");
   assert.match(laporanPage, /Daftar Laporan/);
@@ -236,13 +230,6 @@ test("Profil Auditor dapat diedit Auditor sendiri, tetapi bukan akun demo/read-o
   const form = read("src/components/AuditorProfileForm.tsx");
   assert.match(form, /\/api\/settings\/auditor-profile/);
   assert.match(form, /method: "PUT"/);
-});
-
-test("halaman Analitik menyediakan unduh template Excel per jenis", () => {
-  const analytics = read("src/pages/Analytics.tsx");
-  assert.match(analytics, /\/api\/analytics\/template/);
-  assert.match(analytics, /saveTemplateWorkbook/);
-  assert.match(analytics, /TEMPLATE_TYPES/);
 });
 
 test("library spreadsheet berisiko xlsx@0.18.5 tidak dipakai lagi", () => {

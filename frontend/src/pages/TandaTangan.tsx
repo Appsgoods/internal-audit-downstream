@@ -2,7 +2,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, apiFetchBlob } from "../lib/api";
 import { useBranding } from "../lib/branding";
-import { isAdminSystem, isReadOnly } from "../lib/roles";
+import { CANONICAL_ROLE_LABELS, canonicalRole, isAdminSystem, isReadOnly } from "../lib/roles";
 import { confirmPermanentDelete } from "../lib/permanentDelete";
 import { notify } from "../lib/toast";
 import { printDocument } from "../lib/printDocument";
@@ -34,7 +34,7 @@ const STATUS_LABELS: Record<string, string> = {
   superseded: "Diganti Versi Baru",
 };
 
-type Candidate = { id: string; nama: string; role: string; departemen?: string | null };
+type Candidate = { id: string; nama: string; role: string; departemen?: string | null; job_level?: string | null; canonical_role?: string | null };
 
 function esc(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -400,10 +400,6 @@ export default function TandaTangan({ user }: { user: User }) {
   const candidatesForRow = (rowUserId: string) =>
     candidates.filter((c) => c.id === rowUserId || !signerRows.some((r) => r.user_id === c.id));
 
-  if (user.role === "PIC" && !docs.length && !loading) {
-    // PIC tetap bisa membuka halaman ini; tampilkan empty state di bawah.
-  }
-
   return (
     <div className="space-y-5 animate-fadeIn">
       <section className="glass-panel p-5 sm:p-6">
@@ -487,7 +483,7 @@ export default function TandaTangan({ user }: { user: User }) {
                     >
                       <option value="">Pilih pengguna…</option>
                       {candidatesForRow(row.user_id).map((cand) => (
-                        <option key={cand.id} value={cand.id}>{cand.nama} ({cand.role === "Admin" ? "Super Admin" : cand.role})</option>
+                        <option key={cand.id} value={cand.id}>{cand.nama} ({CANONICAL_ROLE_LABELS[canonicalRole({ role: cand.role as never, job_level: cand.job_level, canonical_role: cand.canonical_role })]})</option>
                       ))}
                     </select>
                     <input
@@ -519,7 +515,7 @@ export default function TandaTangan({ user }: { user: User }) {
 
         <div className="mt-5 rounded-2xl border border-teal-700/20 bg-teal-50/40 p-4" aria-label="Inbox tanda tangan terpusat">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-slate-800">Inbox Giliran TTD</h3>
+            <h3 className="text-sm font-bold text-slate-800">Inbox TTD Lintas Entitas</h3>
             <span className="text-xs font-semibold text-slate-500">{inbox.length} menunggu</span>
           </div>
           <p className="mt-1 text-xs leading-relaxed text-slate-600">

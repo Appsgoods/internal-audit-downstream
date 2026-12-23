@@ -71,12 +71,6 @@ const NAV_TREE: NavSection[] = [
     ],
   },
   {
-    key: "analitik", label: "Analitik", icon: "chart", roles: ["Admin", "Auditor"],
-    children: [
-      { to: "/analytics", label: "Analitik Red Flag", icon: "alert", roles: ["Admin", "Auditor"], menuKey: "analytics" },
-    ],
-  },
-  {
     key: "pengaturan", label: "Pengaturan", icon: "sliders", roles: ALL_ROLES,
     children: [
       { to: "/profil-auditor", label: "Profil Auditor", icon: "user", roles: ALL_ROLES, menuKey: "profile" },
@@ -101,7 +95,6 @@ const PAGE_SUBTITLES: Record<string, string> = {
   "/templates": "Program, checklist, surat & laporan",
   "/laporan": "Laporan hasil audit, berita acara & arsip dokumen",
   "/report-format": "Format laporan audit resmi A4",
-  "/analytics": "Analitik red flag dari import Excel/CSV",
   "/tanda-tangan": "Tanda tangan berurutan, PIN, hash & QR",
 };
 
@@ -118,7 +111,6 @@ const PAGE_META: Record<string, string> = {
   "/penugasan": "Penugasan Audit",
   "/laporan": "Laporan Hasil Audit & Arsip",
   "/report-format": "Format Laporan Audit",
-  "/analytics": "Analitik Red Flag",
   "/tanda-tangan": "Tanda Tangan",
 };
 

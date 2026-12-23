@@ -4,7 +4,7 @@ import type { User } from "../types";
 
 export type MenuKey =
   | "dashboard" | "findings" | "import" | "audit_logs" | "planning" | "assignments"
-  | "templates" | "reports" | "analytics" | "signatures" | "profile" | "admin";
+  | "templates" | "reports" | "signatures" | "profile" | "admin";
 
 export type PermissionRole = "Auditor" | "PIC" | "Manajemen";
 export type MenuMatrix = Record<PermissionRole, Record<MenuKey, boolean>>;
@@ -18,7 +18,6 @@ export const MENU_LABELS: Record<MenuKey, string> = {
   assignments: "Penugasan Audit",
   templates: "Template Audit",
   reports: "Laporan Hasil Audit & Arsip",
-  analytics: "Analitik Red Flag",
   signatures: "Tanda Tangan",
   profile: "Profil Auditor",
   admin: "Pengaturan Admin",
@@ -35,7 +34,6 @@ export const MENU_BY_PATH: Record<string, MenuKey> = {
   "/templates": "templates",
   "/laporan": "reports",
   "/report-format": "reports",
-  "/analytics": "analytics",
   "/tanda-tangan": "signatures",
   "/profil-auditor": "profile",
   "/admin": "admin",
@@ -52,7 +50,7 @@ export function permissionRoleFor(user: Pick<User, "role" | "access_mode">): Per
 // yang bukan haknya, dan agar kegagalan muat tidak membuka akses.
 const BASE: Record<MenuKey, boolean> = {
   dashboard: true, findings: true, import: true, audit_logs: true, planning: true,
-  assignments: true, templates: true, reports: true, analytics: true, signatures: true,
+  assignments: true, templates: true, reports: true, signatures: true,
   profile: true, admin: false,
 };
 
@@ -61,7 +59,7 @@ export const DEFAULT_MENU_MATRIX: MenuMatrix = {
   PIC: {
     ...BASE,
     import: false, audit_logs: false, planning: false, assignments: false,
-    templates: false, reports: false, analytics: false, admin: false,
+    templates: false, reports: false, admin: false,
   },
   Manajemen: {
     ...BASE,

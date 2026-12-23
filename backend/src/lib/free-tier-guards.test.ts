@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
 
 test("Worker tidak memakai XLSX/PDF generator di jalur server", () => {
-  for (const rel of ["../routes/findings-import.ts", "../routes/analytics.ts", "./analytics-templates.ts"]) {
+  for (const rel of ["../routes/findings-import.ts"]) {
     const source = read(rel);
     assert.doesNotMatch(source, /from "xlsx"/, `${rel} mengimpor xlsx`);
     assert.doesNotMatch(source, /from "pdf/i, `${rel} mengimpor PDF library`);

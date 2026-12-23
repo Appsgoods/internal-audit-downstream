@@ -5,7 +5,7 @@
 
 export const MENU_KEYS = [
   "dashboard", "findings", "import", "audit_logs", "planning", "assignments",
-  "templates", "reports", "analytics", "signatures", "profile", "admin",
+  "templates", "reports", "signatures", "profile", "admin",
 ] as const;
 
 export type MenuKey = (typeof MENU_KEYS)[number];
@@ -19,7 +19,6 @@ export const MENU_LABELS: Record<MenuKey, string> = {
   assignments: "Penugasan Audit",
   templates: "Template Audit",
   reports: "Laporan & Dokumen",
-  analytics: "Analytics Red Flag",
   signatures: "Tanda Tangan",
   profile: "Profil Auditor",
   admin: "Pengaturan Admin",
@@ -33,7 +32,7 @@ export type MenuMatrix = Record<PermissionRole, Record<MenuKey, boolean>>;
 
 const BASE: Record<MenuKey, boolean> = {
   dashboard: true, findings: true, import: true, audit_logs: true, planning: true,
-  assignments: true, templates: true, reports: true, analytics: true, signatures: true,
+  assignments: true, templates: true, reports: true, signatures: true,
   profile: true, admin: false,
 };
 
@@ -42,7 +41,7 @@ export const DEFAULT_MENU_PERMISSIONS: MenuMatrix = {
   PIC: {
     ...BASE,
     import: false, audit_logs: false, planning: false, assignments: false,
-    templates: false, reports: false, analytics: false, admin: false,
+    templates: false, reports: false, admin: false,
   },
   Manajemen: {
     ...BASE,
@@ -96,7 +95,6 @@ export function menuKeyForPath(path: string): MenuKey | null {
   if (path.startsWith("/api/planning")) return "planning";
   if (path.startsWith("/api/templates")) return "templates";
   if (path.startsWith("/api/reports") || path.startsWith("/api/report-format")) return "reports";
-  if (path.startsWith("/api/analytics")) return "analytics";
   if (path.startsWith("/api/signatures")) return "signatures";
   if (path.startsWith("/api/master")) return null; // dipakai lintas menu (form temuan, perencanaan)
   if (path.startsWith("/api/branding") || path.startsWith("/api/settings") || path.startsWith("/api/saved-views")) return null;
