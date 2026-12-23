@@ -13,7 +13,7 @@ import { deleteDemoData, generateTempPassword, getDemoStatus, resetCompanyData, 
 import { restoreBackup } from "../lib/restore";
 import { CACHE_KEYS, cacheDelete } from "../lib/cache";
 import { dashboardStatsStatement } from "../lib/dashboard-stats";
-import { isJobLevel } from "../lib/access-control";
+import { canonicalRole, isJobLevel } from "../lib/access-control";
 
 const app = new Hono<Env>();
 
@@ -270,6 +270,7 @@ app.get("/evidence-files", async (c) => {
 app.post("/findings/archive-all", async (c) => {
   const user = c.get("user");
   if (user.role !== "Admin") return c.json({ message: "Akses ditolak" }, 403);
+  if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat mengarsipkan semua temuan" }, 403);
   const body = await c.req.json<any>().catch(() => ({}));
   if (body.confirm !== "HAPUS SEMUA") {
     return c.json({ message: "Konfirmasi tidak valid. Ketik HAPUS SEMUA untuk melanjutkan." }, 400);

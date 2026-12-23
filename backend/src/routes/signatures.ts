@@ -735,16 +735,29 @@ async function notifySignatureTurn(
   entityId: string,
   documentVersion: number
 ): Promise<void> {
-  const next = await nextPendingSignature(db, entityType, entityId, documentVersion);
-  if (!next?.signer_user_id) return;
+  // Semua signer pada slot aktif (sign_order terkecil) diberi tahu, bukan hanya satu.
+  const active = await db.prepare(
+    `SELECT signer_user_id, signer_role FROM document_signatures
+     WHERE entity_type = ? AND entity_id = ? AND document_version = ? AND status = 'pending'
+       AND sign_order = (SELECT MIN(sign_order) FROM document_signatures
+         WHERE entity_type = ? AND entity_id = ? AND document_version = ? AND status = 'pending')
+     ORDER BY created_at ASC`
+  ).bind(entityType, entityId, documentVersion, entityType, entityId, documentVersion)
+    .all<{ signer_user_id: string | null; signer_role: string }>();
   const label = SIGNATURE_ENTITY_LABELS[entityType as keyof typeof SIGNATURE_ENTITY_LABELS] || entityType;
-  await createNotification(db, {
-    userId: next.signer_user_id,
-    type: "SIGNATURE_REQUEST",
-    title: "Menunggu TTD Anda",
-    message: `${label} · ${next.signer_role} (versi ${documentVersion}). Buka notifikasi untuk menandatangani.`,
-    link: await signatureLink(db, entityType, entityId),
-  });
+  const link = await signatureLink(db, entityType, entityId);
+  const notified = new Set<string>();
+  for (const row of active.results ?? []) {
+    if (!row.signer_user_id || notified.has(row.signer_user_id)) continue;
+    notified.add(row.signer_user_id);
+    await createNotification(db, {
+      userId: row.signer_user_id,
+      type: "SIGNATURE_REQUEST",
+      title: "Menunggu TTD Anda",
+      message: `${label} · ${row.signer_role} (versi ${documentVersion}). Buka notifikasi untuk menandatangani.`,
+      link,
+    });
+  }
 }
 
 /** Kabari pembuat entitas saat TTD selesai/ditolak. */

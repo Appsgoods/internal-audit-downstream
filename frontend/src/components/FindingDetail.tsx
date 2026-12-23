@@ -14,6 +14,8 @@ import AppIcon from "./icons";
 
 type SignatureRecord = {
   id: string;
+  entity_type?: string;
+  slot?: string | null;
   signer_name: string;
   signer_role: string;
   signer_type: string;
@@ -288,8 +290,15 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
       const versionsReq = user.role !== "PIC"
         ? api<{ data: FindingVersion[] }>(`/api/findings/${findingId}/versions`).catch(() => ({ data: [] as FindingVersion[] }))
         : Promise.resolve({ data: [] as FindingVersion[] });
-      const signaturesReq = api<{ data: SignatureRecord[] }>(`/api/signatures/entity/finding/${findingId}`)
-        .catch(() => ({ data: [] as SignatureRecord[] }));
+      // TTD tercatat pada beberapa entitas: temuan, verifikasi, dan penutupan.
+      const signaturesReq = Promise.all(
+        ["finding", "verifikasi", "penutupan"].map((entityType) =>
+          api<{ data: SignatureRecord[] }>(`/api/signatures/entity/${entityType}/${findingId}`)
+            .catch(() => ({ data: [] as SignatureRecord[] }))
+        )
+      ).then((results) => ({
+        data: results.flatMap((r) => r.data).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))),
+      }));
 
       const [findingRes, commentsRes, versionsRes, signaturesRes] = await Promise.all([findingReq, commentsReq, versionsReq, signaturesReq]);
       if (loadSeqRef.current !== seq) return;
@@ -1349,6 +1358,11 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                               </span>
                               <span className="text-xs font-semibold text-slate-900">{sig.signer_name}</span>
                               <span className="text-xs text-slate-500">{sig.signer_role}</span>
+                              {sig.entity_type && (
+                                <span className="rounded-full border border-slate-900/10 bg-slate-900/[0.03] px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                                  {sig.entity_type}{sig.slot ? ` · ${sig.slot}` : ""}
+                                </span>
+                              )}
                               {sig.acting_as && (
                                 <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
                                   Acting {sig.acting_as}

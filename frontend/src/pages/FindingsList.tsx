@@ -33,7 +33,7 @@ type PT = { id: string; nama: string; };
 
 export default function FindingsList({ user }: { user: User }) {
   const canCreate = (user.role === "Admin" || user.role === "Auditor") && user.access_mode !== "readonly";
-  const canDelete = user.role === "Admin";
+  const canDelete = isManagerUser(user);
   const [searchParams, setSearchParams] = useSearchParams();
   const urlStatus = searchParams.get("status") || "";
   // Filter turunan dashboard (prioritas, status action plan, jatuh tempo, snapshot cut-off)

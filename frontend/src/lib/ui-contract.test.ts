@@ -262,7 +262,7 @@ test("preferensi UI per pengguna dan blok TTD kontekstual terhubung", () => {
   assert.match(prefs, /\/api\/preferences/);
   assert.match(read("src/pages/Dashboard.tsx"), /useUserPreferences/);
   assert.match(read("src/pages/FindingsList.tsx"), /showFilters/);
-  assert.match(read("src/components/FindingDetail.tsx"), /\/api\/signatures\/entity\/finding\//);
+  assert.match(read("src/components/FindingDetail.tsx"), /\/api\/signatures\/entity\/\$\{entityType\}\//);
   assert.match(read("src/pages/TandaTangan.tsx"), /\/api\/signatures\/inbox/);
 });
 

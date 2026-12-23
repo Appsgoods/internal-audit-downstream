@@ -176,6 +176,7 @@ export function signatureStatement(db: D1Database, record: SignatureRecord): D1P
   const slot = isSignatureSlot(record.slot)
     ? record.slot
     : slotForOrder(record.entityType, record.signOrder ?? 1, record.signerRole);
+  const signOrder = record.signOrder ?? slotRank(record.entityType, slot);
   return db.prepare(
     `INSERT INTO document_signatures
       (id, entity_type, entity_id, document_version, sign_order, slot, signer_key, signer_user_id, signer_name,
@@ -187,7 +188,7 @@ export function signatureStatement(db: D1Database, record: SignatureRecord): D1P
     record.entityType,
     record.entityId,
     record.documentVersion ?? 1,
-    record.signOrder ?? 1,
+    signOrder,
     slot,
     signerKeyFor(signerName, record.signerUserId ?? null, method),
     record.signerUserId ?? null,

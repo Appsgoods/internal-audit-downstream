@@ -321,7 +321,7 @@ export default function LaporanDetail({ user }: { user: User }) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Gagal menyimpan section";
       if (/berubah|versi/i.test(msg)) {
-        setConflict({ key, message: mag(msg) });
+        setConflict({ key, message: msg });
       } else {
         notify.error(msg);
       }
@@ -330,7 +330,21 @@ export default function LaporanDetail({ user }: { user: User }) {
     }
   }
 
-  function mag(m: string): string { return m; }
+  async function setSectionStatus(key: string, status: string) {
+    setBusyKey(`status:${key}`);
+    try {
+      await api(`/api/laporan/${reportId}/sections/${key}/status`, {
+        method: "POST",
+        body: JSON.stringify({ status }),
+      });
+      notify.success(`Status section ${key}: ${status}`);
+      await loadCollab();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal mengubah status section");
+    } finally {
+      setBusyKey(null);
+    }
+  }
 
   async function cancelEdit(key: string) {
     setEditingKey(null);
@@ -608,6 +622,20 @@ export default function LaporanDetail({ user }: { user: User }) {
                   )}
                 </div>
               </div>
+
+              {!isEditing && meta && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {meta.status !== "ready_for_review" && meta.status !== "approved" && (
+                    <button type="button" className="btn-secondary px-3" disabled={busyKey !== null} onClick={() => void setSectionStatus(key, "ready_for_review")}>Ajukan Review</button>
+                  )}
+                  {isSupervisorOrManager && meta.status !== "approved" && (
+                    <button type="button" className="btn-primary px-3" disabled={busyKey !== null} onClick={() => void setSectionStatus(key, "approved")}>Setujui Section</button>
+                  )}
+                  {isSupervisorOrManager && meta.status !== "needs_revision" && (
+                    <button type="button" className="btn-secondary px-3" disabled={busyKey !== null} onClick={() => void setSectionStatus(key, "needs_revision")}>Minta Revisi</button>
+                  )}
+                </div>
+              )}
 
               {takeoverKey === key && (
                 <div className="mt-3 flex flex-wrap items-end gap-2 rounded-xl border border-amber-200 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 p-3">

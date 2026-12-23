@@ -9,7 +9,7 @@ import { canCrossDemoWorld, demoColumnCondition, demoCreatorCondition, demoFlag,
 import { dashboardStatsStatement } from "../lib/dashboard-stats";
 import { cacheGetJson, cachePutJson } from "../lib/cache";
 import { canonicalRole, isManager, isSupervisor, jobLevel, resolveActing } from "../lib/access-control";
-import { actionSignatureStatement } from "../lib/document-signatures";
+import { actionSignatureStatement, slotRank } from "../lib/document-signatures";
 import {
   MAX_ADHOC_FIELDS_PER_FINDING,
   parseCustomFieldsJson,
@@ -1147,7 +1147,8 @@ app.get("/:id/versions/:versionId", async (c) => {
 
 app.patch("/:id/versions/:versionId/restore", async (c) => {
   const user = c.get("user");
-  if (user.role !== "Admin") return c.json({ message: "Hanya Admin yang dapat memulihkan versi" }, 403);
+if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat mengubah konten temuan" }, 403);
+    if (user.role !== "Admin") return c.json({ message: "Hanya Admin yang dapat memulihkan versi" }, 403);
   const id = c.req.param("id");
   const versionId = c.req.param("versionId");
   const activeFinding = await c.env.DB.prepare(
@@ -1286,7 +1287,8 @@ app.post("/:id/adhoc-fields/:key/reject", async (c) => decideAdhoc(c, false));
 // Satu temuan boleh memiliki lebih dari satu Action Plan.
 app.post("/:id/action-plans", async (c) => {
   const user = c.get("user");
-  if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
+if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat mengubah konten temuan" }, 403);
+    if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
   const findingId = c.req.param("id");
   const finding = await c.env.DB.prepare("SELECT id, status, archived_at, judul, nomor, is_demo FROM findings WHERE id = ?")
     .bind(findingId).first<{ id: string; status: string; archived_at: string | null; judul: string; nomor: string; is_demo: number }>();
@@ -1336,7 +1338,8 @@ app.post("/:id/action-plans", async (c) => {
 // tanpa bukti, plan asal diarsipkan dalam batch yang sama (mengikuti perilaku lama).
 app.post("/:id/action-plans/split", async (c) => {
   const user = c.get("user");
-  if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
+if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat mengubah konten temuan" }, 403);
+    if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
   const findingId = c.req.param("id");
   const finding = await c.env.DB.prepare("SELECT id, status, archived_at, judul, nomor, is_demo FROM findings WHERE id = ?")
     .bind(findingId).first<{ id: string; status: string; archived_at: string | null; judul: string; nomor: string; is_demo: number }>();
@@ -1422,7 +1425,8 @@ app.post("/:id/action-plans/split", async (c) => {
 // agar rekam bukti verifikasi tetap utuh; pengarsipan bersifat lunak (archived_at).
 app.delete("/:id/action-plans/:planId", async (c) => {
   const user = c.get("user");
-  if (user.role !== "Admin") return c.json({ message: "Akses ditolak" }, 403);
+if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat mengubah konten temuan" }, 403);
+    if (user.role !== "Admin") return c.json({ message: "Akses ditolak" }, 403);
   const findingId = c.req.param("id");
   const planId = c.req.param("planId");
   const finding = await c.env.DB.prepare("SELECT id, archived_at, is_demo FROM findings WHERE id = ?")
@@ -1446,7 +1450,8 @@ app.delete("/:id/action-plans/:planId", async (c) => {
 
 app.patch("/:id/action-plans/:planId", async (c) => {
   const user = c.get("user");
-  const findingId = c.req.param("id");
+if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat mengubah konten temuan" }, 403);
+    const findingId = c.req.param("id");
   const planId = c.req.param("planId");
   const body = await c.req.json<any>().catch(() => ({}));
   const finding = await c.env.DB.prepare("SELECT id, status, archived_at, is_demo FROM findings WHERE id = ?")
@@ -1591,9 +1596,9 @@ app.patch("/:id/action-plans/:planId", async (c) => {
     c.env.DB.prepare(`INSERT INTO document_signatures
       (id, entity_type, entity_id, document_version, sign_order, slot, signer_key, signer_user_id, signer_name, signer_role,
        signer_type, signature_method, signature_ref, acting_as, delegation_id, status, signed_at, note, created_at)
-      SELECT ?, 'action_plan', ?, 1, 1, ?, ?, ?, ?, ?, 'internal', 'digital', ?, NULL, NULL, 'signed', ?, ?, ?
+      SELECT ?, 'action_plan', ?, 1, ?, ?, ?, ?, ?, ?, 'internal', 'digital', ?, NULL, NULL, 'signed', ?, ?, ?
       WHERE EXISTS (SELECT 1 FROM action_plan_updates WHERE id = ?)`)
-      .bind(crypto.randomUUID(), planId, planSlot, `u:${user.id}`, user.id, user.nama, user.role, `action-plan:${planId}:${nextStatus}:${now}`, now, note || detail, now, planUpdateId)
+      .bind(crypto.randomUUID(), planId, slotRank('action_plan', planSlot), planSlot, `u:${user.id}`, user.id, user.nama, user.role, `action-plan:${planId}:${nextStatus}:${now}`, now, note || detail, now, planUpdateId)
   );
   if (isPic && nextStatus === "Selesai") {
     transitionStatements.push(
