@@ -44,7 +44,10 @@ function table(node: Node): string {
     const cells = (row.content ?? []).filter((cell) => cell.type === "tableCell" || cell.type === "tableHeader");
     const tcs = cells.map((cell) => {
       const inner = (cell.content ?? []).map((child) => renderNode(child)).join("");
-      return `<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/></w:tcPr>${inner || "<w:p/>"}</w:tc>`;
+      // Hormati colspan hasil merge TipTap; rowspan kompleks tetap batasan.
+      const colspan = Math.max(1, Math.min(20, Number(cell.attrs?.colspan) || 1));
+      const span = colspan > 1 ? `<w:gridSpan w:val="${colspan}"/>` : "";
+      return `<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/>${span}</w:tcPr>${inner || "<w:p/>"}</w:tc>`;
     }).join("");
     return `<w:tr>${tcs}</w:tr>`;
   }).join("");
