@@ -4,6 +4,7 @@ import { demoFlag, isDemoActor } from "../lib/demo-scope";
 import { auditContentBlock, canonicalRole as canonicalOf, resolveActing, isManager, isSupervisor } from "../lib/access-control";
 import { writeLog } from "../lib/audit";
 import { isValidDate } from "../lib/validation";
+import { createNotification } from "../lib/notifications";
 import { detectFindingDrafts } from "../lib/report-finding-detect";
 import { canAccessCreatorWorld } from "../lib/demo-scope";
 import {
@@ -340,6 +341,105 @@ app.post("/:id/signers/lock", async (c) => {
   await writeCollabLog(c.env.DB, gate.user, "SIGNERS_LOCKED", "Mengunci daftar penandatangan laporan", report.id, { version: report.version });
   return c.json({ message: "Daftar penandatangan dikunci" });
 });
+
+// ---------------------------------------------------------------------------
+// Komentar laporan (Langkah 4): anchor teks, thread, resolve, mention.
+// ---------------------------------------------------------------------------
+async function loadComment(db: D1Database, reportId: string, commentId: string) {
+  return db.prepare("SELECT * FROM report_comments WHERE id = ? AND report_id = ?")
+    .bind(commentId, reportId).first<any>();
+}
+
+app.get("/:id/comments", async (c) => {
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const report = await loadReport(c.env.DB, gate.user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  const rows = await c.env.DB.prepare(
+    `SELECT rc.*, u.nama AS author_nama, u.role AS author_role, u.job_level AS author_job_level,
+            u.canonical_role AS author_canonical, ru.nama AS resolved_by_nama
+     FROM report_comments rc
+     LEFT JOIN users u ON u.id = rc.author_id
+     LEFT JOIN users ru ON ru.id = rc.resolved_by
+     WHERE rc.report_id = ? ORDER BY rc.created_at ASC LIMIT 500`
+  ).bind(report.id).all();
+  return c.json({ data: rows.results ?? [] });
+});
+
+app.post("/:id/comments", async (c) => {
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const { user } = gate;
+  const report = await loadReport(c.env.DB, user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  const body = await c.req.json<any>().catch(() => ({}));
+  const text = typeof body.body === "string" ? body.body.trim().slice(0, 5000) : "";
+  if (!text) return c.json({ message: "Isi komentar wajib diisi" }, 400);
+  const anchorId = typeof body.anchor_id === "string" ? body.anchor_id.trim().slice(0, 100) : null;
+  const quotedText = typeof body.quoted_text === "string" ? body.quoted_text.trim().slice(0, 500) : null;
+  let parentId: string | null = null;
+  if (body.parent_id) {
+    const parent = await loadComment(c.env.DB, report.id, String(body.parent_id));
+    if (!parent) return c.json({ message: "Komentar induk tidak ditemukan" }, 400);
+    parentId = parent.id;
+  }
+  const mentionsRaw: unknown[] = Array.isArray(body.mentions) ? body.mentions : [];
+  const mentionIds: string[] = [];
+  for (const raw of mentionsRaw.slice(0, 10)) {
+    const id = String(raw ?? "");
+    if (!id || mentionIds.includes(id)) continue;
+    const target = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND is_active = 1 AND is_demo = ?")
+      .bind(id, demoFlag(user)).first();
+    if (target) mentionIds.push(id);
+  }
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  await c.env.DB.prepare(
+    `INSERT INTO report_comments (id, report_id, parent_id, author_id, body, anchor_id, quoted_text, mentions_json, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`
+  ).bind(id, report.id, parentId, user.id, text, anchorId, quotedText, mentionIds.length ? JSON.stringify(mentionIds) : null, now, now).run();
+  for (const mentionId of mentionIds) {
+    if (mentionId === user.id) continue;
+    await createNotification(c.env.DB, {
+      userId: mentionId,
+      type: "COMMENT",
+      title: "Anda disebut dalam komentar laporan",
+      message: `${user.nama}: ${text.slice(0, 140)}`,
+      link: `/laporan/${report.id}?tab=catatan`,
+    });
+  }
+  await writeCollabLog(c.env.DB, user, "REPORT_COMMENT_CREATED",
+    `Komentar${parentId ? " balasan" : ""} pada laporan${anchorId ? ` (anchor ${anchorId})` : ""}: ${text.slice(0, 160)}`,
+    report.id, { version: report.content_version });
+  const row = await c.env.DB.prepare(
+    `SELECT rc.*, u.nama AS author_nama, u.role AS author_role, u.job_level AS author_job_level, u.canonical_role AS author_canonical
+     FROM report_comments rc LEFT JOIN users u ON u.id = rc.author_id WHERE rc.id = ?`
+  ).bind(id).first();
+  return c.json({ data: row, message: "Komentar dibuat" }, 201);
+});
+
+async function setCommentStatus(c: any, resolved: boolean) {
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const { user, role } = gate;
+  const report = await loadReport(c.env.DB, user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  const comment = await loadComment(c.env.DB, report.id, c.req.param("commentId") ?? "");
+  if (!comment) return c.json({ message: "Komentar tidak ditemukan" }, 404);
+  const privileged = role === "supervisor" || role === "manager";
+  if (!privileged && comment.author_id !== user.id) {
+    return c.json({ message: "Hanya penulis, Supervisor, atau Manager yang dapat mengubah status komentar" }, 403);
+  }
+  const now = new Date().toISOString();
+  await c.env.DB.prepare("UPDATE report_comments SET status = ?, resolved_by = ?, resolved_at = ?, updated_at = ? WHERE id = ?")
+    .bind(resolved ? "resolved" : "open", resolved ? user.id : null, resolved ? now : null, now, comment.id).run();
+  await writeCollabLog(c.env.DB, user, resolved ? "REPORT_COMMENT_RESOLVED" : "REPORT_COMMENT_REOPENED",
+    `${resolved ? "Menyelesaikan" : "Membuka kembali"} komentar ${comment.id}`, report.id, { version: report.content_version });
+  return c.json({ message: resolved ? "Komentar diselesaikan" : "Komentar dibuka kembali" });
+}
+
+app.post("/:id/comments/:commentId/resolve", (c) => setCommentStatus(c, true));
+app.post("/:id/comments/:commentId/reopen", (c) => setCommentStatus(c, false));
 
 // ---------------------------------------------------------------------------
 // Draft temuan terstruktur (Langkah 3): preview sebelum finalisasi.

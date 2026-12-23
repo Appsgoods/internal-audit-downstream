@@ -53,6 +53,23 @@ type CollabData = {
   }>;
 };
 
+type ReportComment = {
+  id: string;
+  parent_id: string | null;
+  author_id: string;
+  author_nama?: string | null;
+  author_role?: string | null;
+  author_job_level?: string | null;
+  author_canonical?: string | null;
+  body: string;
+  anchor_id: string | null;
+  quoted_text: string | null;
+  status: string;
+  resolved_by_nama?: string | null;
+  resolved_at: string | null;
+  created_at: string;
+};
+
 type ReviewNote = {
   id: string;
   section_key: string;
@@ -420,6 +437,10 @@ export default function LaporanDetail({ user }: { user: User }) {
   const [canManageCollab, setCanManageCollab] = useState(false);
   const [newCollabUser, setNewCollabUser] = useState("");
   const [newCollabRole, setNewCollabRole] = useState("editor");
+  const [reportComments, setReportComments] = useState<ReportComment[]>([]);
+  const [newCommentBody, setNewCommentBody] = useState("");
+  const [newCommentMention, setNewCommentMention] = useState("");
+  const [commentReplies, setCommentReplies] = useState<Record<string, string>>({});
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get("tab") || "konten";
@@ -937,6 +958,46 @@ export default function LaporanDetail({ user }: { user: User }) {
   const effectiveReportStatus = collab?.report_status ?? reportStatus;
   const [distributionText, setDistributionText] = useState("");
 
+  const loadReportComments = useCallback(async () => {
+    if (!reportId) return;
+    try {
+      const res = await api<{ data: ReportComment[] }>(`/api/laporan/${reportId}/comments`);
+      setReportComments(res.data ?? []);
+    } catch {
+      setReportComments([]);
+    }
+  }, [reportId]);
+
+  useEffect(() => { void loadReportComments(); }, [loadReportComments]);
+
+  async function createReportComment(input: { body: string; anchorId?: string; quotedText?: string; parentId?: string; mentions?: string[] }) {
+    try {
+      await api(`/api/laporan/${reportId}/comments`, {
+        method: "POST",
+        body: JSON.stringify({
+          body: input.body,
+          anchor_id: input.anchorId,
+          quoted_text: input.quotedText,
+          parent_id: input.parentId,
+          mentions: input.mentions ?? [],
+        }),
+      });
+      notify.success("Komentar disimpan");
+      await loadReportComments();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal menyimpan komentar");
+    }
+  }
+
+  async function setReportCommentStatus(commentId: string, resolved: boolean) {
+    try {
+      await api(`/api/laporan/${reportId}/comments/${commentId}/${resolved ? "resolve" : "reopen"}`, { method: "POST", body: JSON.stringify({}) });
+      await loadReportComments();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal mengubah status komentar");
+    }
+  }
+
   const loadCollaborators = useCallback(async () => {
     if (!reportId) return;
     try {
@@ -1153,7 +1214,7 @@ export default function LaporanDetail({ user }: { user: User }) {
             </button>
           </div>
           <div className="mt-4">
-            <ReportA4Editor key={reportId} reportId={reportId} />
+            <ReportA4Editor key={reportId} reportId={reportId} onCreateComment={(input) => void createReportComment(input)} />
           </div>
 
           <div className="mt-3 rounded-xl border border-slate-900/10 p-3 dark:border-white/[0.1]">
@@ -1595,6 +1656,63 @@ export default function LaporanDetail({ user }: { user: User }) {
             );
           })}
         </div>
+      </section>
+
+      <section hidden={tab !== "catatan"} aria-hidden={tab !== "catatan"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Komentar laporan">
+        <h3 className="text-sm font-bold text-slate-900 dark:text-white">Komentar Laporan ({reportComments.length})</h3>
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Blok teks yang dikomentari ditandai kuning di editor. Balas atau selesaikan komentar di sini.</p>
+        <div className="mt-3 grid gap-2 rounded-xl border border-slate-900/10 bg-slate-900/[0.02] p-3 dark:border-white/[0.1] dark:bg-white/[0.04] sm:grid-cols-[minmax(0,1fr)_200px_auto]">
+          <input aria-label="Isi komentar laporan" className="field" placeholder="Tulis komentar…" value={newCommentBody} onChange={(e) => setNewCommentBody(e.target.value)} />
+          <select aria-label="Sebut pengguna" className="field select-chevron" value={newCommentMention} onChange={(e) => setNewCommentMention(e.target.value)}>
+            <option value="">Tanpa mention</option>
+            {candidates.map((cand) => <option key={cand.id} value={cand.id}>@{cand.nama}</option>)}
+          </select>
+          <button type="button" className="btn-primary px-3" disabled={!newCommentBody.trim()} onClick={() => {
+            void createReportComment({ body: newCommentBody.trim(), mentions: newCommentMention ? [newCommentMention] : [] });
+            setNewCommentBody(""); setNewCommentMention("");
+          }}>Kirim</button>
+        </div>
+        {reportComments.length === 0 ? (
+          <p className="mt-3 text-sm italic text-slate-500 dark:text-slate-400">Belum ada komentar laporan.</p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {reportComments.filter((comment) => !comment.parent_id).map((comment) => {
+              const replies = reportComments.filter((reply) => reply.parent_id === comment.id);
+              const roleLabelText = CANONICAL_ROLE_LABELS[canonicalRole({ role: (comment.author_role ?? "Auditor") as never, job_level: comment.author_job_level, canonical_role: comment.author_canonical })];
+              return (
+                <li key={comment.id} className="rounded-xl border border-slate-900/10 px-3 py-2 dark:border-white/[0.1]">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">{comment.author_nama ?? comment.author_id}</span>
+                    <span className="rounded-full bg-teal-50 px-2 py-0.5 font-bold text-teal-800 dark:bg-teal-500/15 dark:text-teal-200">{roleLabelText}</span>
+                    <span className={`rounded-full px-2 py-0.5 font-bold ${comment.status === "resolved" ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-200" : "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200"}`}>{comment.status === "resolved" ? "Selesai" : "Terbuka"}</span>
+                    <span className="text-slate-400">{fmtDateTime(comment.created_at)}</span>
+                  </div>
+                  {comment.quoted_text && <p className="mt-1 border-l-2 border-amber-300 pl-2 text-xs italic text-slate-500 dark:text-slate-400">“{comment.quoted_text}”</p>}
+                  <p className="mt-1 text-sm text-slate-700 dark:text-slate-200 whitespace-pre-wrap break-words">{comment.body}</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    {comment.status === "open"
+                      ? <button type="button" className="min-h-[36px] rounded-lg px-2 text-xs font-bold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300" onClick={() => void setReportCommentStatus(comment.id, true)}>Tandai selesai</button>
+                      : <button type="button" className="min-h-[36px] rounded-lg px-2 text-xs font-bold text-slate-600 hover:bg-slate-100 dark:text-slate-300" onClick={() => void setReportCommentStatus(comment.id, false)}>Buka lagi</button>}
+                    <input aria-label="Balas komentar" className="field max-w-[260px]" placeholder="Balas…" value={commentReplies[comment.id] ?? ""} onChange={(e) => setCommentReplies((prev) => ({ ...prev, [comment.id]: e.target.value }))} />
+                    <button type="button" className="btn-secondary px-2 text-xs" disabled={!(commentReplies[comment.id] ?? "").trim()} onClick={() => {
+                      void createReportComment({ body: (commentReplies[comment.id] ?? "").trim(), parentId: comment.id });
+                      setCommentReplies((prev) => ({ ...prev, [comment.id]: "" }));
+                    }}>Balas</button>
+                  </div>
+                  {replies.length > 0 && (
+                    <ul className="mt-2 space-y-1 border-l border-slate-900/10 pl-3 dark:border-white/[0.1]">
+                      {replies.map((reply) => (
+                        <li key={reply.id} className="text-xs text-slate-600 dark:text-slate-300">
+                          <span className="font-semibold">{reply.author_nama ?? reply.author_id}</span> · {fmtDateTime(reply.created_at)}: {reply.body}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </section>
 
       <section hidden={tab !== "catatan"} aria-hidden={tab !== "catatan"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Catatan review">

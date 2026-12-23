@@ -399,3 +399,5 @@
 .report-editor-content th { background: #f1f5f9; font-weight: 700; }
 .report-editor-content .tableWrapper { overflow-x: auto; }
 .report-editor-content p.is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; color: #94a3b8; pointer-events: none; height: 0; }
+
+.report-comment-mark { background-color: #fef08a; border-radius: 2px; }

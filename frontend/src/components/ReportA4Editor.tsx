@@ -9,6 +9,7 @@ import TableRow from "@tiptap/extension-table-row";
 import TableHeader from "@tiptap/extension-table-header";
 import TableCell from "@tiptap/extension-table-cell";
 import Placeholder from "@tiptap/extension-placeholder";
+import { CommentMark } from "../lib/commentMark";
 import { api } from "../lib/api";
 import { notify } from "../lib/toast";
 
@@ -85,7 +86,7 @@ function ToolButton({ onClick, active, disabled, label, children }: {
   );
 }
 
-function Toolbar({ editor }: { editor: Editor }) {
+function Toolbar({ editor, onCreateComment }: { editor: Editor; onCreateComment?: (input: { anchorId: string; quotedText: string; body: string }) => void }) {
   return (
     <>
       <ToolButton label="Undo" disabled={!editor.can().undo()} onClick={() => editor.chain().focus().undo().run()}>↶</ToolButton>
@@ -106,6 +107,24 @@ function Toolbar({ editor }: { editor: Editor }) {
         </ToolButton>
       ))}
       <ToolButton label="Sisipkan tabel" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}>Tabel</ToolButton>
+      {onCreateComment && (
+        <ToolButton
+          label="Komentar pada teks terpilih"
+          disabled={editor.state.selection.empty}
+          onClick={() => {
+            const { from, to, empty } = editor.state.selection;
+            if (empty) return;
+            const quotedText = editor.state.doc.textBetween(from, to, " ").slice(0, 500);
+            const body = window.prompt("Tulis komentar untuk teks terpilih:");
+            if (!body?.trim()) return;
+            const anchorId = crypto.randomUUID();
+            editor.chain().focus().setMark("comment", { anchorId }).run();
+            onCreateComment({ anchorId, quotedText, body: body.trim() });
+          }}
+        >
+          Komentar
+        </ToolButton>
+      )}
       <ToolButton label="Hapus format" onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()}>Bersihkan</ToolButton>
     </>
   );
@@ -281,7 +300,7 @@ function FindingDraftPanel({ reportId, editor }: { reportId: string; editor: Edi
   );
 }
 
-export default function ReportA4Editor({ reportId }: { reportId: string }) {
+export default function ReportA4Editor({ reportId, onCreateComment }: { reportId: string; onCreateComment?: (input: { anchorId: string; quotedText: string; body: string }) => void }) {
   const storageKey = `ia_report_editor_${reportId}`;
   const initial = useMemo(() => readStored(storageKey), [storageKey]);
   const [initialContent] = useState<unknown>(() => initial?.contentJson ?? TEMPLATE_HTML);
@@ -319,6 +338,7 @@ export default function ReportA4Editor({ reportId }: { reportId: string }) {
       TableHeader,
       TableCell,
       Placeholder.configure({ placeholder: "Mulai menulis laporan…" }),
+      CommentMark,
     ],
     content: initialContent as never,
     editorProps: {
@@ -427,7 +447,7 @@ export default function ReportA4Editor({ reportId }: { reportId: string }) {
           </div>
         </div>
         <div className="mt-2 flex flex-wrap gap-1 overflow-x-auto rounded-lg border border-slate-900/10 p-1 dark:border-white/[0.1]">
-          <Toolbar editor={editor} />
+          <Toolbar editor={editor} onCreateComment={onCreateComment} />
         </div>
         <TableControls editor={editor} />
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400" aria-live="polite">
