@@ -7,6 +7,7 @@ import { api, getToken, setToken } from "./lib/api";
 import type { User } from "./types";
 import { DisplaySettingsProvider } from "./lib/displaySettings";
 import { UserPreferencesProvider } from "./lib/userPreferences";
+import { canAuditContent } from "./lib/roles";
 import { BrandingProvider, useBranding } from "./lib/branding";
 import { ThemeProvider } from "./lib/theme";
 import { notify } from "./lib/toast";
@@ -28,6 +29,7 @@ const Perencanaan = lazy(() => import("./pages/Perencanaan"));
 const Penugasan = lazy(() => import("./pages/Penugasan"));
 const Laporan = lazy(() => import("./pages/Laporan"));
 const LaporanDetail = lazy(() => import("./pages/LaporanDetail"));
+const LaporanBaru = lazy(() => import("./pages/LaporanBaru"));
 const PicWorklist = lazy(() => import("./pages/PicWorklist"));
 const Analytics = lazy(() => import("./pages/Analytics"));
 const TandaTangan = lazy(() => import("./pages/TandaTangan"));
@@ -251,6 +253,7 @@ function AppShell() {
           <Route path="/perencanaan" element={<Perencanaan user={user} />} />
           <Route path="/penugasan" element={<Penugasan user={user} />} />
           <Route path="/laporan" element={<Laporan user={user} />} />
+          <Route path="/laporan/baru" element={canAuditContent(user) ? <LaporanBaru user={user} /> : <Navigate to="/laporan" replace />} />
           <Route path="/laporan/:id" element={<LaporanDetail user={user} />} />
           <Route path="/tindak-lanjut" element={user.role === "PIC" ? <PicWorklist user={user} /> : <Navigate to="/" replace />} />
           <Route path="/report-format" element={<ReportFormat user={user} />} />

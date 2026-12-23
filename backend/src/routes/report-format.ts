@@ -323,7 +323,25 @@ app.get("/reports", async (c) => {
   const rows = assignmentId
     ? await c.env.DB.prepare(`SELECT * FROM audit_reports WHERE assignment_id = ? AND ${scope} ORDER BY created_at DESC LIMIT 100`).bind(assignmentId).all<ReportRow>()
     : await c.env.DB.prepare(`SELECT * FROM audit_reports WHERE ${scope} ORDER BY created_at DESC LIMIT 100`).all<ReportRow>();
-  return c.json({ data: (rows.results ?? []).map(summarizeReport) });
+  const items = rows.results ?? [];
+  // Hitung TTD per laporan dalam satu query (bukan N+1).
+  const sigMap = new Map<string, { total: number; signed: number }>();
+  if (items.length) {
+    const placeholders = items.map(() => "?").join(",");
+    const sigRows = await c.env.DB.prepare(
+      `SELECT entity_id, COUNT(*) AS total, SUM(CASE WHEN status = 'signed' THEN 1 ELSE 0 END) AS signed
+       FROM document_signatures WHERE entity_type = 'laporan' AND entity_id IN (${placeholders})
+       GROUP BY entity_id`
+    ).bind(...items.map((item) => item.id)).all<{ entity_id: string; total: number; signed: number }>();
+    for (const row of sigRows.results ?? []) sigMap.set(row.entity_id, { total: row.total, signed: row.signed ?? 0 });
+  }
+  return c.json({
+    data: items.map((row) => ({
+      ...summarizeReport(row),
+      ttd_total: sigMap.get(row.id)?.total ?? 0,
+      ttd_signed: sigMap.get(row.id)?.signed ?? 0,
+    })),
+  });
 });
 
 // Counter nomor laporan unik (satu nomor untuk satu laporan).

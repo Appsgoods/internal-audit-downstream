@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { fmtDateTime } from "../lib/format";
 import { notify } from "../lib/toast";
@@ -7,6 +7,10 @@ import { CANONICAL_ROLE_LABELS, canAuditContent, canonicalRole, isManagerUser, i
 import AppIcon, { Spinner } from "../components/icons";
 import EmptyState from "../components/EmptyState";
 import type { User } from "../types";
+import { contextToDraft, draftToContext, type ReportFindingData } from "../lib/reportDraft";
+import type { ReportContext, ReportOptions } from "../lib/reportHtml";
+import { REPORT_CSS, buildReportPages } from "../lib/reportHtml";
+import { printHtmlDocument } from "../lib/printHtml";
 
 type CollabSection = {
   section_key: string;
@@ -91,6 +95,34 @@ type SignatureRow = {
 const DEFAULT_SECTIONS = ["overview", "dasar", "scope", "tujuan", "teknik", "latar", "conclusion"] as const;
 const SLOT_RANK: Record<string, number> = { prepared: 1, reviewed: 2, verified: 2, approved: 3, received: 4, committed: 1, acknowledged: 4, issued: 1 };
 const STANDARD_SUMMARY_COLUMNS = ["judul", "status", "prioritas", "pic", "due_date", "nilai_temuan"];
+const REPORT_META_FIELDS: Array<{ key: keyof ReportOptions; label: string; type?: "date" }> = [
+  { key: "kota", label: "Kota" },
+  { key: "tanggal", label: "Tanggal Surat", type: "date" },
+  { key: "kepada", label: "Kepada Yth" },
+  { key: "tembusan", label: "Tembusan" },
+  { key: "dari", label: "Dari" },
+  { key: "nomor_laporan", label: "No. Laporan / No. AR" },
+  { key: "audit_title", label: "Judul Audit" },
+  { key: "tanggal_pemeriksaan", label: "Tanggal Pemeriksaan", type: "date" },
+  { key: "periode", label: "Periode Pemeriksaan" },
+];
+const REPORT_NARRATIVE_FIELDS: Array<{ key: keyof ReportOptions; label: string }> = [
+  { key: "dasar", label: "Dasar Pemeriksaan" },
+  { key: "scope", label: "Ruang Lingkup" },
+  { key: "tujuan", label: "Tujuan Pemeriksaan" },
+  { key: "teknik", label: "Teknik Pemeriksaan" },
+  { key: "latar", label: "Latar Belakang" },
+  { key: "overview", label: "Overview" },
+  { key: "sumber_data", label: "Sumber Data" },
+];
+const TAB_ITEMS: Array<{ key: string; label: string }> = [
+  { key: "konten", label: "Konten" },
+  { key: "temuan", label: "Temuan" },
+  { key: "penandatangan", label: "Penandatangan" },
+  { key: "catatan", label: "Catatan Review" },
+  { key: "preview", label: "Preview A4" },
+  { key: "aktivitas", label: "Aktivitas" },
+];
 const SECTION_LABELS: Record<string, string> = {
   overview: "Ringkasan / Overview",
   dasar: "Dasar Pemeriksaan",
@@ -151,6 +183,16 @@ export default function LaporanDetail({ user }: { user: User }) {
   const [error, setError] = useState<string | null>(null);
   const [reportTitle, setReportTitle] = useState("");
   const [reportStatus, setReportStatus] = useState("");
+  const [reportHeader, setReportHeader] = useState<ReportOptions | null>(null);
+  const [reportFindings, setReportFindings] = useState<ReportFindingData[]>([]);
+  const [contextData, setContextData] = useState<ReportContext | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get("tab") || "konten";
+  const setTab = (next: string) => {
+    const params = new URLSearchParams(searchParams);
+    params.set("tab", next);
+    setSearchParams(params, { replace: true });
+  };
   const [teamLine, setTeamLine] = useState("");
   const [collab, setCollab] = useState<CollabData | null>(null);
   const [notes, setNotes] = useState<ReviewNote[]>([]);
@@ -236,16 +278,19 @@ export default function LaporanDetail({ user }: { user: User }) {
     (async () => {
       setLoading(true);
       try {
-        const reportRes = await api<{ data: { title?: string; status?: string; assignment_id?: string | null } }>(`/api/report-format/reports/${reportId}`);
+        const reportRes = await api<{ data: { title?: string; status?: string; assignment_id?: string | null; header?: ReportOptions; findings?: ReportFindingData[] } }>(`/api/report-format/reports/${reportId}`);
         if (cancelled) return;
         setReportTitle(reportRes.data?.title ?? "Laporan");
         setReportStatus(reportRes.data?.status ?? "");
+        setReportHeader(reportRes.data?.header ?? null);
+        setReportFindings(reportRes.data?.findings ?? []);
         const assignmentId = reportRes.data?.assignment_id;
         if (assignmentId) {
-          api<{ data: { team?: { penanggung_jawab?: { nama?: string }; team_leader?: { nama?: string }; anggota?: Array<{ nama: string }> } } }>(`/api/report-format/context/${assignmentId}`)
+          api<{ data: ReportContext }>(`/api/report-format/context/${assignmentId}`)
             .then((ctx) => {
               const team = ctx.data?.team;
-              if (!team || cancelled) return;
+              if (!ctx.data || cancelled) return;
+              setContextData(ctx.data);
               const parts = [
                 team.penanggung_jawab?.nama ? `Penanggung Jawab: ${team.penanggung_jawab.nama}` : null,
                 team.team_leader?.nama ? `Team Leader: ${team.team_leader.nama}` : null,
@@ -594,6 +639,64 @@ export default function LaporanDetail({ user }: { user: User }) {
     }
   }
 
+  const effectiveReportStatus = collab?.report_status ?? reportStatus;
+  const [distributionText, setDistributionText] = useState("");
+
+  async function saveContent() {
+    if (!reportHeader || busyKey) return;
+    setBusyKey("save-content");
+    try {
+      await api(`/api/report-format/reports/${reportId}`, {
+        method: "PUT",
+        body: JSON.stringify({ header: reportHeader, findings: reportFindings }),
+      });
+      notify.success("Konten laporan disimpan");
+      await loadCollab();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal menyimpan konten laporan");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function addFindingsFromAssignment() {
+    if (!contextData || !reportHeader) return;
+    const existing = new Set(reportFindings.map((f) => f.finding_id).filter(Boolean));
+    const missing = contextData.findings.filter((f) => !existing.has(f.id));
+    if (!missing.length) { notify.info("Semua temuan penugasan sudah ada di laporan"); return; }
+    const addition = contextToDraft({ ...contextData, findings: missing }, reportHeader).findings;
+    setReportFindings((prev) => [...prev, ...addition]);
+    notify.success(`${addition.length} temuan ditambahkan ke daftar — simpan untuk menyimpan`);
+  }
+
+  const previewHtml = useMemo(() => {
+    if (!contextData || !reportHeader) return "";
+    const ctx = draftToContext(contextData, { header: reportHeader, findings: reportFindings }, () => undefined);
+    return buildReportPages(
+      { ...ctx, signatures: signatures as never, report_meta: { document_hash: null, version: collab?.report_version ?? 1 } },
+      reportHeader
+    );
+  }, [contextData, reportHeader, reportFindings, signatures, collab]);
+
+  function printPreview() {
+    if (!previewHtml) { notify.error("Preview belum siap"); return; }
+    const ok = printHtmlDocument(`Laporan ${reportTitle}`, REPORT_CSS, previewHtml);
+    if (!ok) notify.error("Jendela cetak diblokir browser. Izinkan pop-up untuk mencetak.");
+  }
+
+  async function changeReportStatus(status: string, extra: Record<string, unknown> = {}) {
+    try {
+      await api(`/api/report-format/reports/${reportId}/status`, {
+        method: "POST",
+        body: JSON.stringify({ status, ...extra }),
+      });
+      notify.success(`Status laporan: ${status}`);
+      await loadCollab();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal mengubah status laporan");
+    }
+  }
+
   if (!canCollab) {
     return <EmptyState icon="lock" title="Akses terbatas" desc="Kolaborasi laporan tersedia untuk Staff Internal Audit, Supervisor, dan Manager Audit." />;
   }
@@ -630,28 +733,95 @@ export default function LaporanDetail({ user }: { user: User }) {
             Laporan sedang direview; pengeditan staff ditutup sementara.
           </p>
         )}
-        {isSupervisorOrManager && !["approved", "final", "distributed", "archived"].includes(reportStatus) && (
-          <div className="mt-3 flex flex-wrap gap-2">
-            {!collab?.locked_by_review && (
-              <button type="button" className="btn-secondary px-3" onClick={() => void reviewAction("start")}>Mulai Review</button>
-            )}
-            {collab?.locked_by_review && (
-              <>
-                <button type="button" className="btn-secondary px-3" onClick={() => void reviewAction("return")}>Kembalikan untuk Revisi</button>
-                <button
-                  type="button"
-                  className="btn-primary px-3"
-                  disabled={(collab?.review_notes.blocker ?? 0) > 0}
-                  title={(collab?.review_notes.blocker ?? 0) > 0 ? `${collab?.review_notes.blocker} catatan blocker belum selesai` : undefined}
-                  onClick={() => void reviewAction("complete")}
-                >
-                  Selesaikan Review
-                </button>
-              </>
-            )}
-          </div>
-        )}
       </section>
+
+      <nav className="sticky top-0 z-30 -mx-1 overflow-x-auto rounded-xl border border-slate-900/10 bg-surface/95 p-1 backdrop-blur dark:border-white/[0.1] dark:bg-surface/95" aria-label="Tab laporan">
+        <div className="flex min-w-max gap-1" role="tablist">
+          {TAB_ITEMS.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.key}
+              className={`min-h-[44px] rounded-lg px-3 text-sm font-bold transition-colors ${tab === item.key ? "bg-teal-700 text-white" : "text-slate-600 hover:bg-slate-900/[0.05] dark:text-slate-300 dark:hover:bg-white/[0.06]"}`}
+              onClick={() => setTab(item.key)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      {tab === "konten" && (
+        <section className="glass-panel rounded-xl p-5" aria-label="Konten laporan">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">Konten Laporan</h3>
+            <button type="button" className="btn-primary px-3" disabled={!reportHeader || busyKey === "save-content"} onClick={() => void saveContent()}>
+              {busyKey === "save-content" ? "Menyimpan…" : "Simpan Konten"}
+            </button>
+          </div>
+          {!reportHeader ? (
+            <p className="mt-2 text-sm italic text-slate-500 dark:text-slate-400">Konten laporan belum termuat.</p>
+          ) : (
+            <>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {REPORT_META_FIELDS.map((field) => (
+                  <div key={field.key}>
+                    <label htmlFor={`rep-${field.key}`} className="field-label">{field.label}</label>
+                    <input id={`rep-${field.key}`} type={field.type ?? "text"} className="field" value={String(reportHeader[field.key] ?? "")} onChange={(e) => setReportHeader({ ...reportHeader, [field.key]: e.target.value })} />
+                  </div>
+                ))}
+              </div>
+              <div className="mt-3 grid gap-3">
+                {REPORT_NARRATIVE_FIELDS.map((field) => (
+                  <div key={field.key}>
+                    <label htmlFor={`rep-${field.key}`} className="field-label">{field.label}</label>
+                    <textarea id={`rep-${field.key}`} className="field" rows={3} value={String(reportHeader[field.key] ?? "")} onChange={(e) => setReportHeader({ ...reportHeader, [field.key]: e.target.value })} />
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
+      {tab === "temuan" && (
+        <section className="glass-panel rounded-xl p-5" aria-label="Temuan laporan">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">Temuan Laporan ({reportFindings.length})</h3>
+            <button type="button" className="btn-secondary px-3" disabled={!contextData || !reportHeader} onClick={() => void addFindingsFromAssignment()}>+ Tambah Temuan dari Penugasan</button>
+          </div>
+          {reportFindings.length === 0 ? (
+            <p className="mt-2 text-sm italic text-slate-500 dark:text-slate-400">Belum ada temuan pada laporan ini.</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-slate-900/[0.07] dark:divide-white/[0.08]">
+              {reportFindings.map((finding) => (
+                <li key={finding.id} className="py-2.5">
+                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{finding.judul}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{finding.indikasi} · {finding.action_plans.length} action plan · {finding.finding_id ? "terhubung temuan" : "belum terhubung"}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {tab === "preview" && (
+        <section aria-label="Preview A4" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+            <p className="text-sm text-slate-500 dark:text-slate-400">Preview A4 memakai renderer yang sama dengan hasil cetak.</p>
+            <button type="button" className="btn-primary px-4" onClick={printPreview}>Cetak / Simpan PDF</button>
+          </div>
+          {previewHtml ? (
+            <>
+              <style>{REPORT_CSS}</style>
+              <div className="report-doc overflow-x-auto" dangerouslySetInnerHTML={{ __html: previewHtml }} />
+            </>
+          ) : (
+            <p className="text-sm italic text-slate-500 dark:text-slate-400">Preview belum siap (konteks penugasan belum termuat).</p>
+          )}
+        </section>
+      )}
 
       {conflict && (
         <div role="alert" className="rounded-xl border border-red-200 dark:border-red-500/40 bg-red-50 dark:bg-red-500/10 p-4 text-sm text-red-900 dark:text-red-200 print:hidden">
@@ -764,7 +934,7 @@ export default function LaporanDetail({ user }: { user: User }) {
         })}
       </section>
 
-      <section className="glass-panel rounded-xl p-5 print:hidden" aria-label="Penandatangan laporan">
+      <section hidden={tab !== "penandatangan"} aria-hidden={tab !== "penandatangan"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Penandatangan laporan">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -891,7 +1061,7 @@ export default function LaporanDetail({ user }: { user: User }) {
         </div>
       </section>
 
-      <section className="glass-panel rounded-xl p-5 print:hidden" aria-label="Catatan review">
+      <section hidden={tab !== "catatan"} aria-hidden={tab !== "catatan"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Catatan review">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">Catatan Review ({collab?.review_notes.open ?? notes.filter((n) => n.status === "open").length} terbuka · {collab?.review_notes.blocker ?? 0} blocker)</h3>
           <div className="flex gap-1" role="group" aria-label="Filter catatan">
@@ -963,6 +1133,7 @@ export default function LaporanDetail({ user }: { user: User }) {
         )}
       </section>
 
+      {tab === "konten" && (
       <section className="grid gap-5 lg:grid-cols-2 print:hidden">
         <div className="glass-panel rounded-xl p-5">
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">Pilih Kolom Ringkasan Temuan</h3>
@@ -1023,8 +1194,9 @@ export default function LaporanDetail({ user }: { user: User }) {
           )}
         </div>
       </section>
+      )}
 
-      <section className="glass-panel rounded-xl p-5 print:hidden" aria-label="Aktivitas kolaborasi">
+      <section hidden={tab !== "aktivitas"} aria-hidden={tab !== "aktivitas"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Aktivitas kolaborasi">
         <h3 className="text-sm font-bold text-slate-900 dark:text-white">Aktivitas Terakhir</h3>
         {(collab?.activity ?? []).length === 0 ? (
           <p className="mt-2 text-sm italic text-slate-500 dark:text-slate-400">Belum ada aktivitas kolaborasi.</p>
@@ -1040,6 +1212,52 @@ export default function LaporanDetail({ user }: { user: User }) {
           </ul>
         )}
       </section>
+
+      <footer className="sticky bottom-0 z-30 flex flex-wrap items-center justify-end gap-2 rounded-xl border border-slate-900/10 bg-surface/95 p-2 backdrop-blur dark:border-white/[0.1] dark:bg-surface/95 print:hidden" aria-label="Aksi laporan">
+        {effectiveReportStatus === "draft" && (
+          <>
+            <button type="button" className="btn-secondary px-3" onClick={() => void saveContent()}>Simpan Draft</button>
+            <button type="button" className="btn-primary px-3" onClick={() => void changeReportStatus("in_review")}>Ajukan Review</button>
+          </>
+        )}
+        {effectiveReportStatus === "in_review" && (
+          <>
+            {isSupervisorOrManager && (
+              <button type="button" className="btn-secondary px-3" onClick={() => { void (async () => { await reviewAction("return"); await changeReportStatus("draft"); })(); }}>Kembalikan untuk Revisi</button>
+            )}
+            {isSupervisorOrManager && (
+              <button
+                type="button"
+                className="btn-secondary px-3"
+                disabled={(collab?.review_notes.blocker ?? 0) > 0}
+                title={(collab?.review_notes.blocker ?? 0) > 0 ? `${collab?.review_notes.blocker} blocker belum selesai` : undefined}
+                onClick={() => void reviewAction("complete")}
+              >
+                Selesaikan Review
+              </button>
+            )}
+            {isManagerUser(user) && (
+              <button type="button" className="btn-primary px-3" onClick={() => void changeReportStatus("approved")}>Setujui Laporan</button>
+            )}
+          </>
+        )}
+        {["approved", "final"].includes(effectiveReportStatus) && (
+          <>
+            <input aria-label="Penerima distribusi" className="field max-w-[260px]" placeholder="Penerima, pisah koma" value={distributionText} onChange={(e) => setDistributionText(e.target.value)} />
+            <button type="button" className="btn-primary px-3" onClick={() => {
+              const recipients = distributionText.split(",").map((n) => ({ nama: n.trim(), metode: "email" })).filter((r) => r.nama);
+              if (!recipients.length) { notify.error("Isi penerima distribusi terlebih dahulu"); return; }
+              void changeReportStatus("distributed", { recipients });
+            }}>Distribusikan</button>
+          </>
+        )}
+        {effectiveReportStatus === "distributed" && isManagerUser(user) && (
+          <button type="button" className="btn-secondary px-3" onClick={() => void changeReportStatus("archived")}>Arsipkan</button>
+        )}
+        {["approved", "final", "distributed", "archived"].includes(effectiveReportStatus) && (
+          <button type="button" className="btn-secondary px-3" onClick={printPreview}>Cetak / Simpan PDF</button>
+        )}
+      </footer>
     </div>
   );
 }

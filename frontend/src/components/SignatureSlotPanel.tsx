@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
 import { api } from "../lib/api";
 import { notify } from "../lib/toast";
 import { isManagerUser, isReadOnly, isSupervisorUser } from "../lib/roles";
@@ -38,9 +38,12 @@ function allowedText(json: string): string {
   }
 }
 
-export default function SignatureSlotPanel({ user }: { user: User }) {
+export type SignatureSlotHandle = { save: () => Promise<boolean>; approve: () => Promise<boolean> };
+
+const SignatureSlotPanel = forwardRef<SignatureSlotHandle, { user: User; showActions?: boolean }>(function SignatureSlotPanel({ user, showActions = true }, ref) {
   const [rows, setRows] = useState<SlotRow[]>([]);
   const [meta, setMeta] = useState<SlotsMeta | null>(null);
+  const [activeDocType, setActiveDocType] = useState("laporan");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const canEdit = (isSupervisorUser(user) || isManagerUser(user)) && !isReadOnly(user);
@@ -65,31 +68,37 @@ export default function SignatureSlotPanel({ user }: { user: User }) {
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   }
 
-  async function save() {
+  async function save(): Promise<boolean> {
     setBusy(true);
     try {
       await api("/api/laporan/signature-slots", { method: "PUT", body: JSON.stringify({ slots: rows }) });
       notify.success("Konfigurasi slot disimpan sebagai draf");
       await load();
+      return true;
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal menyimpan konfigurasi slot");
+      return false;
     } finally {
       setBusy(false);
     }
   }
 
-  async function approve() {
+  async function approve(): Promise<boolean> {
     setBusy(true);
     try {
       await api("/api/laporan/signature-slots/approve", { method: "POST", body: JSON.stringify({}) });
       notify.success("Konfigurasi slot TTD disetujui");
       await load();
+      return true;
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal menyetujui konfigurasi slot");
+      return false;
     } finally {
       setBusy(false);
     }
   }
+
+  useImperativeHandle(ref, () => ({ save, approve }));
 
   const groups = ["laporan", "berita_acara", "executive_summary"]
     .map((docType) => ({ docType, slots: rows.filter((r) => r.document_type === docType).sort((a, b) => a.sort_order - b.sort_order) }))
@@ -105,7 +114,7 @@ export default function SignatureSlotPanel({ user }: { user: User }) {
             Versi konfigurasi {meta?.version ?? "-"} · {meta?.approved_by ? "sudah disetujui Manager" : "belum disetujui"}.
           </p>
         </div>
-        {canEdit && (
+        {showActions && canEdit && (
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn-secondary px-3" disabled={busy} onClick={() => void save()}>{busy ? "Menyimpan…" : "Simpan Draf Slot"}</button>
             {canApprove && <button type="button" className="btn-primary px-3" disabled={busy} onClick={() => void approve()}>Setujui Slot</button>}
@@ -120,7 +129,21 @@ export default function SignatureSlotPanel({ user }: { user: User }) {
       ) : (
         <>
           <div className="mt-4 space-y-4">
-            {groups.map((group) => (
+            <div className="flex flex-wrap gap-1" role="tablist" aria-label="Jenis laporan">
+              {groups.map((group) => (
+                <button
+                  key={group.docType}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeDocType === group.docType}
+                  className={`min-h-[44px] rounded-lg px-3 text-xs font-bold lg:min-h-[32px] ${activeDocType === group.docType ? "bg-teal-700 text-white" : "bg-slate-900/[0.05] text-slate-600 dark:bg-white/[0.08] dark:text-slate-200"}`}
+                  onClick={() => setActiveDocType(group.docType)}
+                >
+                  {DOC_LABELS[group.docType] ?? group.docType}
+                </button>
+              ))}
+            </div>
+            {groups.filter((group) => group.docType === activeDocType).map((group) => (
               <div key={group.docType}>
                 <h4 className="text-xs font-bold uppercase tracking-wide text-teal-700 dark:text-teal-300">{DOC_LABELS[group.docType] ?? group.docType}</h4>
                 <div className="mt-2 overflow-x-auto">
@@ -190,4 +213,6 @@ export default function SignatureSlotPanel({ user }: { user: User }) {
       )}
     </section>
   );
-}
+});
+
+export default SignatureSlotPanel;

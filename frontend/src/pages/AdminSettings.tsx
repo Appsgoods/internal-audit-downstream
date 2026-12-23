@@ -11,9 +11,8 @@ import BrandingSettings from "../components/BrandingSettings";
 import { useBranding } from "../lib/branding";
 import { CANONICAL_ROLE_LABELS, canonicalRole, isReadOnly } from "../lib/roles";
 import MasterData from "../components/MasterData";
-import { AuditorProfileCard, DemoModeCard, PicImportCard, ResetDataCard, RestoreBackupCard } from "../components/AdminPortableCards";
+import { DemoModeCard, PicImportCard, ResetDataCard, RestoreBackupCard } from "../components/AdminPortableCards";
 import { MenuPermissionCard, WorkflowRulesCard } from "../components/AdminAccessCards";
-import ReportTemplateCard from "../components/ReportTemplateCard";
 
 type AdminUser = User & { is_active: number; created_at: string };
 type EvidenceRow = {
@@ -455,8 +454,6 @@ export default function AdminSettings({ user }: { user: User }) {
       <MasterData />
       <MenuPermissionCard />
       <WorkflowRulesCard />
-      <ReportTemplateCard />
-      <AuditorProfileCard />
       <DemoModeCard />
       <RestoreBackupCard />
       <PicImportCard onImported={load} />

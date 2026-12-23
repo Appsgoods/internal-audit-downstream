@@ -266,15 +266,26 @@ test("preferensi UI per pengguna dan blok TTD kontekstual terhubung", () => {
   assert.match(read("src/pages/TandaTangan.tsx"), /\/api\/signatures\/inbox/);
 });
 
-test("Format Laporan & Arsip menyediakan pengajuan dan penandatanganan TTD berjenjang", () => {
+test("Format Laporan hanya konfigurasi; pembuatan laporan nyata di /laporan", () => {
   const panel = read("src/components/SignaturePanel.tsx");
   assert.match(panel, /Ajukan TTD Berjenjang/);
   assert.match(panel, /\/api\/signatures\/request/);
   assert.match(panel, /\/api\/signatures\/\$\{id\}\/sign/);
   const report = read("src/pages/ReportFormat.tsx");
-  assert.match(report, /documentVersion=\{reportVersion\}/);
-  assert.match(report, /<SignaturePanel/);
+  assert.match(report, /<SignatureSlotPanel/);
+  assert.match(report, /<ReportBlockEditor/);
+  assert.match(report, /Ke daftar laporan/);
+  assert.equal(report.includes("Finalisasi"), false);
+  assert.equal(report.includes("Tambah Temuan"), false);
+  assert.equal(report.includes("<SignaturePanel"), false);
   const laporan = read("src/pages/Laporan.tsx");
   assert.match(laporan, /<SignaturePanel/);
   assert.match(laporan, /signatureTarget/);
+  assert.match(laporan, /Buat Laporan Baru/);
+  const wizard = read("src/pages/LaporanBaru.tsx");
+  assert.match(wizard, /contextToDraft/);
+  assert.match(wizard, /Pilih Temuan/);
+  const detail = read("src/pages/LaporanDetail.tsx");
+  assert.match(detail, /TAB_ITEMS/);
+  assert.match(detail, /Penandatangan/);
 });

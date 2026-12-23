@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
 import { api } from "../lib/api";
 import { notify } from "../lib/toast";
 import { isManagerUser, isReadOnly, isSupervisorUser } from "../lib/roles";
@@ -25,7 +25,10 @@ type TemplateWithMeta = ReportTemplateConfig & {
   meta?: { version?: number; approved_by?: string | null; approved_at?: string | null; drafted_by?: string | null };
 };
 
-export default function ReportBlockEditor({ user, onSaved }: { user: User; onSaved?: () => void }) {
+export type ReportBlockHandle = { save: () => Promise<boolean>; approve: () => Promise<boolean> };
+
+const ReportBlockEditor = forwardRef<ReportBlockHandle, { user: User; onSaved?: () => void; showActions?: boolean }>(
+function ReportBlockEditor({ user, onSaved, showActions = true }, ref) {
   const [template, setTemplate] = useState<TemplateWithMeta | null>(null);
   const [blocks, setBlocks] = useState<Array<{ id: ReportBlockId; visible: boolean }>>([]);
   const [loading, setLoading] = useState(true);
@@ -65,8 +68,8 @@ export default function ReportBlockEditor({ user, onSaved }: { user: User; onSav
     });
   }
 
-  async function save() {
-    if (!template || busy) return;
+  async function save(): Promise<boolean> {
+    if (!template || busy) return false;
     setBusy(true);
     try {
       await api("/api/report-format/template", {
@@ -76,27 +79,33 @@ export default function ReportBlockEditor({ user, onSaved }: { user: User; onSav
       notify.success("Urutan & visibilitas blok disimpan sebagai draf");
       await load();
       onSaved?.();
+      return true;
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal menyimpan blok laporan");
+      return false;
     } finally {
       setBusy(false);
     }
   }
 
-  async function approve() {
-    if (busy) return;
+  async function approve(): Promise<boolean> {
+    if (busy) return false;
     setBusy(true);
     try {
       await api("/api/report-format/template/approve", { method: "POST", body: JSON.stringify({}) });
       notify.success("Format laporan disetujui");
       await load();
       onSaved?.();
+      return true;
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal menyetujui format laporan");
+      return false;
     } finally {
       setBusy(false);
     }
   }
+
+  useImperativeHandle(ref, () => ({ save, approve }));
 
   return (
     <section className="glass-panel rounded-xl p-5 print:hidden" aria-label="Blok laporan">
@@ -108,7 +117,7 @@ export default function ReportBlockEditor({ user, onSaved }: { user: User; onSav
             Versi {template?.meta?.version ?? "-"} · {template?.meta?.approved_at ? "sudah disetujui Manager" : "belum disetujui"}.
           </p>
         </div>
-        {canEdit && (
+        {showActions && canEdit && (
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn-secondary px-3" disabled={busy || loading} onClick={() => void save()}>{busy ? "Menyimpan…" : "Simpan Blok"}</button>
             {canApprove && <button type="button" className="btn-primary px-3" disabled={busy || loading} onClick={() => void approve()}>Setujui Format</button>}
@@ -141,4 +150,6 @@ export default function ReportBlockEditor({ user, onSaved }: { user: User; onSav
       )}
     </section>
   );
-}
+});
+
+export default ReportBlockEditor;

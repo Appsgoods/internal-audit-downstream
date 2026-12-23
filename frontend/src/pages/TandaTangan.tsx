@@ -88,8 +88,10 @@ function centralTarget(item: CentralSignature): string {
       return "/penugasan";
     case "action_plan":
       return "/findings";
+    case "laporan":
+      return "/laporan";
     default:
-      return "/report-format";
+      return "/tanda-tangan";
   }
 }
 

@@ -671,7 +671,7 @@ async function signatureLink(db: D1Database, entityType: string, entityId: strin
     case "laporan": {
       const archived = await db.prepare("SELECT id FROM audit_documents WHERE id = ?").bind(entityId).first();
       if (archived) return `/laporan?doc=${encodeURIComponent(entityId)}`;
-      return "/report-format";
+      return `/laporan/${encodeURIComponent(entityId)}?tab=penandatangan`;
     }
     case "berita_acara":
       return `/laporan?doc=${encodeURIComponent(entityId)}`;
