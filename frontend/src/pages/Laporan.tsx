@@ -91,7 +91,7 @@ export default function Laporan({ user }: { user: User }) {
     setDocBusy(true);
     try {
       await api(`/api/reports/documents/${docDeleteTarget.id}`, { method: "DELETE" });
-      notify.success("Dokumen dihapus");
+      notify.success("Dokumen diarsipkan");
       setDocDeleteTarget(null);
       await loadDocuments();
     } catch (e) {
@@ -240,7 +240,7 @@ export default function Laporan({ user }: { user: User }) {
                         TTD
                       </button>
                       <button type="button" className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-red-700 hover:bg-red-50 lg:min-h-[32px]" onClick={() => setDocDeleteTarget(doc)}>
-                        Hapus
+                        Arsipkan
                       </button>
                     </td>
                   </tr>
@@ -340,9 +340,9 @@ export default function Laporan({ user }: { user: User }) {
 
       <ConfirmDialog
         open={docDeleteTarget !== null}
-        title="Hapus Dokumen Tersimpan"
-        message={docDeleteTarget ? `Hapus dokumen "${docDeleteTarget.title}" dari arsip? Tindakan ini tidak dapat dibatalkan.` : ""}
-        confirmLabel="Ya, Hapus"
+        title="Arsipkan Dokumen Tersimpan"
+        message={docDeleteTarget ? `Arsipkan dokumen "${docDeleteTarget.title}"? Dokumen dan isinya tetap tersimpan untuk retensi audit.` : ""}
+        confirmLabel="Ya, Arsipkan"
         tone="danger"
         busy={docBusy}
         onCancel={() => { if (!docBusy) setDocDeleteTarget(null); }}

@@ -28,7 +28,7 @@ app.get("/documents", async (c) => {
   const user = c.get("user");
   const assignmentId = c.req.query("assignment_id") || "";
   const docType = c.req.query("doc_type") || "";
-  const where: string[] = [demoCreatorCondition("d.created_by", user)];
+  const where: string[] = [demoCreatorCondition("d.created_by", user), "d.deleted_at IS NULL"];
   const binds: unknown[] = [];
   if (assignmentId) { where.push("d.assignment_id = ?"); binds.push(assignmentId); }
   if (docType) {
@@ -50,7 +50,7 @@ app.get("/documents", async (c) => {
 app.get("/documents/:id", async (c) => {
   const row = await c.env.DB.prepare(
     `SELECT d.*, u.is_demo AS creator_is_demo FROM audit_documents d
-     LEFT JOIN users u ON u.id = d.created_by WHERE d.id = ?`
+     LEFT JOIN users u ON u.id = d.created_by WHERE d.id = ? AND d.deleted_at IS NULL`
   ).bind(c.req.param("id")).first<any>();
   if (!row) return c.json({ message: "Dokumen tidak ditemukan" }, 404);
   if (!canAccessCreatorWorld(c.get("user"), row.creator_is_demo)) return c.json({ message: "Dokumen tidak ditemukan" }, 404);
@@ -69,7 +69,7 @@ app.post("/documents", allow("Admin", "Auditor"), async (c) => {
   if (content.length > 200000) return c.json({ message: "Isi dokumen terlalu panjang" }, 400);
   const assignmentId = body.assignment_id ? String(body.assignment_id) : null;
   if (assignmentId) {
-    const exists = await c.env.DB.prepare("SELECT id FROM audit_assignments WHERE id = ?").bind(assignmentId).first();
+    const exists = await c.env.DB.prepare("SELECT id FROM audit_assignments WHERE id = ? AND deleted_at IS NULL").bind(assignmentId).first();
     if (!exists) return c.json({ message: "Penugasan audit tidak ditemukan" }, 400);
   }
   const meta = body.meta && typeof body.meta === "object" ? JSON.stringify(body.meta).slice(0, 20000) : null;
@@ -85,16 +85,23 @@ app.post("/documents", allow("Admin", "Auditor"), async (c) => {
 
 app.delete("/documents/:id", allow("Admin", "Auditor"), async (c) => {
   const user = c.get("user");
+  const role = canonicalRole(user);
+  if (role !== "manager" && role !== "supervisor") {
+    return c.json({ message: "Hanya Manager atau Supervisor yang dapat mengarsipkan dokumen" }, 403);
+  }
   const id = c.req.param("id");
   const existing = await c.env.DB.prepare(
     `SELECT d.title, u.is_demo AS creator_is_demo FROM audit_documents d
-     LEFT JOIN users u ON u.id = d.created_by WHERE d.id = ?`
+     LEFT JOIN users u ON u.id = d.created_by WHERE d.id = ? AND d.deleted_at IS NULL`
   ).bind(id).first<{ title: string; creator_is_demo: number | null }>();
   if (!existing) return c.json({ message: "Dokumen tidak ditemukan" }, 404);
   if (!canAccessCreatorWorld(user, existing.creator_is_demo)) return c.json({ message: "Dokumen tidak ditemukan" }, 404);
-  await c.env.DB.prepare("DELETE FROM audit_documents WHERE id = ?").bind(id).run();
-  await writeLog(c.env.DB, user, "DOCUMENT_DELETED", `Menghapus dokumen tersimpan: ${existing.title}`);
-  return c.json({ message: "Dokumen berhasil dihapus" });
+  const body = await c.req.json<any>().catch(() => ({}));
+  const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0, 500) : "";
+  await c.env.DB.prepare("UPDATE audit_documents SET deleted_at = ?, deleted_by = ?, deleted_reason = ? WHERE id = ?")
+    .bind(new Date().toISOString(), user.id, reason || null, id).run();
+  await writeLog(c.env.DB, user, "DOCUMENT_ARCHIVED", `Mengarsipkan dokumen tersimpan: ${existing.title}${reason ? ` — alasan: ${reason}` : ""}`);
+  return c.json({ message: "Dokumen diarsipkan" });
 });
 
 export default app;

@@ -624,7 +624,7 @@ app.post("/", async (c) => {
   let assignmentId: string | null = null;
   if (assignmentIdRaw) {
     const assignment = await c.env.DB.prepare(
-      `SELECT id FROM audit_assignments WHERE id = ? AND ${demoCreatorCondition("created_by", user)}`
+      `SELECT id FROM audit_assignments WHERE id = ? AND deleted_at IS NULL AND ${demoCreatorCondition("created_by", user)}`
     ).bind(assignmentIdRaw).first();
     if (!assignment) return c.json({ message: "Penugasan audit terkait tidak ditemukan" }, 400);
     assignmentId = assignmentIdRaw;

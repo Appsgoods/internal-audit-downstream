@@ -119,7 +119,33 @@ export default function Dashboard({ user }: { user: User }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (loading) return <SkeletonDashboard />;
+  const headerSection = (
+      <section className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <h2 className="text-xl font-semibold leading-tight tracking-tight text-slate-900 dark:text-white sm:text-2xl">
+            Selamat datang, <span className="text-brand dark:text-teal-300">{user.nama.split(" ")[0]}</span>
+          </h2>
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+            Ringkasan kondisi tindak lanjut audit. Klik kartu atau baris untuk langsung membuka data terkait.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          {user.role !== "PIC" ? (
+            <Link to="/findings?new=1" className="btn-primary px-4"><AppIcon name="plus" className="h-4 w-4" />Temuan Baru</Link>
+          ) : (
+            <Link to="/findings?due=overdue" className="btn-primary px-4"><AppIcon name="alert" className="h-4 w-4" />Tugas Terlambat Saya</Link>
+          )}
+          {user.role !== "PIC" && (
+            <Link to="/findings/import" className="btn-secondary px-4"><AppIcon name="upload" className="h-4 w-4" />Import Temuan</Link>
+          )}
+          <button type="button" onClick={() => setShowCustomize((v) => !v)} aria-expanded={showCustomize} aria-controls="dashboard-customize-panel" className="btn-secondary px-4">
+            <AppIcon name="sliders" className="h-4 w-4" /> Atur Tampilan
+          </button>
+        </div>
+      </section>
+  );
+
+  if (loading) return <div className="dashboard-root space-y-4">{headerSection}<SkeletonDashboard /></div>;
   if (error) return <ErrorState message={error} onRetry={load} />;
   if (!data) return null;
   const monthlyCutoff = data.monthly_cutoff || [];
@@ -161,30 +187,7 @@ export default function Dashboard({ user }: { user: User }) {
 
   return (
     <div className="dashboard-root space-y-4">
-      {/* Header halaman — ringkas, langsung ke data */}
-      <section className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <h2 className="text-xl font-semibold leading-tight tracking-tight text-slate-900 dark:text-white sm:text-2xl">
-            Selamat datang, <span className="text-brand dark:text-teal-300">{user.nama.split(" ")[0]}</span>
-          </h2>
-          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-            Ringkasan kondisi tindak lanjut audit. Klik kartu atau baris untuk langsung membuka data terkait.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 print:hidden">
-          {user.role !== "PIC" ? (
-            <Link to="/findings?new=1" className="btn-primary px-4"><AppIcon name="plus" className="h-4 w-4" />Temuan Baru</Link>
-          ) : (
-            <Link to="/findings?due=overdue" className="btn-primary px-4"><AppIcon name="alert" className="h-4 w-4" />Tugas Terlambat Saya</Link>
-          )}
-          {user.role !== "PIC" && (
-            <Link to="/findings/import" className="btn-secondary px-4"><AppIcon name="upload" className="h-4 w-4" />Import Temuan</Link>
-          )}
-          <button type="button" onClick={() => setShowCustomize((v) => !v)} aria-expanded={showCustomize} aria-controls="dashboard-customize-panel" className="btn-secondary px-4">
-            <AppIcon name="sliders" className="h-4 w-4" /> Atur Tampilan
-          </button>
-        </div>
-      </section>
+      {headerSection}
 
       {/* Panel selalu ada di DOM agar aria-controls="dashboard-customize-panel" valid. */}
       <section id="dashboard-customize-panel" hidden={!showCustomize} aria-hidden={!showCustomize} className="glass-panel rounded-xl p-5 print:hidden max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-[95] max-sm:max-h-[80vh] max-sm:overflow-y-auto max-sm:rounded-b-none max-sm:rounded-t-2xl" aria-label="Atur tampilan dashboard">

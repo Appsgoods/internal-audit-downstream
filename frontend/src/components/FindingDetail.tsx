@@ -5,7 +5,7 @@ import { waktuRelatif } from "../lib/format";
 import { useFocusTrap } from "../lib/focusTrap";
 import { usePicPresence } from "../lib/presence";
 import { emitNotificationsChanged, notify } from "../lib/toast";
-import { canAuditContent, isManagerUser, isReadOnly, isSupervisorUser } from "../lib/roles";
+import { CANONICAL_ROLE_LABELS, canAuditContent, canonicalRole, isManagerUser, isReadOnly, isSupervisorUser } from "../lib/roles";
 import { compressImageFile } from "../lib/imageCompress";
 import type { ActionPlan, Comment, Finding, FindingVersion, User, VersionChange } from "../types";
 import ConfirmDialog from "./ConfirmDialog";
@@ -1419,7 +1419,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                         <div className={`min-w-0 max-w-[85%] rounded-2xl px-3.5 py-2.5 ${c.user_id === user.id ? "rounded-tr-md bg-brand text-white" : "rounded-tl-md bg-slate-100 text-slate-800"}`}>
                           <div className="mb-0.5 flex flex-wrap items-center gap-2">
                             <span className={`text-xs font-semibold ${c.user_id === user.id ? "text-white" : "text-slate-700"}`}>{c.nama}</span>
-                            <span className={`text-[10px] font-medium uppercase tracking-wide ${c.user_id === user.id ? "text-white/70" : "text-slate-500"}`}>{c.role}</span>
+                            <span className={`text-[10px] font-medium uppercase tracking-wide ${c.user_id === user.id ? "text-white/70" : "text-slate-500"}`}>{CANONICAL_ROLE_LABELS[canonicalRole({ role: c.role, job_level: c.job_level, canonical_role: c.canonical_role })]}</span>
                             <span className={`ml-auto text-[10px] ${c.user_id === user.id ? "text-white/70" : "text-slate-500"}`} title={fmtDate(c.created_at)}>{waktuRelatif(c.created_at)}</span>
                           </div>
                           <p className={`whitespace-pre-wrap break-words text-sm leading-relaxed ${c.user_id === user.id ? "text-white" : "text-slate-700"}`}>{c.content}</p>

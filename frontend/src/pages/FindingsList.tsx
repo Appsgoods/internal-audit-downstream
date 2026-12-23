@@ -160,7 +160,8 @@ export default function FindingsList({ user }: { user: User }) {
   }
   
   const [showArchived, setShowArchived] = useState(false);
-  const [showDemo, setShowDemo] = useState(false);
+  // Data demo hanya untuk akun demo (otomatis dari server); toggle produksi dihapus.
+  const [showDemo] = useState(false);
   // Tampilan daftar: Tabel (default), Kanban per status, atau Ringkas padat.
   const [viewMode, setViewMode] = useState<"table" | "kanban" | "compact">(() => {
     try {
@@ -564,7 +565,7 @@ export default function FindingsList({ user }: { user: User }) {
           <h2 className="text-xl font-semibold tracking-tight text-slate-900">{showArchived ? "Arsip Temuan" : "Daftar Temuan"}</h2>
           <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-600">
             {showArchived
-              ? "Temuan yang diarsipkan. Super Admin dapat memulihkannya kapan pun."
+              ? "Temuan yang diarsipkan. Supervisor/Manager dapat memulihkannya kapan pun."
               : "Kelola temuan, action plan, bukti, dan diskusi. Klik Detail untuk membuka kertas kerja lengkap."}
           </p>
         </div>
@@ -628,12 +629,6 @@ export default function FindingsList({ user }: { user: User }) {
           <button type="button" onClick={() => setShowColPanel((v) => !v)} aria-expanded={showColPanel} aria-controls="findings-col-panel" className="btn-secondary">
             <AppIcon name="sliders" className="h-4 w-4" /> Atur Kolom
           </button>
-          {isSuperAdmin && !showArchived && (
-            <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border border-slate-900/10 bg-surface px-3 text-sm font-semibold text-slate-700">
-              <input type="checkbox" className="h-4 w-4 accent-teal-700" checked={showDemo} onChange={(e) => { setShowDemo(e.target.checked); setPage(1); }} />
-              Tampilkan Data Demo
-            </label>
-          )}
           {canViewArchived && (
             <button
               onClick={() => {
@@ -677,7 +672,7 @@ export default function FindingsList({ user }: { user: User }) {
       {(canDelete || (showArchived && canViewArchived)) && selectedIds.size > 0 && (
         <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-xl border-teal-200 p-4" role="region" aria-label="Aksi temuan terpilih">
           <p className="text-sm font-bold text-slate-900">
-            {selectedIds.size} temuan terpilih <span className="font-normal text-slate-500">(halaman ini, Super Admin)</span>
+            {selectedIds.size} temuan terpilih <span className="font-normal text-slate-500">(halaman ini)</span>
           </p>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setSelectedIds(new Set())} className="btn-secondary px-4">
@@ -699,7 +694,7 @@ export default function FindingsList({ user }: { user: User }) {
       {showColPanel && (
         <section id="findings-col-panel" className="glass-panel rounded-xl p-4" aria-label="Atur kolom tabel temuan">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-slate-900">Atur Kolom Tabel (Super Admin)</h3>
+            <h3 className="text-sm font-bold text-slate-900">Atur Kolom Tabel</h3>
             <button
               type="button"
               onClick={resetCols}

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Layout from "./components/Layout";
 import ToastHost from "./components/ToastHost";
 import Login from "./pages/Login";
@@ -59,6 +59,7 @@ export default function App() {
 }
 
 function AppShell() {
+  const location = useLocation();
   const { branding, logoUrl, initials } = useBranding();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -141,11 +142,11 @@ function AppShell() {
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [userId]);
+  }, [userId, location.pathname]);
 
-  // Denyut kehadiran (status online): kirim tiap 30 detik selama sesi login
-  // agar PIC lain/Admin dapat melihat siapa yang sedang aktif. Berhenti ikut
-  // sesi (logout/tab ditutup) — pengguna terdeteksi offline setelah 90 detik.
+  // Denyut kehadiran (status online): kirim tiap 5 menit, saat tab kembali
+  // terlihat, dan saat berpindah halaman. Menghemat rows write D1; pengguna
+  // terdeteksi offline setelah 6 menit tanpa denyut.
   useEffect(() => {
     if (!userId) return;
     let active = true;
@@ -158,7 +159,7 @@ function AppShell() {
       }
     }
     if (active) void heartbeat();
-    const timer = window.setInterval(() => { void heartbeat(); }, 30000);
+    const timer = window.setInterval(() => { void heartbeat(); }, 5 * 60 * 1000);
     const onVisible = () => { if (document.visibilityState === "visible") void heartbeat(); };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
@@ -168,7 +169,7 @@ function AppShell() {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onVisible);
     };
-  }, [userId]);
+  }, [userId, location.pathname]);
 
   function handleLogout() {
     setToken(null);

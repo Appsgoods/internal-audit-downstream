@@ -105,7 +105,7 @@ app.get("/context/:assignmentId", async (c) => {
   // Konteks report memuat seluruh temuan penugasan + tim: khusus peran yang
   // memang berhak melihat laporan (bukan PIC/auditee).
   const user = c.get("user");
-  if (user.role === "PIC") return c.json({ message: "Report Audit hanya untuk Auditor, Admin, dan Manajemen" }, 403);
+  if (user.role === "PIC") return c.json({ message: "Format Laporan Audit hanya untuk Auditor, Admin, dan Manajemen" }, 403);
   const assignmentId = c.req.param("assignmentId");
   const assignment = await c.env.DB.prepare(
     `SELECT a.*, u.nama AS auditor_nama, u.email AS auditor_email, u.jabatan AS auditor_jabatan,
@@ -113,7 +113,7 @@ app.get("/context/:assignmentId", async (c) => {
      FROM audit_assignments a
      JOIN users u ON u.id = a.auditor_id
      LEFT JOIN users cb ON cb.id = a.created_by
-     WHERE a.id = ? AND ${demoCreatorCondition("a.created_by", user)}`
+     WHERE a.id = ? AND a.deleted_at IS NULL AND ${demoCreatorCondition("a.created_by", user)}`
   ).bind(assignmentId).first<any>();
   if (!assignment) return c.json({ message: "Penugasan audit tidak ditemukan" }, 404);
 
@@ -317,7 +317,7 @@ function summarizeReport(row: ReportRow) {
 
 app.get("/reports", async (c) => {
   const user = c.get("user");
-  if (user.role === "PIC") return c.json({ message: "Report Audit hanya untuk Auditor, Admin, dan Manajemen" }, 403);
+  if (user.role === "PIC") return c.json({ message: "Format Laporan Audit hanya untuk Auditor, Admin, dan Manajemen" }, 403);
   const assignmentId = c.req.query("assignment_id") || "";
   const scope = demoCreatorCondition("created_by", user);
   const rows = assignmentId

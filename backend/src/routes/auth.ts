@@ -227,7 +227,7 @@ app.post("/presence", auth, async (c) => {
 });
 
 // Status online PIC yang aktif (untuk pemilih PIC & daftar pengguna).
-// Online = denyut terakhir kurang dari 90 detik yang lalu.
+// Online = denyut terakhir kurang dari 6 menit yang lalu (denyut dikirim tiap 5 menit).
 app.get("/presence", auth, async (c) => {
   const user = c.get("user");
   const rows = await c.env.DB.prepare(
@@ -244,7 +244,7 @@ app.get("/presence", auth, async (c) => {
       departemen: r.departemen,
       email: r.email,
       last_seen_at: r.last_seen_at,
-      online: Boolean(r.last_seen_at && now - Date.parse(r.last_seen_at) < 90_000),
+      online: Boolean(r.last_seen_at && now - Date.parse(r.last_seen_at) < 6 * 60_000),
     })),
   });
 });

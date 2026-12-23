@@ -108,7 +108,7 @@ async function loadDocument(db: D1Database, id: string): Promise<DocRow | null> 
   return db.prepare(
     `SELECT d.*, u.is_demo AS creator_is_demo
      FROM signature_documents d LEFT JOIN users u ON u.id = d.created_by
-     WHERE d.id = ?`
+     WHERE d.id = ? AND d.deleted_at IS NULL`
   ).bind(id).first<DocRow>();
 }
 
@@ -279,7 +279,7 @@ app.get("/documents", async (c) => {
       (SELECT s.sign_order FROM signature_signers s WHERE s.document_id = d.id AND s.user_id = ?) AS my_order,
       (SELECT MIN(s.sign_order) FROM signature_signers s WHERE s.document_id = d.id AND s.status = 'pending') AS next_order
     FROM signature_documents d LEFT JOIN users u ON u.id = d.created_by
-    WHERE ${where.join(" AND ")}
+    WHERE ${where.join(" AND ")} AND d.deleted_at IS NULL
     ORDER BY d.created_at DESC LIMIT 300`;
   const binds = isPic ? [user.id, user.id, user.id] : [user.id, user.id];
   const rows = await c.env.DB.prepare(sql).bind(...binds).all<any>();
@@ -435,26 +435,15 @@ app.delete("/documents/:id", allow("Admin"), async (c) => {
   const doc = await loadDocument(c.env.DB, c.req.param("id") ?? "");
   if (!doc) return c.json({ message: "Dokumen tanda tangan tidak ditemukan" }, 404);
   if (!canAccessCreatorWorld(user, doc.creator_is_demo)) return c.json({ message: "Akses ditolak" }, 403);
-  // Admin boleh menghapus permanen (bukan sekadar arsip), termasuk dokumen
-  // yang sudah bertanda tangan. Snapshot tanda tangan di R2 ikut dibersihkan;
-  // versi turunan tetap ada tetapi tautan induknya dilepas.
-  const signed = await c.env.DB.prepare(
-    "SELECT signature_key FROM signature_signers WHERE document_id = ? AND signature_key IS NOT NULL"
-  ).bind(doc.id).all<{ signature_key: string }>();
-  for (const row of signed.results ?? []) {
-    await c.env.EVIDENCE_BUCKET.delete(row.signature_key).catch((error) =>
-      console.error("Signature snapshot delete failed (cleanup manual bila perlu):", row.signature_key, error)
-    );
-  }
-  await c.env.DB.batch([
-    c.env.DB.prepare("UPDATE signature_documents SET parent_id = NULL WHERE parent_id = ?").bind(doc.id),
-    c.env.DB.prepare("DELETE FROM signature_events WHERE document_id = ?").bind(doc.id),
-    c.env.DB.prepare("DELETE FROM signature_signers WHERE document_id = ?").bind(doc.id),
-    c.env.DB.prepare("DELETE FROM signature_documents WHERE id = ?").bind(doc.id),
-  ]);
-  await writeLog(c.env.DB, user, "SIGNATURE_DOCUMENT_DELETED",
-    `Menghapus permanen dokumen tanda tangan: ${doc.title} (${doc.status}, ${(signed.results ?? []).length} snapshot tanda tangan dibersihkan)`);
-  return c.json({ message: "Dokumen tanda tangan dihapus permanen" });
+  // Soft-delete: dokumen, TTD, dan snapshot R2 tetap tersimpan untuk retensi.
+  const body = await c.req.json<any>().catch(() => ({}));
+  const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0, 500) : "";
+  await c.env.DB.prepare(
+    "UPDATE signature_documents SET deleted_at = ?, deleted_by = ?, deleted_reason = ?, updated_at = ? WHERE id = ?"
+  ).bind(new Date().toISOString(), user.id, reason || null, new Date().toISOString(), doc.id).run();
+  await writeLog(c.env.DB, user, "SIGNATURE_DOCUMENT_ARCHIVED",
+    `Mengarsipkan dokumen tanda tangan: ${doc.title} (${doc.status})${reason ? ` — alasan: ${reason}` : ""}`);
+  return c.json({ message: "Dokumen tanda tangan diarsipkan (data TTD tetap tersimpan)" });
 });
 
 // Menandatangani: hanya penandatangan yang sedang giliran, PIN diverifikasi

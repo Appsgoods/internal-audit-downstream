@@ -620,7 +620,7 @@ export default function TandaTangan({ user }: { user: User }) {
                 <button type="button" className="btn-secondary px-3" onClick={() => setReviseTarget(detail)}>Revisi (Versi Baru)</button>
               )}
               {user.role === "Admin" && (
-                <button type="button" className="btn-danger px-3" onClick={() => setDeleteTarget(detail)}>Hapus Permanen</button>
+                <button type="button" className="btn-danger px-3" onClick={() => setDeleteTarget(detail)}>Arsipkan</button>
               )}
               <button type="button" className="btn-ghost px-3" onClick={() => setDetail(null)}>Tutup</button>
             </div>
@@ -771,8 +771,8 @@ export default function TandaTangan({ user }: { user: User }) {
       />
       <ConfirmDialog
         open={deleteTarget !== null}
-        title="Hapus Permanen Dokumen Tanda Tangan"
-        message={deleteTarget ? `Hapus permanen "${deleteTarget.title}" beserta seluruh tanda tangan dan riwayatnya? Tindakan ini tidak dapat dibatalkan (bukan arsip).` : ""}
+        title="Arsipkan Dokumen Tanda Tangan"
+        message={deleteTarget ? `Arsipkan "${deleteTarget.title}"? Dokumen, tanda tangan, dan riwayatnya tetap tersimpan untuk retensi audit.` : ""}
         confirmLabel="Ya, Hapus"
         tone="danger"
         busy={deleteBusy}

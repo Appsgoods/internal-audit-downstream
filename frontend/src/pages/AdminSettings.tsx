@@ -9,7 +9,7 @@ import { Spinner } from "../components/icons";
 import { usePicPresence } from "../lib/presence";
 import BrandingSettings from "../components/BrandingSettings";
 import { useBranding } from "../lib/branding";
-import { effectiveRole } from "../lib/roles";
+import { CANONICAL_ROLE_LABELS, canonicalRole, isReadOnly } from "../lib/roles";
 import MasterData from "../components/MasterData";
 import { AuditorProfileCard, DemoModeCard, PicImportCard, ResetDataCard, RestoreBackupCard } from "../components/AdminPortableCards";
 import { MenuPermissionCard, WorkflowRulesCard } from "../components/AdminAccessCards";
@@ -609,7 +609,7 @@ export default function AdminSettings({ user }: { user: User }) {
                         </td>
                         <td className="px-4 py-3 text-slate-600">{u.email}</td>
                         <td className="px-4 py-3">
-                          <StatusPill text={effectiveRole(u)} kind="role" />
+                          <StatusPill text={isReadOnly(u) ? "Manajemen" : CANONICAL_ROLE_LABELS[canonicalRole(u)]} kind="role" />
                         </td>
                         <td className="px-4 py-3">
                           <span className={`px-2.5 py-1 rounded-full text-xs font-bold border ${

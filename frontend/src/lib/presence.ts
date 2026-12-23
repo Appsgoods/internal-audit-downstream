@@ -11,7 +11,7 @@ export type PicPresence = {
 };
 
 /**
- * Status online PIC (denyut terakhir < 90 detik). Dimuat ulang tiap 30 detik
+ * Status online PIC (denyut terakhir < 6 menit). Dimuat ulang tiap 5 menit
  * selama tab terlihat. `loaded` menandai data pertama berhasil dimuat agar
  * label pemilih tidak berkedip "Offline" sebelum data tiba.
  */
@@ -34,7 +34,7 @@ export function usePicPresence(enabled = true) {
       }
     }
     void load();
-    const timer = window.setInterval(() => { void load(); }, 30000);
+    const timer = window.setInterval(() => { void load(); }, 5 * 60 * 1000);
     const onVisible = () => { if (document.visibilityState === "visible") void load(); };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);

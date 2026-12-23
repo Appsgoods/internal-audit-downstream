@@ -604,9 +604,9 @@ export default function Penugasan({ user }: { user: User }) {
 
       <ConfirmDialog
         open={deleteTarget !== null}
-        title="Hapus Penugasan"
-        message={deleteTarget ? `Hapus penugasan "${deleteTarget.nomor_surat}: ${deleteTarget.judul}" beserta program dan checklistnya?` : ""}
-        confirmLabel="Ya, Hapus"
+        title="Arsipkan Penugasan"
+        message={deleteTarget ? `Arsipkan penugasan "${deleteTarget.nomor_surat}: ${deleteTarget.judul}"? Program, checklist, dan tim tetap tersimpan untuk retensi audit.` : ""}
+        confirmLabel="Ya, Arsipkan"
         tone="danger"
         busy={deleting}
         onCancel={() => { if (!deleting) setDeleteTarget(null); }}

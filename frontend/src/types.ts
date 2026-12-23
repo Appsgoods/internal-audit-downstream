@@ -202,10 +202,13 @@ export type Comment = {
   user_id: string;
   nama: string;
   role: Role;
+  job_level?: string | null;
+  canonical_role?: string | null;
   content: string;
   created_at: string;
   edited_at?: string | null;
   action_plan_name?: string | null;
+  parent_id?: string | null;
 };
 
 export type EvidenceFile = {

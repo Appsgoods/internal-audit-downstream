@@ -246,7 +246,7 @@ app.get("/assignments", async (c) => {
      FROM audit_assignments a
      JOIN users u ON u.id = a.auditor_id
      LEFT JOIN audit_pkpt p ON p.id = a.pkpt_id
-     WHERE ${demoCreatorCondition("a.created_by", c.get("user"))}
+     WHERE a.deleted_at IS NULL AND ${demoCreatorCondition("a.created_by", c.get("user"))}
      ORDER BY a.created_at DESC LIMIT 500`
   ).all();
   return c.json({ data: rows.results });
@@ -393,32 +393,32 @@ app.put("/assignments/:id", writeRoles, async (c) => {
 
 app.delete("/assignments/:id", writeRoles, async (c) => {
   const user = c.get("user");
+  const role = canonicalRole(user);
+  if (role !== "manager" && role !== "supervisor") {
+    return c.json({ message: "Hanya Manager atau Supervisor yang dapat mengarsipkan penugasan" }, 403);
+  }
   const id = c.req.param("id");
-  const existing = await c.env.DB.prepare("SELECT nomor_surat, judul FROM audit_assignments WHERE id = ?")
+  const existing = await c.env.DB.prepare("SELECT nomor_surat, judul FROM audit_assignments WHERE id = ? AND deleted_at IS NULL")
     .bind(id).first<{ nomor_surat: string; judul: string }>();
   if (!existing) return c.json({ message: "Penugasan audit tidak ditemukan" }, 404);
-  const used = await c.env.DB.prepare("SELECT COUNT(*) AS c FROM findings WHERE assignment_id = ?").bind(id).first<{ c: number }>();
+  const used = await c.env.DB.prepare("SELECT COUNT(*) AS c FROM findings WHERE assignment_id = ? AND archived_at IS NULL").bind(id).first<{ c: number }>();
   if ((used?.c ?? 0) > 0) {
-    return c.json({ message: "Penugasan sudah memiliki temuan terkait. Ubah statusnya menjadi Dibatalkan/Selesai." }, 409);
+    return c.json({ message: "Penugasan masih memiliki temuan aktif. Selesaikan/arsipkan temuannya terlebih dahulu." }, 409);
   }
-  await c.env.DB.batch([
-    c.env.DB.prepare("DELETE FROM audit_checklist_items WHERE program_id IN (SELECT id FROM audit_programs WHERE assignment_id = ?)").bind(id),
-    c.env.DB.prepare("DELETE FROM audit_programs WHERE assignment_id = ?").bind(id),
-    c.env.DB.prepare("DELETE FROM audit_assignment_auditors WHERE assignment_id = ?").bind(id),
-    // Dokumen arsip tidak ikut terhapus, tetapi tautan penugasannya
-    // dilepas agar foreign key tidak menggagalkan penghapusan.
-    c.env.DB.prepare("UPDATE audit_documents SET assignment_id = NULL WHERE assignment_id = ?").bind(id),
-    c.env.DB.prepare("DELETE FROM audit_assignments WHERE id = ?").bind(id),
-  ]);
-  await writeLog(c.env.DB, user, "ASSIGNMENT_DELETE", `Menghapus penugasan ${existing.nomor_surat}: ${existing.judul}`);
-  return c.json({ message: "Penugasan berhasil dihapus" });
+  // Soft-delete: program, checklist, tim, dan dokumen tetap tersimpan untuk retensi.
+  const body = await c.req.json<any>().catch(() => ({}));
+  const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0, 500) : "";
+  await c.env.DB.prepare("UPDATE audit_assignments SET deleted_at = ?, deleted_by = ?, deleted_reason = ?, updated_at = ? WHERE id = ?")
+    .bind(new Date().toISOString(), user.id, reason || null, new Date().toISOString(), id).run();
+  await writeLog(c.env.DB, user, "ASSIGNMENT_ARCHIVED", `Mengarsipkan penugasan ${existing.nomor_surat}: ${existing.judul}${reason ? ` — alasan: ${reason}` : ""}`);
+  return c.json({ message: "Penugasan diarsipkan" });
 });
 
 // --- Program Audit & Checklist (dari template) ---
 app.get("/assignments/:id/programs", async (c) => {
   const assignmentId = c.req.param("id");
   const assignment = await c.env.DB.prepare(
-    `SELECT id FROM audit_assignments WHERE id = ? AND ${demoCreatorCondition("created_by", c.get("user"))}`
+    `SELECT id FROM audit_assignments WHERE id = ? AND deleted_at IS NULL AND ${demoCreatorCondition("created_by", c.get("user"))}`
   ).bind(assignmentId).first();
   if (!assignment) return c.json({ message: "Penugasan audit tidak ditemukan" }, 404);
   const programs = await c.env.DB.prepare(
