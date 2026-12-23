@@ -235,6 +235,37 @@ export default function TandaTangan({ user }: { user: User }) {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  // Template yang relevan per jenis dokumen (jangan campur program/checklist).
+  const TEMPLATE_KINDS: Record<string, string[]> = {
+    surat_tugas: ["surat_tugas"],
+    berita_acara: ["berita_acara", "laporan"],
+    tanggapan_manajemen: ["berita_acara", "laporan"],
+    lha: ["laporan"],
+  };
+  const eligibleTemplates = templates.filter(
+    (tpl) => tpl.is_active === 1 && (TEMPLATE_KINDS[docType] ?? []).includes(tpl.kind)
+  );
+
+  function renderTemplateContent(konten: string, assignmentOverride?: string): string {
+    const assignment = assignments.find((a) => a.id === (assignmentOverride ?? assignmentId));
+    const vars: Record<string, string> = {
+      perusahaan: branding.company_name || branding.app_name,
+      kota: branding.company_city || "",
+      nomor_surat: assignment?.nomor_surat ?? "",
+      judul: assignment?.judul ?? "",
+      area_audit: assignment?.area_audit ?? "",
+      tanggal_mulai: assignment?.tanggal_mulai ?? "",
+      tanggal_selesai: assignment?.tanggal_selesai ?? "",
+      auditor: assignment?.auditor_nama ?? "",
+      tim: assignment?.team_nama ?? "",
+      pkpt: assignment?.pkpt_nama ?? "",
+      tanggal: new Date().toISOString().slice(0, 10),
+    };
+    return konten.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (match, key: string) =>
+      Object.prototype.hasOwnProperty.call(vars, key) ? vars[key] : match
+    );
+  }
+
   function applyTemplate(tid: string) {
     setTemplateId(tid);
     const tpl = templates.find((t) => t.id === tid);
@@ -245,7 +276,21 @@ export default function TandaTangan({ user }: { user: User }) {
     } catch {
       /* template tanpa slot penandatangan */
     }
-    if (!content.trim()) setContent(tpl.konten);
+    // Selalu sinkronkan isi dengan template terpilih + data penugasan aktif.
+    setContent(renderTemplateContent(tpl.konten));
+    if (!title.trim()) {
+      const assignment = assignments.find((a) => a.id === assignmentId);
+      setTitle(`${DOC_TYPE_LABELS[docType] || docType}${assignment ? ` ${assignment.nomor_surat}` : ""}`);
+    }
+    if (content.trim()) notify.info("Isi dokumen diperbarui dari template.");
+  }
+
+  function changeAssignment(id: string) {
+    setAssignmentId(id);
+    const tpl = templates.find((t) => t.id === templateId);
+    if (tpl) setContent(renderTemplateContent(tpl.konten, id));
+    const assignment = assignments.find((a) => a.id === id);
+    if (assignment && !title.trim()) setTitle(`${DOC_TYPE_LABELS[docType] || docType} ${assignment.nomor_surat}`);
   }
 
   async function submitForm(e: FormEvent) {
@@ -436,7 +481,7 @@ export default function TandaTangan({ user }: { user: User }) {
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <label htmlFor="sig-type" className="field-label">Jenis Dokumen *</label>
-                <select id="sig-type" className="field select-chevron" value={docType} onChange={(e) => setDocType(e.target.value)}>
+                <select id="sig-type" className="field select-chevron" value={docType} onChange={(e) => { setDocType(e.target.value); setTemplateId(""); }}>
                   {DOC_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
                 </select>
               </div>
@@ -446,7 +491,7 @@ export default function TandaTangan({ user }: { user: User }) {
               </div>
               <div>
                 <label htmlFor="sig-assignment" className="field-label">Terkait Penugasan</label>
-                <select id="sig-assignment" className="field select-chevron" value={assignmentId} onChange={(e) => setAssignmentId(e.target.value)}>
+                <select id="sig-assignment" className="field select-chevron" value={assignmentId} onChange={(e) => changeAssignment(e.target.value)}>
                   <option value="">— Tidak terkait —</option>
                   {assignments.map((a) => <option key={a.id} value={a.id}>{a.nomor_surat} — {a.judul}</option>)}
                 </select>
@@ -455,7 +500,7 @@ export default function TandaTangan({ user }: { user: User }) {
                 <label htmlFor="sig-template" className="field-label">Template (slot penandatangan)</label>
                 <select id="sig-template" className="field select-chevron" value={templateId} onChange={(e) => applyTemplate(e.target.value)}>
                   <option value="">— Tanpa template —</option>
-                  {templates.filter((t) => t.is_active === 1).map((t) => <option key={t.id} value={t.id}>{t.nama}</option>)}
+                  {eligibleTemplates.map((t) => <option key={t.id} value={t.id}>{t.nama}</option>)}
                 </select>
               </div>
               <div className="lg:col-span-2">
