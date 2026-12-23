@@ -1220,7 +1220,7 @@ export default function LaporanDetail({ user }: { user: User }) {
         </div>
       )}
 
-      <section className="space-y-3" aria-label="Section laporan">
+      <section hidden={tab !== "konten"} aria-hidden={tab !== "konten"} className="space-y-3" aria-label="Section laporan">
         {displaySectionKeys.map((key) => {
           const meta = sectionByKey.get(key);
           const lockedByOther = Boolean(meta?.lock_user_id && meta.lock_user_id !== user.id && meta.lock_expires_at && Date.parse(meta.lock_expires_at) > nowMs);

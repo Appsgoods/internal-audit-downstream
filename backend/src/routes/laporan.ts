@@ -1000,7 +1000,7 @@ app.put("/signature-slots", async (c) => {
     if (!["4col", "2x2", "memo"].includes(layout)) return c.json({ message: "Layout TTD tidak valid" }, 400);
     const label = typeof raw.label === "string" ? raw.label.trim().slice(0, 120) : "";
     if (!label) return c.json({ message: "Label slot wajib diisi" }, 400);
-    const columnSpan = Number(raw.column_span ?? 4);
+    const columnSpan = Number(raw.column_span ?? 1);
     if (!Number.isInteger(columnSpan) || columnSpan < 1 || columnSpan > 4) {
       return c.json({ message: "Lebar kolom TTD harus 1–4" }, 400);
     }

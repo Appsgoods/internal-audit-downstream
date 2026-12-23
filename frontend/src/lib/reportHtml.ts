@@ -182,7 +182,7 @@ function managerSignatureBlock(ctx: ReportContext, kotaTanggal: string): string 
     <p>${esc(kotaTanggal)}</p>
     <p class="sig-role">Manager Audit</p>
     ${sig?.status !== "signed" ? `<div class="sig-stamp">${sig?.status === "rejected" ? "DITOLAK" : "BELUM DITANDATANGANI"}</div>` : ""}
-    <div class="sig-space${sig?.signature_image ? " sig-signed" : ""}" style="height:${Math.min(40, Math.max(15, Number(ctx.signature_layout?.approved?.signature_height_mm) || 25))}mm;max-width:${Math.min(80, Math.max(20, Number(ctx.signature_layout?.approved?.signature_width_mm) || 60))}mm;margin-left:auto" aria-label="Ruang tanda tangan Manager">${sig?.signature_image ? `<img src="${esc(sig.signature_image)}" alt="Tanda tangan ${esc(sig.signer_name)}" />` : ""}</div>
+    <div class="sig-space${sig?.signature_image ? " sig-signed" : ""}" style="height:${Math.min(40, Math.max(15, Number(ctx.signature_layout?.approved?.signature_height_mm) || 25))}mm;max-width:${Math.min(80, Math.max(20, Number(ctx.signature_layout?.approved?.signature_width_mm) || 60))}mm;margin-left:auto;margin-right:auto" aria-label="Ruang tanda tangan Manager">${sig?.signature_image ? `<img src="${esc(sig.signature_image)}" alt="Tanda tangan ${esc(sig.signer_name)}" />` : ""}</div>
     <p class="sig-name">${esc(sig?.signer_name || "……………………………")}</p>
     <p class="sig-title">${esc(sig?.signer_role || "Manager Audit")}</p>
     <p class="sig-meta">${esc(status)}${sig?.signed_at ? ` · ${esc(formatTanggalId(sig.signed_at))}` : ""}${sig?.signature_method ? ` · ${esc(signatureMethodLabel(sig.signature_method))}` : ""}</p>
@@ -296,6 +296,7 @@ function coverPage(ctx: ReportContext, opts: ReportOptions, page: number, total:
         <path d="M20 55 L60 15 L100 55" fill="none" stroke="#99f6e4" stroke-width="3"></path>
         <circle cx="150" cy="30" r="14" fill="none" stroke="#ccfbf1" stroke-width="3"></circle>
         <path d="M170 55 L200 15 L230 55" fill="none" stroke="#5eead4" stroke-width="3"></path>
+        <text x="120" y="42" text-anchor="middle" font-family="Tahoma, Arial, sans-serif" font-size="18" font-weight="bold" fill="#ffffff" opacity="0.92" letter-spacing="5">COVER</text>
       </svg>
       ${ctx.branding.logo_url ? `<img class="cover-logo" src="${esc(ctx.branding.logo_url)}" alt="Logo" />` : ""}
       <p class="cover-company">${esc(ctx.branding.company_name)}</p>
@@ -486,7 +487,6 @@ function findingBlock(ctx: ReportContext, finding: ReportFinding, index: number)
     ${subHtml}
     ${dataTableHtml(finding.data_table, finding.sumber_data)}
     ${photoGridHtml(finding.foto, finding.sumber_foto)}
-    ${confirmationHtml || `<p class="label-line">Hasil Konfirmasi :</p><p>Belum ada hasil konfirmasi.</p>`}
     <p class="label-line">${esc(t.faktor_label)}</p>
     ${penyebab.length ? bulleted(penyebab) : "<p>-</p>"}
     <p class="label-line">${esc(t.indikasi_label)}</p>
@@ -502,6 +502,7 @@ function findingBlock(ctx: ReportContext, finding: ReportFinding, index: number)
         <tbody>${actionRows}</tbody>
       </table>` : `<p>-</p>`}
     ${customLinesHtml}
+    ${confirmationHtml || `<p class="label-line">Hasil Konfirmasi :</p><p>Belum ada hasil konfirmasi.</p>`}
   </div>`;
 }
 
@@ -546,11 +547,16 @@ function signaturePage(ctx: ReportContext, opts: ReportOptions, page: number, to
     slots = slots.map((slot) => ({ ...slot, status: "pending" }));
   }
   // Susun baris TTD menghormati column_span (maks 4 kolom per baris).
+  // Bila semua slot memakai span penuh (default lama 4), paksa 4 kolom
+  // berdampingan agar lembar TTD tidak menumpuk ke bawah.
+  const rawSpan = (slot: Slot) => Math.min(4, Math.max(1, Number(ctx.signature_layout?.[slot.slot ?? ""]?.column_span) || 1));
+  const anyNarrow = slots.some((slot) => rawSpan(slot) < 4);
+  const effectiveSpan = (slot: Slot) => (anyNarrow ? rawSpan(slot) : 1);
   const rows: Slot[][] = [];
   let currentRow: Slot[] = [];
   let usedColumns = 0;
   for (const slot of slots) {
-    const span = Math.min(4, Math.max(1, Number(ctx.signature_layout?.[slot.slot ?? ""]?.column_span) || 4));
+    const span = effectiveSpan(slot);
     if (currentRow.length && usedColumns + span > 4) {
       rows.push(currentRow);
       currentRow = [];
@@ -563,7 +569,7 @@ function signaturePage(ctx: ReportContext, opts: ReportOptions, page: number, to
   const cells = rows.map((row) => `<tr>${row.map((slot) => {
     const status = signatureStatusLabel(slot.status);
     const layout = ctx.signature_layout?.[slot.slot ?? ""] ?? {};
-    const span = Math.min(4, Math.max(1, Number(layout.column_span) || 4));
+    const span = effectiveSpan(slot);
     const widthPct = Math.round((span / 4) * 100);
     const align = layout.alignment === "left" || layout.alignment === "right" ? layout.alignment : "center";
     const boxStyle = `height:${Math.min(40, Math.max(15, Number(layout.signature_height_mm) || 25))}mm;max-width:${Math.min(80, Math.max(20, Number(layout.signature_width_mm) || 60))}mm;margin-left:${align === "left" ? "0" : align === "right" ? "auto" : "auto"};margin-right:${align === "right" ? "0" : align === "left" ? "auto" : "auto"};`;
@@ -724,7 +730,7 @@ export const REPORT_CSS = `
 .cover-classification { margin-top: 22mm; font-weight: bold; letter-spacing: 1mm; }
 .sig-stamp { display: inline-block; margin: 0 0 1mm; padding: 0.5mm 2mm; border: 0.5pt solid #111; font-size: 7pt; font-weight: bold; letter-spacing: 0.5pt; }
 .sig-meta { font-size: 7.5pt; color: #374151; margin-top: 0.5mm; }
-.exec-signature { margin-top: 6mm; width: 70mm; margin-left: auto; page-break-inside: avoid; break-inside: avoid; text-align: left; }
+.exec-signature { margin-top: 6mm; width: 70mm; margin-left: auto; page-break-inside: avoid; break-inside: avoid; text-align: center; }
 .exec-signature .sig-space { height: 22mm; }
 .signature-table td { break-inside: avoid; }
 .mono { font-family: "Courier New", monospace; }

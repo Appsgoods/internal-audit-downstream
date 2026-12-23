@@ -190,7 +190,7 @@ const SignatureSlotPanel = forwardRef<SignatureSlotHandle, { user: User; showAct
                             </select>
                           </td>
                           <td className="px-2 py-1.5">
-                            <input aria-label={`Lebar kolom ${slot.slot}`} type="number" min={1} max={4} className="field w-16" disabled={!canEdit} value={slot.column_span ?? 4} onChange={(e) => patch(slot.id, { column_span: Number(e.target.value) })} />
+                            <input aria-label={`Lebar kolom ${slot.slot}`} type="number" min={1} max={4} className="field w-16" disabled={!canEdit} value={slot.column_span ?? 1} onChange={(e) => patch(slot.id, { column_span: Number(e.target.value) })} />
                           </td>
                           <td className="px-2 py-1.5">
                             <div className="flex items-center gap-1">
