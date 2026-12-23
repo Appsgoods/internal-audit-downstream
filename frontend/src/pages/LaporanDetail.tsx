@@ -1437,68 +1437,6 @@ export default function LaporanDetail({ user }: { user: User }) {
         </section>
       )}
 
-      {(
-      <section hidden={tab !== "info"} aria-hidden={tab !== "info"} className="grid gap-5 lg:grid-cols-2 print:hidden">
-        <div className="glass-panel rounded-xl p-5">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white">Pilih Kolom Ringkasan Temuan</h3>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Kolom yang tampil pada ringkasan laporan. Kolom ad-hoc yang masih pending tidak dapat dipilih (validasi server).</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {[...STANDARD_SUMMARY_COLUMNS, ...summaryColumns.filter((c) => !STANDARD_SUMMARY_COLUMNS.includes(c))].map((col) => (
-              <label key={col} className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border border-slate-900/10 dark:border-white/[0.1] bg-slate-900/[0.03] dark:bg-white/[0.05] px-3 text-sm font-semibold text-slate-700 dark:text-slate-200">
-                <input
-                  type="checkbox"
-                  className="accent-teal-700"
-                  checked={summaryColumns.includes(col)}
-                  onChange={(e) => setSummaryColumns((prev) => e.target.checked ? [...prev, col] : prev.filter((c) => c !== col))}
-                />
-                {columnLabel(col)}
-              </label>
-            ))}
-          </div>
-          <button type="button" className="btn-primary mt-3 px-3" disabled={summaryBusy} onClick={() => void saveSummaryColumns()}>
-            {summaryBusy ? "Menyimpan…" : "Simpan Kolom Ringkasan"}
-          </button>
-        </div>
-
-        <div className="glass-panel rounded-xl p-5">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white">+ Tabel Naratif</h3>
-          <div className="mt-3 grid gap-2">
-            <input aria-label="Judul tabel naratif" className="field" value={narrativeTitle} onChange={(e) => setNarrativeTitle(e.target.value)} placeholder="Judul tabel (mis. Budget vs Aktual)" />
-            <input aria-label="Kolom tabel naratif" className="field" value={narrativeColumns} onChange={(e) => setNarrativeColumns(e.target.value)} placeholder="Kolom, pisah koma: Pos, Budget, Aktual" />
-            <textarea aria-label="Baris tabel naratif" className="field font-mono text-xs" rows={3} value={narrativeRows} onChange={(e) => setNarrativeRows(e.target.value)} placeholder={"Satu baris per baris | pisah kolom dengan |\nGaji | 1000 | 950"} />
-            <input aria-label="Catatan kaki tabel naratif" className="field" value={narrativeFootnote} onChange={(e) => setNarrativeFootnote(e.target.value)} placeholder="Catatan kaki (opsional)" />
-            <button type="button" className="btn-primary justify-self-start px-3" disabled={narrativeBusy} onClick={() => void saveNarrative()}>
-              {narrativeBusy ? "Menyimpan…" : "Simpan Tabel Naratif"}
-            </button>
-          </div>
-          {narrativeTables.length > 0 && (
-            <ul className="mt-3 divide-y divide-slate-900/[0.07] dark:divide-white/[0.08] border-t border-slate-900/[0.07] dark:border-white/[0.08]">
-              {narrativeTables.map((table) => (
-                <li key={table.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                  <span className="min-w-0 text-sm">
-                    <span className="font-semibold text-slate-800 dark:text-slate-100">{table.title}</span>
-                    <span className="ml-2 text-xs text-slate-500 dark:text-slate-400">{table.columns_json?.length ?? 0} kolom · {(table.rows_json ?? []).length} baris</span>
-                  </span>
-                  <span className="flex gap-1">
-                    <button type="button" className="min-h-[44px] rounded-lg px-2.5 text-xs font-bold text-teal-700 hover:bg-teal-50 dark:text-teal-300 dark:hover:bg-teal-500/10 lg:min-h-[32px]" onClick={() => {
-                      setNarrativeTitle(table.title);
-                      setNarrativeColumns((table.columns_json ?? []).map((col) => col.label).join(", "));
-                      setNarrativeRows((table.rows_json ?? []).map((row) => row.map((cell) => String(cell ?? "")).join(" | ")).join("\n"));
-                      setNarrativeFootnote(table.footnote ?? "");
-                    }}>Edit</button>
-                    <button type="button" aria-label={`Arsipkan tabel ${table.title}`} className="min-h-[44px] rounded-lg px-2.5 text-xs font-bold text-red-600 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-500/10 lg:min-h-[32px]" onClick={() => {
-                      void api(`/api/laporan/${reportId}/narrative-tables/${encodeURIComponent(table.table_key)}`, { method: "DELETE" })
-                        .then(async () => { notify.success("Tabel naratif diarsipkan"); setNarrativeTables((prev) => prev.filter((t) => t.id !== table.id)); })
-                        .catch((e) => notify.error(e instanceof Error ? e.message : "Gagal mengarsipkan tabel"));
-                    }}>Hapus</button>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </section>
-      )}
 
         </div>
         <aside className="min-w-0 space-y-4 xl:sticky xl:top-4 xl:self-start">
