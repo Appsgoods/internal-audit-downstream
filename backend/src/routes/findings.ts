@@ -57,6 +57,15 @@ function encodeCursor(createdAt: string, id: string): string {
   return btoa(JSON.stringify([createdAt, id]));
 }
 
+/** Sinkronkan due_date temuan dengan target action plan aktif paling awal. */
+function syncDueDateStatement(db: D1Database, findingId: string): D1PreparedStatement {
+  return db.prepare(
+    `UPDATE findings SET due_date = (
+       SELECT MIN(target_tanggal) FROM action_plans WHERE finding_id = ? AND archived_at IS NULL
+     ) WHERE id = ?`
+  ).bind(findingId, findingId);
+}
+
 function parseJsonRecord(value: unknown): Record<string, unknown> {
   if (typeof value !== "string" || !value) return {};
   try {
@@ -841,6 +850,7 @@ app.patch("/:id", async (c) => {
   }
   const result = await c.env.DB.batch([
     ...statements,
+    syncDueDateStatement(c.env.DB, id),
     dashboardStatsStatement(c.env.DB, existing.is_demo === 1 ? 1 : 0),
   ]);
   if (result.some((item) => !item.success)) return c.json({ message: "Perubahan temuan gagal disimpan" }, 500);
@@ -920,6 +930,11 @@ app.post("/:id/workflow", async (c) => {
   const note = typeof body.note === "string" ? body.note.trim().slice(0, 2000) : "";
   if (!["verify", "close", "reopen"].includes(action))
     return c.json({ message: "Aksi alur temuan tidak valid" }, 400);
+  // Verifikasi (yang menutup temuan) hanya Supervisor/Manager, bukan Staff
+  // maupun Admin Sistem.
+  if (action === "verify" && canonicalRole(user) !== "supervisor" && canonicalRole(user) !== "manager") {
+    return c.json({ message: "Verifikasi temuan hanya untuk Supervisor atau Manager" }, 403);
+  }
   // Aturan transisi dapat diubah Super Admin (Admin → Aturan Alur Kerja).
   const workflowRules = await getWorkflowRules(c.env.DB);
   const acting = action === "close" || action === "reopen"
@@ -1320,6 +1335,7 @@ if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tida
       VALUES (?, ?, ?, ?, ?, ?, 'Belum Jalan', ?, ?)`).bind(planId, findingId, tindakan, jenis, picId, targetTanggal, now, now),
     c.env.DB.prepare(`INSERT INTO action_plan_activities (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
       VALUES (?, ?, ?, ?, 'PLAN_CREATED', ?, 'Belum Jalan', ?)`).bind(crypto.randomUUID(), planId, user.id, user.role, `Action Plan dibuat: ${tindakan.slice(0, 120)}`, now),
+    syncDueDateStatement(c.env.DB, findingId),
     dashboardStatsStatement(c.env.DB, finding.is_demo === 1 ? 1 : 0),
   ]);
   await createNotification(c.env.DB, {
@@ -1402,6 +1418,7 @@ if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tida
         .bind(now, now, originalPlanId, findingId)
     );
   }
+  statements.push(syncDueDateStatement(c.env.DB, findingId));
   statements.push(dashboardStatsStatement(c.env.DB, finding.is_demo === 1 ? 1 : 0));
   const batchResult = await c.env.DB.batch(statements);
   if (batchResult.some((item) => !item.success)) return c.json({ message: "Pemecahan Action Plan gagal disimpan. Coba lagi." }, 500);
@@ -1441,6 +1458,7 @@ if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tida
   await c.env.DB.batch([
     c.env.DB.prepare("UPDATE action_plans SET archived_at = ?, updated_at = ? WHERE id = ? AND finding_id = ? AND archived_at IS NULL")
       .bind(now, now, planId, findingId),
+    syncDueDateStatement(c.env.DB, findingId),
     dashboardStatsStatement(c.env.DB, finding.is_demo === 1 ? 1 : 0),
   ]);
   const ref = await getFindingRef(c.env.DB, findingId);
@@ -1511,6 +1529,7 @@ if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tida
         .bind(...values, nowEdit, planId, findingId),
       c.env.DB.prepare(`INSERT INTO action_plan_activities (id, action_plan_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
         VALUES (?, ?, ?, ?, 'PLAN_UPDATED', ?, ?, ?)`).bind(crypto.randomUUID(), planId, user.id, user.role, "Data Action Plan diperbarui", plan.status, nowEdit),
+      syncDueDateStatement(c.env.DB, findingId),
       dashboardStatsStatement(c.env.DB, finding.is_demo === 1 ? 1 : 0),
     ]);
     const editRef = await getFindingRef(c.env.DB, findingId);

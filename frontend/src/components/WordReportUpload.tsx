@@ -136,7 +136,7 @@ export default function WordReportUpload({ user }: { user: User }) {
     if (!meta?.nomorLaporan.trim()) { notify.error("Nomor laporan wajib diisi."); return; }
     if (!findings.length) { notify.error("Minimal satu temuan diperlukan."); return; }
     const emptyRisk = findings.filter((f) => !f.risk).length;
-    if (emptyRisk > 0 && !window.confirm(`${emptyRisk} temuan belum punya risiko. Simpan sebagai draft dulu?`)) return;
+    if (emptyRisk > 0) { notify.error(`Pilih risiko untuk ${emptyRisk} temuan sebelum menyimpan.`); return; }
     const unmapped = findings.flatMap((f) => f.actionPlans.filter((plan) => !picMap[plan.id] && plan.text.trim())).length;
     if (unmapped > 0) {
       const ok = window.confirm(`${unmapped} action plan belum dipetakan ke PIC sistem. Lanjut simpan sebagai draft?`);

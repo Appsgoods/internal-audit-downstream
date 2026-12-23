@@ -99,7 +99,16 @@ export async function deleteReportPermanent(
       (SELECT COUNT(*) FROM report_review_notes WHERE report_id = ?1) AS notes,
       (SELECT COUNT(*) FROM audit_report_followups WHERE report_id = ?1) AS followups`).bind(reportId).first<any>(),
   ]);
-  await deleteR2Objects(bucket, [...sigImages, ...photoKeys]);
+  // Jangan hapus foto yang masih dipakai laporan lain.
+  const unusedPhotoKeys: string[] = [];
+  for (const key of photoKeys) {
+    const raw = key.replace(/^report-photos\//, "");
+    const stillUsed = await db.prepare(
+      "SELECT 1 FROM audit_reports WHERE id != ? AND findings_json LIKE ? LIMIT 1"
+    ).bind(reportId, `%${raw}%`).first();
+    if (!stillUsed) unusedPhotoKeys.push(key);
+  }
+  await deleteR2Objects(bucket, [...sigImages, ...unusedPhotoKeys]);
   await db.batch([
     db.prepare("UPDATE audit_reports SET parent_id = NULL WHERE parent_id = ?1").bind(reportId),
     db.prepare("DELETE FROM report_sections WHERE report_id = ?1").bind(reportId),
@@ -111,7 +120,7 @@ export async function deleteReportPermanent(
   ]);
   return {
     deleted: { report: 1, sections: counts?.sections ?? 0, review_notes: counts?.notes ?? 0, followups: counts?.followups ?? 0 },
-    r2Deleted: sigImages.length + photoKeys.length,
+    r2Deleted: sigImages.length + unusedPhotoKeys.length,
   };
 }
 
@@ -144,6 +153,7 @@ export async function deleteAssignmentPermanent(
     db.prepare("UPDATE findings SET assignment_id = NULL WHERE assignment_id = ?1").bind(assignmentId),
     db.prepare("UPDATE audit_documents SET assignment_id = NULL WHERE assignment_id = ?1").bind(assignmentId),
     db.prepare("UPDATE audit_reports SET assignment_id = NULL WHERE assignment_id = ?1").bind(assignmentId),
+    db.prepare("UPDATE signature_documents SET assignment_id = NULL WHERE assignment_id = ?1").bind(assignmentId),
     db.prepare("DELETE FROM document_signatures WHERE entity_id = ?1").bind(assignmentId),
     db.prepare("DELETE FROM assignment_custom_fields WHERE assignment_id = ?1").bind(assignmentId),
     db.prepare("DELETE FROM audit_checklist_items WHERE program_id IN (SELECT id FROM audit_programs WHERE assignment_id = ?1)").bind(assignmentId),

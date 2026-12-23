@@ -182,7 +182,16 @@ export function signatureStatement(db: D1Database, record: SignatureRecord): D1P
       (id, entity_type, entity_id, document_version, sign_order, slot, signer_key, signer_user_id, signer_name,
        signer_role, signer_type, signature_method, signature_ref, document_hash, acting_as,
        delegation_id, status, signed_at, note, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(entity_type, entity_id, document_version, slot, signer_key) DO UPDATE SET
+       status = excluded.status,
+       signed_at = excluded.signed_at,
+       note = excluded.note,
+       signature_ref = excluded.signature_ref,
+       signature_method = excluded.signature_method,
+       acting_as = excluded.acting_as,
+       delegation_id = excluded.delegation_id,
+       document_hash = excluded.document_hash`
   ).bind(
     crypto.randomUUID(),
     record.entityType,

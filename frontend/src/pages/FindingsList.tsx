@@ -1713,7 +1713,7 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
       
       <div className="md:col-span-2">
         <label htmlFor="f-assignment" className={labelClass}>Penugasan Audit (opsional, untuk kolom kustom)</label>
-        <select id="f-assignment" className={`${inputClass} select-chevron`} value={form.assignment_id} disabled={Boolean(initialData)} onChange={(e) => setForm({ ...form, assignment_id: e.target.value })}>
+        <select id="f-assignment" className={`${inputClass} select-chevron`} value={form.assignment_id} disabled={Boolean(initialData)} onChange={(e) => { setForm({ ...form, assignment_id: e.target.value }); setCustomValues({}); }}>
           <option value="">— Tanpa penugasan —</option>
           {assignments.map((a) => <option key={a.id} value={a.id}>{a.nomor_surat} — {a.judul}</option>)}
         </select>
