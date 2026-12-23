@@ -14,6 +14,7 @@ import { contextToDraft, draftToContext, emptyFinding, type ReportFindingData } 
 import type { ReportContext, ReportOptions } from "../lib/reportHtml";
 import { REPORT_CSS, buildReportPages } from "../lib/reportHtml";
 import PhotoAnnotator from "../components/PhotoAnnotator";
+import ReportA4Editor from "../components/ReportA4Editor";
 import { printHtmlDocument } from "../lib/printHtml";
 
 type CollabSection = {
@@ -1107,6 +1108,9 @@ export default function LaporanDetail({ user }: { user: User }) {
             <button type="button" className="btn-primary px-3" disabled={!reportHeader || busyKey === "save-content"} onClick={() => void saveContent()}>
               {busyKey === "save-content" ? "Menyimpan…" : "Simpan Konten"}
             </button>
+          </div>
+          <div className="mt-4">
+            <ReportA4Editor reportId={reportId} />
           </div>
           {!reportHeader ? (
             <p className="mt-2 text-sm italic text-slate-500 dark:text-slate-400">Konten laporan belum termuat.</p>
