@@ -10,8 +10,9 @@ import TableHeader from "@tiptap/extension-table-header";
 import TableCell from "@tiptap/extension-table-cell";
 import Placeholder from "@tiptap/extension-placeholder";
 import { CommentMark } from "../lib/commentMark";
-import { api } from "../lib/api";
+import { api, saveBlob } from "../lib/api";
 import { notify } from "../lib/toast";
+import { buildDocxFromTiptap } from "../lib/exportDocx";
 
 // Langkah 1: editor A4 satu pengguna. Draft disimpan di localStorage sebagai
 // TipTap JSON ({ version, contentJson, updatedAt }) dan belum menyentuh D1.
@@ -443,6 +444,11 @@ export default function ReportA4Editor({ reportId, onCreateComment }: { reportId
           </div>
           <div className="flex flex-wrap gap-1">
             <button type="button" className="btn-secondary px-3" onClick={saveNow}>Simpan Draft</button>
+            <button type="button" className="btn-secondary px-3" onClick={() => {
+              void buildDocxFromTiptap(editor?.getJSON())
+                .then((blob) => saveBlob(blob, `laporan-${reportId}.docx`))
+                .catch(() => notify.error("Gagal membuat file Word"));
+            }}>Export Word</button>
             <button type="button" className="btn-secondary px-3 text-red-700" onClick={resetTemplate}>Reset Template</button>
           </div>
         </div>
