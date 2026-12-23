@@ -5,6 +5,7 @@ import { auditContentBlock, canonicalRole as canonicalOf, resolveActing, isManag
 import { writeLog } from "../lib/audit";
 import { isValidDate } from "../lib/validation";
 import { createNotification } from "../lib/notifications";
+import { A4_SECTION_KEY, createVersionSnapshot } from "../lib/report-versions";
 import { detectFindingDrafts } from "../lib/report-finding-detect";
 import { canAccessCreatorWorld } from "../lib/demo-scope";
 import {
@@ -618,7 +619,6 @@ app.delete("/:id/collaborators/:userId", async (c) => {
 // ---------------------------------------------------------------------------
 // Autosave editor A4 (Langkah 2): TipTap JSON di D1 + optimistic locking.
 // ---------------------------------------------------------------------------
-const A4_SECTION_KEY = "a4_content";
 
 app.get("/:id/a4-content", async (c) => {
   const gate = requireAuditContent(c);
@@ -1387,37 +1387,6 @@ app.post("/signature-slots/approve", async (c) => {
 // ---------------------------------------------------------------------------
 // Riwayat versi (Langkah 5): metadata D1, konten versi di R2.
 // ---------------------------------------------------------------------------
-async function sha256Text(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-async function createVersionSnapshot(
-  db: D1Database,
-  bucket: R2Bucket,
-  report: ReportRow,
-  user: Env["Variables"]["user"],
-  label: string,
-  reason: string
-): Promise<{ id: string; version_no: number }> {
-  const section = await db.prepare(
-    "SELECT content_json FROM report_sections WHERE report_id = ? AND section_key = ?"
-  ).bind(report.id, A4_SECTION_KEY).first<{ content_json: string }>();
-  const content = section?.content_json || "{}";
-  const next = await db.prepare(
-    "SELECT COALESCE(MAX(version_no), 0) + 1 AS next FROM report_versions WHERE report_id = ?"
-  ).bind(report.id).first<{ next: number }>();
-  const versionNo = next?.next ?? 1;
-  const id = crypto.randomUUID();
-  const contentKey = `report-versions/${report.id}/${id}.json`;
-  await bucket.put(contentKey, content, { httpMetadata: { contentType: "application/json" } });
-  await db.prepare(
-    `INSERT INTO report_versions (id, report_id, version_no, label, reason, content_key, content_hash, findings_snapshot, created_by, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
-  ).bind(id, report.id, versionNo, label || null, reason || null, contentKey, await sha256Text(content), user.id, new Date().toISOString()).run();
-  return { id, version_no: versionNo };
-}
-
 app.post("/:id/versions", async (c) => {
   const gate = requireAuditContent(c);
   if (gate instanceof Response) return gate;

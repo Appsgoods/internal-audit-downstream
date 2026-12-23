@@ -21,6 +21,7 @@ import { canonicalRole, isManager, isSupervisor, resolveActing } from "../lib/ac
 import { getWorkflowRules } from "../lib/workflow-rules";
 import { actionSignatureStatement } from "../lib/document-signatures";
 import { dashboardStatsStatement } from "../lib/dashboard-stats";
+import { A4_SECTION_KEY, createVersionSnapshot } from "../lib/report-versions";
 
 const app = new Hono<Env>();
 
@@ -587,6 +588,13 @@ app.post("/reports/:id/finalize", allow("Admin", "Auditor"), async (c) => {
     ).bind(JSON.stringify(payload.findings), documentHash, now, now, row.id),
     dashboardStatsStatement(c.env.DB, reportDemo)
   );
+  // Snapshot versi otomatis sebelum final (bila editor A4 dipakai).
+  const a4Section = await c.env.DB.prepare(
+    "SELECT id FROM report_sections WHERE report_id = ? AND section_key = ?"
+  ).bind(row.id, A4_SECTION_KEY).first();
+  if (a4Section) {
+    await createVersionSnapshot(c.env.DB, c.env.EVIDENCE_BUCKET, row, user, "Sebelum final", "Snapshot otomatis sebelum finalisasi");
+  }
   // Satu transaksi D1: findings, followup, status final, dan stats commit bersama.
   await c.env.DB.batch(statements);
   for (const notif of pendingNotifications) {
