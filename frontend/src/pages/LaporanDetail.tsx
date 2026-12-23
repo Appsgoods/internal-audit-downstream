@@ -211,13 +211,10 @@ const REPORT_NARRATIVE_FIELDS: Array<{ key: keyof ReportOptions; label: string }
   { key: "sumber_data", label: "Sumber Data" },
 ];
 const TAB_ITEMS: Array<{ key: string; label: string }> = [
-  { key: "konten", label: "Konten" },
   { key: "temuan", label: "Temuan" },
-  { key: "penandatangan", label: "Penandatangan" },
-  { key: "catatan", label: "Catatan Review" },
-  { key: "preview", label: "Preview A4" },
+  { key: "komentar", label: "Komentar" },
   { key: "versi", label: "Versi" },
-  { key: "aktivitas", label: "Aktivitas" },
+  { key: "info", label: "Info" },
 ];
 const SECTION_LABELS: Record<string, string> = {
   overview: "Ringkasan / Overview",
@@ -516,7 +513,13 @@ export default function LaporanDetail({ user }: { user: User }) {
   const [versionDiff, setVersionDiff] = useState<DiffLine[] | null>(null);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = searchParams.get("tab") || "konten";
+  const rawTab = searchParams.get("tab") || "temuan";
+  // Kompatibilitas tautan lama: penandatangan/aktivitas → Info, catatan → Komentar.
+  const tab = rawTab === "penandatangan" || rawTab === "aktivitas" ? "info"
+    : rawTab === "catatan" ? "komentar"
+    : rawTab === "konten" ? "temuan"
+    : rawTab === "preview" ? "info"
+    : rawTab;
   const setTab = (next: string) => {
     const params = new URLSearchParams(searchParams);
     params.set("tab", next);
@@ -1369,7 +1372,7 @@ export default function LaporanDetail({ user }: { user: User }) {
         </div>
       </nav>
 
-      {tab === "konten" && (
+      {(
         <section className="glass-panel rounded-xl p-5" aria-label="Konten laporan">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">Konten Laporan</h3>
@@ -1563,7 +1566,7 @@ export default function LaporanDetail({ user }: { user: User }) {
         </section>
       )}
 
-      {tab === "preview" && (
+      {tab === "info" && (
         <section aria-label="Preview A4" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
             <p className="text-sm text-slate-500 dark:text-slate-400">Preview A4 memakai renderer yang sama dengan hasil cetak.</p>
@@ -1593,7 +1596,7 @@ export default function LaporanDetail({ user }: { user: User }) {
         </div>
       )}
 
-      <section hidden={tab !== "konten"} aria-hidden={tab !== "konten"} className="space-y-3" aria-label="Section laporan">
+      <section className="space-y-3" aria-label="Section laporan">
         {displaySectionKeys.map((key) => {
           const meta = sectionByKey.get(key);
           const lockedByOther = Boolean(meta?.lock_user_id && meta.lock_user_id !== user.id && meta.lock_expires_at && Date.parse(meta.lock_expires_at) > nowMs);
@@ -1695,7 +1698,7 @@ export default function LaporanDetail({ user }: { user: User }) {
         })}
       </section>
 
-      <section hidden={tab !== "penandatangan"} aria-hidden={tab !== "penandatangan"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Penandatangan laporan">
+      <section hidden={tab !== "info"} aria-hidden={tab !== "info"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Penandatangan laporan">
         {effectiveReportStatus !== "approved" && (
           <p role="note" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200">
             Tanda tangan baru dapat dilakukan setelah laporan disetujui Manager (review Supervisor selesai).
@@ -1822,7 +1825,7 @@ export default function LaporanDetail({ user }: { user: User }) {
         </div>
       </section>
 
-      <section hidden={tab !== "catatan"} aria-hidden={tab !== "catatan"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Komentar laporan">
+      <section hidden={tab !== "komentar"} aria-hidden={tab !== "komentar"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Komentar laporan">
         <h3 className="text-sm font-bold text-slate-900 dark:text-white">Komentar Laporan ({reportComments.length})</h3>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Blok teks yang dikomentari ditandai kuning di editor. Balas atau selesaikan komentar di sini.</p>
         <div className="mt-3 grid gap-2 rounded-xl border border-slate-900/10 bg-slate-900/[0.02] p-3 dark:border-white/[0.1] dark:bg-white/[0.04] sm:grid-cols-[minmax(0,1fr)_auto]">
@@ -1893,7 +1896,7 @@ export default function LaporanDetail({ user }: { user: User }) {
         )}
       </section>
 
-      <section hidden={tab !== "catatan"} aria-hidden={tab !== "catatan"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Catatan review">
+      <section hidden={tab !== "komentar"} aria-hidden={tab !== "komentar"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Catatan review">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">Catatan Review ({collab?.review_notes.open ?? notes.filter((n) => n.status === "open").length} terbuka · {collab?.review_notes.blocker ?? 0} blocker)</h3>
           <div className="flex gap-1" role="group" aria-label="Filter catatan">
@@ -1965,7 +1968,7 @@ export default function LaporanDetail({ user }: { user: User }) {
         )}
       </section>
 
-      {tab === "konten" && (
+      {(
       <section className="grid gap-5 lg:grid-cols-2 print:hidden">
         <div className="glass-panel rounded-xl p-5">
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">Pilih Kolom Ringkasan Temuan</h3>
@@ -2080,7 +2083,7 @@ export default function LaporanDetail({ user }: { user: User }) {
         )}
       </section>
 
-      <section hidden={tab !== "aktivitas"} aria-hidden={tab !== "aktivitas"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Aktivitas kolaborasi">
+      <section hidden={tab !== "info"} aria-hidden={tab !== "info"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Aktivitas kolaborasi">
         <h3 className="text-sm font-bold text-slate-900 dark:text-white">Aktivitas Terakhir</h3>
         {(collab?.activity ?? []).length === 0 ? (
           <p className="mt-2 text-sm italic text-slate-500 dark:text-slate-400">Belum ada aktivitas kolaborasi.</p>
