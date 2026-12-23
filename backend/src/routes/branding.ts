@@ -180,11 +180,14 @@ app.get("/manifest", async (c) => {
     display: "standalone",
     background_color: settings.app_background_color || "#EAEFF1",
     theme_color: settings.app_background_color || "#EAEFF1",
-    icons: [
-      { src: `${origin}/api/branding/icon-192.png${q}`, sizes: "192x192", type, purpose: "any" },
-      { src: `${origin}/api/branding/icon-512.png${q}`, sizes: "512x512", type, purpose: "any" },
-      { src: `${origin}/api/branding/icon-512-maskable.png${q}`, sizes: "512x512", type, purpose: "maskable" },
-    ],
+    // Tanpa logo kustom, jangan tunjuk ikon yang tidak ada (UI memakai ikon sistem).
+    icons: settings.logo
+      ? [
+          { src: `${origin}/api/branding/icon-192.png${q}`, sizes: "192x192", type, purpose: "any" },
+          { src: `${origin}/api/branding/icon-512.png${q}`, sizes: "512x512", type, purpose: "any" },
+          { src: `${origin}/api/branding/icon-512-maskable.png${q}`, sizes: "512x512", type, purpose: "maskable" },
+        ]
+      : [],
   };
   return new Response(JSON.stringify(manifest), {
     headers: {

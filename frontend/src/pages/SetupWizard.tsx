@@ -97,7 +97,7 @@ export default function SetupWizard({ onDone }: { onDone: (u: User) => void }) {
       <div className="relative w-full max-w-2xl">
         <div className="overflow-hidden rounded-[2rem] border border-slate-200/80 bg-surface/80 p-6 shadow-card backdrop-blur-xl sm:p-8">
           <div className="flex items-center gap-3">
-            <img src="/assets/logo.png" alt="" className="h-11 w-11 shrink-0 object-contain" />
+            <img src="/assets/system-icon.svg" alt="" className="h-11 w-11 shrink-0 object-contain" />
             <div className="min-w-0">
               <div className="truncate text-lg font-bold leading-tight text-slate-900">{appName || "Nama Aplikasi"}</div>
               <div className="truncate text-xs font-bold uppercase tracking-[0.22em] text-teal-700">{appSubtitle}</div>

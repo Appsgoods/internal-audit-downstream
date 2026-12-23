@@ -44,7 +44,7 @@ export const DEFAULT_BRANDING: BrandingSettings = {
   app_background: null,
 };
 
-export const DEFAULT_LOGO_URL = "/assets/logo.png";
+export const DEFAULT_LOGO_URL = "/assets/system-icon.svg";
 export const DEFAULT_LOGIN_BACKGROUND_URL = "/assets/bg-factory.jpg";
 
 /** Cache branding terakhir untuk loading shell pra-React (localStorage). */
@@ -220,7 +220,8 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
   }, [reloadBranding]);
 
   const value = useMemo<BrandingContextValue>(() => {
-    const logoUrl = branding.logo ? imageUrl("/api/branding/logo", branding.logo) : cachedLogoUrl || DEFAULT_LOGO_URL;
+    const safeCachedLogo = cachedLogoUrl && (cachedLogoUrl.startsWith("/api/branding/logo") || cachedLogoUrl === DEFAULT_LOGO_URL) ? cachedLogoUrl : null;
+    const logoUrl = branding.logo ? imageUrl("/api/branding/logo", branding.logo) : safeCachedLogo || DEFAULT_LOGO_URL;
     async function apply(res: { data?: BrandingSettings }) {
       const next = mergeBranding(res.data);
       setBranding(next);
