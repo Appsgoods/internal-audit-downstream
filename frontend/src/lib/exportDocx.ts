@@ -40,24 +40,48 @@ function paragraph(node: Node, prefix = ""): string {
 
 function table(node: Node): string {
   const rows = (node.content ?? []).filter((row) => row.type === "tableRow");
-  const trs = rows.map((row) => {
-    const cells = (row.content ?? []).filter((cell) => cell.type === "tableCell" || cell.type === "tableHeader");
-    const tcs = cells.map((cell) => {
+  const rowCells = rows.map((row) =>
+    (row.content ?? []).filter((cell) => cell.type === "tableCell" || cell.type === "tableHeader")
+  );
+  const span = (cell: Node, key: string) => Math.max(1, Math.min(20, Number(cell.attrs?.[key]) || 1));
+  const gridWidth = Math.max(1, ...rowCells.map((cells) => cells.reduce((sum, cell) => sum + span(cell, "colspan"), 0)));
+
+  // Lacak cell yang masih berjalan ke baris berikutnya (rowspan).
+  let carries: Array<{ col: number; colspan: number; remaining: number }> = [];
+  const trs = rowCells.map((cells) => {
+    const nextCarries: typeof carries = [];
+    const out: string[] = [];
+    let col = 0;
+    let index = 0;
+    while (col < gridWidth) {
+      const carry = carries.find((item) => item.col === col);
+      if (carry) {
+        out.push(`<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/>${carry.colspan > 1 ? `<w:gridSpan w:val="${carry.colspan}"/>` : ""}<w:vMerge/></w:tcPr><w:p/></w:tc>`);
+        if (carry.remaining - 1 > 0) nextCarries.push({ ...carry, remaining: carry.remaining - 1 });
+        col += carry.colspan;
+        continue;
+      }
+      const cell = cells[index++];
+      if (!cell) break;
+      const colspan = span(cell, "colspan");
+      const rowspan = span(cell, "rowspan");
       const inner = (cell.content ?? []).map((child) => renderNode(child)).join("");
-      // Hormati colspan hasil merge TipTap; rowspan kompleks tetap batasan.
-      const colspan = Math.max(1, Math.min(20, Number(cell.attrs?.colspan) || 1));
-      const span = colspan > 1 ? `<w:gridSpan w:val="${colspan}"/>` : "";
-      return `<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/>${span}</w:tcPr>${inner || "<w:p/>"}</w:tc>`;
-    }).join("");
-    return `<w:tr>${tcs}</w:tr>`;
+      const spanXml = colspan > 1 ? `<w:gridSpan w:val="${colspan}"/>` : "";
+      const mergeXml = rowspan > 1 ? '<w:vMerge w:val="restart"/>' : "";
+      out.push(`<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/>${spanXml}${mergeXml}</w:tcPr>${inner || "<w:p/>"}</w:tc>`);
+      if (rowspan > 1) nextCarries.push({ col, colspan, remaining: rowspan - 1 });
+      col += colspan;
+    }
+    carries = nextCarries;
+    return `<w:tr>${out.join("")}</w:tr>`;
   }).join("");
+
   return `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders>
     <w:top w:val="single" w:sz="4" w:color="auto"/><w:left w:val="single" w:sz="4" w:color="auto"/>
     <w:bottom w:val="single" w:sz="4" w:color="auto"/><w:right w:val="single" w:sz="4" w:color="auto"/>
     <w:insideH w:val="single" w:sz="4" w:color="auto"/><w:insideV w:val="single" w:sz="4" w:color="auto"/>
   </w:tblBorders></w:tblPr>${trs}</w:tbl>`;
 }
-
 function renderNode(node: Node, listPrefix = ""): string {
   if (!node || typeof node !== "object") return "";
   switch (node.type) {

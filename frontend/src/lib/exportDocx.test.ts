@@ -30,3 +30,27 @@ test("buildDocxFromTiptap menghasilkan docx valid berisi teks, mark, dan tabel",
   assert.match(xml, /Perbaiki/);
   assert.ok(zip.file("[Content_Types].xml"));
 });
+
+test("rowspan menghasilkan vMerge restart dan continuation", async () => {
+  const blob = await buildDocxFromTiptap({
+    type: "doc",
+    content: [{
+      type: "table",
+      content: [
+        { type: "tableRow", content: [
+          { type: "tableCell", attrs: { rowspan: 2 }, content: [{ type: "paragraph", content: [{ type: "text", text: "A" }] }] },
+          { type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "B" }] }] },
+        ] },
+        { type: "tableRow", content: [
+          { type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "C" }] }] },
+        ] },
+      ],
+    }],
+  });
+  const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+  const xml = await zip.file("word/document.xml")?.async("string");
+  assert.ok(xml);
+  assert.match(xml, /<w:vMerge w:val="restart"\/>/);
+  assert.match(xml, /<w:vMerge\/>/);
+  assert.match(xml, />C</);
+});
