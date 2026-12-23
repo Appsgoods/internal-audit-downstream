@@ -19,6 +19,80 @@ const DOC_TYPES = [
 ] as const;
 
 const DOC_TYPE_LABELS: Record<string, string> = Object.fromEntries(DOC_TYPES.map((d) => [d.value, d.label]));
+// Template otomatis sistem: dipakai bila user belum memilih template.
+const AUTO_TEMPLATES: Record<string, string> = {
+  surat_tugas: `SURAT TUGAS AUDIT
+Nomor: {{nomor_surat}}
+
+Yang bertanda tangan di bawah ini menugaskan pelaksanaan audit:
+Perusahaan        : {{perusahaan}}
+Area Audit        : {{area_audit}}
+Judul Penugasan   : {{judul}}
+Periode           : {{tanggal_mulai}} s.d. {{tanggal_selesai}}
+Tim Pemeriksa     : {{tim}}
+Penanggung Jawab  : {{auditor}}
+
+Demikian surat tugas ini dibuat untuk dilaksanakan dengan penuh tanggung jawab.
+
+{{kota}}, {{tanggal}}`,
+  berita_acara: `BERITA ACARA PEMERIKSAAN
+Nomor: {{nomor_surat}}
+
+Pada hari ini telah dilaksanakan pembahasan hasil pemeriksaan atas:
+Perusahaan      : {{perusahaan}}
+Area Audit      : {{area_audit}}
+Judul           : {{judul}}
+Tim Pemeriksa   : {{tim}}
+
+Hasil pembahasan dan tindak lanjut yang disepakati dicatat pada temuan audit terkait,
+termasuk kondisi, penyebab, dampak, rekomendasi, dan rencana aksi beserta
+penanggung jawab dan target tanggalnya.
+
+{{kota}}, {{tanggal}}`,
+  tanggapan_manajemen: `TANGGAPAN MANAJEMEN
+Perusahaan : {{perusahaan}}
+Area       : {{area_audit}}
+Topik      : {{judul}}
+
+Tanggapan:
+[isi tanggapan manajemen]
+
+Rencana tindak lanjut:
+[isi rencana]
+
+PIC                : [isi PIC]
+Target penyelesaian: [tanggal]
+
+{{kota}}, {{tanggal}}`,
+  lha: `LAPORAN HASIL AUDIT
+Perusahaan    : {{perusahaan}}
+Area Audit    : {{area_audit}}
+Judul         : {{judul}}
+No. Laporan   : {{nomor_surat}}
+Periode       : {{tanggal_mulai}} s.d. {{tanggal_selesai}}
+Tim Pemeriksa : {{tim}}
+
+1. RINGKASAN EKSEKUTIF
+[ringkasan hasil audit]
+
+2. DASAR PEMERIKSAAN
+[dasar pelaksanaan audit]
+
+3. RUANG LINGKUP
+[ruang lingkup pemeriksaan]
+
+4. TUJUAN PEMERIKSAAN
+[tujuan pemeriksaan]
+
+5. HASIL PEMERIKSAAN
+[uraian temuan]
+
+6. REKOMENDASI
+[rekomendasi tindak lanjut]
+
+{{kota}}, {{tanggal}}`,
+};
+
 
 const STATUS_STYLE: Record<string, string> = {
   in_progress: "border-amber-200 bg-amber-50 text-amber-800",
@@ -34,7 +108,7 @@ const STATUS_LABELS: Record<string, string> = {
   superseded: "Diganti Versi Baru",
 };
 
-type Candidate = { id: string; nama: string; role: string; departemen?: string | null; job_level?: string | null; canonical_role?: string | null };
+type Candidate = { id: string; nama: string; role: string; departemen?: string | null; jabatan?: string | null; job_level?: string | null; canonical_role?: string | null };
 
 function esc(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -129,6 +203,7 @@ export default function TandaTangan({ user }: { user: User }) {
   const [docType, setDocType] = useState<string>("berita_acara");
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
+  const [contentAuto, setContentAuto] = useState(true);
   const [assignmentId, setAssignmentId] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [signerRows, setSignerRows] = useState<Array<{ user_id: string; jabatan: string }>>([{ user_id: "", jabatan: "" }]);
@@ -246,6 +321,19 @@ export default function TandaTangan({ user }: { user: User }) {
     (tpl) => tpl.is_active === 1 && (TEMPLATE_KINDS[docType] ?? []).includes(tpl.kind)
   );
 
+  function applyAutoContent(typeOverride?: string, assignmentOverride?: string) {
+    const tpl = templates.find((t) => t.id === templateId);
+    const konten = tpl ? tpl.konten : (AUTO_TEMPLATES[typeOverride ?? docType] ?? AUTO_TEMPLATES.berita_acara);
+    setContent(renderTemplateContent(konten, assignmentOverride));
+    setContentAuto(true);
+  }
+
+  function changeDocType(next: string) {
+    setDocType(next);
+    setTemplateId("");
+    if (contentAuto || !content.trim()) applyAutoContent(next);
+  }
+
   function renderTemplateContent(konten: string, assignmentOverride?: string): string {
     const assignment = assignments.find((a) => a.id === (assignmentOverride ?? assignmentId));
     const vars: Record<string, string> = {
@@ -269,7 +357,7 @@ export default function TandaTangan({ user }: { user: User }) {
   function applyTemplate(tid: string) {
     setTemplateId(tid);
     const tpl = templates.find((t) => t.id === tid);
-    if (!tpl) return;
+    if (!tpl) { applyAutoContent(); return; }
     try {
       const slots = JSON.parse(tpl.signers_json || "[]") as Array<{ jabatan?: string }>;
       if (slots.length) setSignerRows(slots.map((s) => ({ user_id: "", jabatan: s.jabatan || "" })));
@@ -278,6 +366,7 @@ export default function TandaTangan({ user }: { user: User }) {
     }
     // Selalu sinkronkan isi dengan template terpilih + data penugasan aktif.
     setContent(renderTemplateContent(tpl.konten));
+    setContentAuto(true);
     if (!title.trim()) {
       const assignment = assignments.find((a) => a.id === assignmentId);
       setTitle(`${DOC_TYPE_LABELS[docType] || docType}${assignment ? ` ${assignment.nomor_surat}` : ""}`);
@@ -287,10 +376,18 @@ export default function TandaTangan({ user }: { user: User }) {
 
   function changeAssignment(id: string) {
     setAssignmentId(id);
-    const tpl = templates.find((t) => t.id === templateId);
-    if (tpl) setContent(renderTemplateContent(tpl.konten, id));
+    if (contentAuto || !content.trim()) applyAutoContent(docType, id);
     const assignment = assignments.find((a) => a.id === id);
     if (assignment && !title.trim()) setTitle(`${DOC_TYPE_LABELS[docType] || docType} ${assignment.nomor_surat}`);
+    // Tanpa template eksplisit: signer diambil otomatis dari tim penugasan.
+    if (!templateId && assignment) {
+      const ids = [assignment.auditor_id, ...String(assignment.team_ids || "").split(",").map((v) => v.trim()).filter(Boolean)];
+      const unique = [...new Set(ids)];
+      setSignerRows(unique.map((uid) => {
+        const cand = candidates.find((c) => c.id === uid);
+        return { user_id: uid, jabatan: cand?.jabatan || "Tim Pemeriksa" };
+      }));
+    }
   }
 
   async function submitForm(e: FormEvent) {
@@ -481,7 +578,7 @@ export default function TandaTangan({ user }: { user: User }) {
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <label htmlFor="sig-type" className="field-label">Jenis Dokumen *</label>
-                <select id="sig-type" className="field select-chevron" value={docType} onChange={(e) => { setDocType(e.target.value); setTemplateId(""); }}>
+                <select id="sig-type" className="field select-chevron" value={docType} onChange={(e) => changeDocType(e.target.value)}>
                   {DOC_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
                 </select>
               </div>
@@ -502,10 +599,11 @@ export default function TandaTangan({ user }: { user: User }) {
                   <option value="">— Tanpa template —</option>
                   {eligibleTemplates.map((t) => <option key={t.id} value={t.id}>{t.nama}</option>)}
                 </select>
+                <p className="mt-1 text-xs text-slate-500">Tanpa template = template otomatis sistem sesuai jenis dokumen dan data penugasan.</p>
               </div>
               <div className="lg:col-span-2">
                 <label htmlFor="sig-content" className="field-label">Isi Dokumen *</label>
-                <textarea id="sig-content" className="field font-mono text-xs leading-relaxed" rows={8} required value={content} onChange={(e) => setContent(e.target.value)} placeholder="Tempel isi surat tugas / berita acara / tanggapan manajemen / LHA di sini…" />
+                <textarea id="sig-content" className="field font-mono text-xs leading-relaxed" rows={8} required value={content} onChange={(e) => { setContent(e.target.value); setContentAuto(false); }} placeholder="Tempel isi surat tugas / berita acara / tanggapan manajemen / LHA di sini…" />
               </div>
             </div>
 
