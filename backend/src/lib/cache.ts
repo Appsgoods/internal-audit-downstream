@@ -8,6 +8,11 @@ export const CACHE_KEYS = {
   branding: "branding:public:v1",
 } as const;
 
+/** Epoch sesi per user: dihapus saat session_version berubah. */
+export const sessionEpochKey = (userId: string) => `session-epoch:${userId}`;
+export const sessionRowKey = (userId: string, epoch: number, tokenHash: string) =>
+  `session:${userId}:${epoch}:${tokenHash}`;
+
 function cacheRequest(c: Context<any>, key: string): Request {
   const url = new URL(c.req.url);
   url.pathname = `/__cache/${key}`;

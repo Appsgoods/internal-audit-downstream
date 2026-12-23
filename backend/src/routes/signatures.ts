@@ -946,6 +946,13 @@ app.post("/:id/sign", async (c) => {
   const row = await c.env.DB.prepare("SELECT * FROM document_signatures WHERE id = ?").bind(id).first<any>();
   if (!row) return c.json({ message: "Permintaan TTD tidak ditemukan" }, 404);
   if (row.status !== "pending") return c.json({ message: "TTD ini sudah diproses" }, 409);
+  if (row.entity_type === "laporan") {
+    const report = await c.env.DB.prepare("SELECT status FROM audit_reports WHERE id = ? AND deleted_at IS NULL")
+      .bind(row.entity_id).first<{ status: string }>();
+    if (!report || report.status !== "approved") {
+      return c.json({ message: "Tanda tangan baru dapat dilakukan setelah laporan disetujui Manager" }, 409);
+    }
+  }
   if (!row.signer_user_id || row.signer_user_id !== user.id) {
     return c.json({ message: "Bukan giliran TTD Anda" }, 403);
   }
@@ -1104,6 +1111,14 @@ app.post("/:id/external", writeRoles, async (c) => {
   if (!row) return c.json({ message: "Permintaan TTD tidak ditemukan" }, 404);
   if (row.status !== "pending") return c.json({ message: "TTD ini sudah diproses" }, 409);
   if (row.signer_user_id) return c.json({ message: "TTD ini milik pengguna internal, bukan eksternal" }, 400);
+  if (row.entity_type === "laporan") {
+    const report = await c.env.DB.prepare("SELECT status FROM audit_reports WHERE id = ? AND deleted_at IS NULL")
+      .bind(row.entity_id).first<{ status: string }>();
+    if (!report || report.status !== "approved") {
+      return c.json({ message: "Tanda tangan baru dapat dilakukan setelah laporan disetujui Manager" }, 409);
+    }
+  }
+
   const next = await nextPendingSignature(c.env.DB, row.entity_type, row.entity_id, row.document_version);
   if (!next || next.sign_order !== row.sign_order) return c.json({ message: "Menunggu penandatangan sebelumnya" }, 409);
   const slotError = await slotTurnError(c.env.DB, row);

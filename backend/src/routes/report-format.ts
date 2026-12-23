@@ -255,6 +255,9 @@ type ReportRow = {
   updated_at: string;
   locked_at: string | null;
   creator_is_demo?: number | null;
+  locked_by_review?: number;
+  signers_locked?: number;
+  signers_draft_json?: string | null;
   recipients_json?: string | null;
   distributed_at?: string | null;
   prepared_by?: string | null;
@@ -443,11 +446,44 @@ app.delete("/reports/:id", allow("Admin"), async (c) => {
   return c.json({ message: "Draft report dihapus" });
 });
 
+async function reportFinalizeErrors(db: D1Database, row: ReportRow): Promise<string[]> {
+  const errors: string[] = [];
+  if (!["approved", "final"].includes(row.status)) {
+    errors.push("Laporan harus disetujui Manager terlebih dahulu (status approved)");
+  }
+  const sections = await db.prepare("SELECT section_key, status FROM report_sections WHERE report_id = ?")
+    .bind(row.id).all<{ section_key: string; status: string }>();
+  const sectionMap = new Map((sections.results ?? []).map((section) => [section.section_key, section.status]));
+  for (const key of ["overview", "conclusion"]) {
+    if (sectionMap.get(key) !== "approved") errors.push(`Section ${key} belum disetujui Supervisor`);
+  }
+  for (const section of sections.results ?? []) {
+    if (section.status !== "approved") errors.push(`Section ${section.section_key} belum approved (${section.status})`);
+  }
+  const sigs = await db.prepare(
+    "SELECT slot, status FROM document_signatures WHERE entity_type = 'laporan' AND entity_id = ? AND document_version = ?"
+  ).bind(row.id, row.version).all<{ slot: string | null; status: string }>();
+  const signerRows = sigs.results ?? [];
+  if (!signerRows.length) errors.push("Belum ada penandatangan/TTD yang ditetapkan");
+  if (signerRows.some((sig) => sig.status === "pending")) errors.push("Masih ada tanda tangan yang menunggu");
+  if (signerRows.some((sig) => sig.status === "rejected")) errors.push("Ada tanda tangan yang ditolak");
+  const requiredSlots = await db.prepare(
+    "SELECT slot, min_signers FROM report_format_signature_slots WHERE report_format_id = 'default' AND document_type = 'laporan' AND min_signers > 0"
+  ).all<{ slot: string; min_signers: number }>();
+  for (const config of requiredSlots.results ?? []) {
+    const signed = signerRows.filter((sig) => (sig.slot ?? "prepared") === config.slot && sig.status === "signed").length;
+    if (signed < config.min_signers) errors.push(`Slot ${config.slot} butuh minimal ${config.min_signers} TTD (baru ${signed})`);
+  }
+  return [...new Set(errors)];
+}
+
 app.post("/reports/:id/finalize", allow("Admin", "Auditor"), async (c) => {
   const user = c.get("user");
   const row = await loadReportRowFor(c.env.DB, c.req.param("id") ?? "", user);
   if (!row) return c.json({ message: "Report tidak ditemukan" }, 404);
-  if (row.status !== "draft") return c.json({ message: "Report sudah final" }, 409);
+  if (row.status === "final") return c.json({ message: "Report sudah final" }, 409);
+  const readinessErrors = await reportFinalizeErrors(c.env.DB, row);
+  if (readinessErrors.length) return c.json({ message: readinessErrors.join("; ") }, 409);
   const payload = parseReportPayload(row);
   if (!payload.findings.length) return c.json({ message: "Tambahkan minimal satu temuan sebelum finalisasi" }, 400);
 
@@ -558,6 +594,14 @@ app.post("/reports/:id/finalize", allow("Admin", "Auditor"), async (c) => {
   });
 });
 
+app.get("/reports/:id/finalize-readiness", async (c) => {
+  const user = c.get("user");
+  const row = await loadReportRowFor(c.env.DB, c.req.param("id") ?? "", user);
+  if (!row) return c.json({ message: "Report tidak ditemukan" }, 404);
+  const errors = await reportFinalizeErrors(c.env.DB, row);
+  return c.json({ data: { ready: errors.length === 0, errors } });
+});
+
 app.post("/reports/:id/revise", allow("Admin", "Auditor"), async (c) => {
   const user = c.get("user");
   const row = await loadReportRowFor(c.env.DB, c.req.param("id") ?? "", user);
@@ -608,6 +652,19 @@ app.post("/reports/:id/status", async (c) => {
     return c.json({ message: "Hanya Manager (atau Supervisor acting berdelegasi) yang dapat menyetujui/mengarsipkan laporan" }, 403);
   }
   if (next === "approved") {
+    if (row.locked_by_review === 1) {
+      return c.json({ message: "Selesaikan sesi review terlebih dahulu sebelum menyetujui laporan" }, 409);
+    }
+    const sections = await c.env.DB.prepare("SELECT section_key, status FROM report_sections WHERE report_id = ?")
+      .bind(row.id).all<{ section_key: string; status: string }>();
+    const sectionMap = new Map((sections.results ?? []).map((section) => [section.section_key, section.status]));
+    for (const key of ["overview", "conclusion"]) {
+      if (sectionMap.get(key) !== "approved") return c.json({ message: `Section ${key} belum disetujui Supervisor` }, 409);
+    }
+    const notApproved = (sections.results ?? []).filter((section) => section.status !== "approved");
+    if (notApproved.length) {
+      return c.json({ message: `Masih ada section belum approved: ${notApproved.map((section) => section.section_key).join(", ")}` }, 409);
+    }
     if (row.created_by === user.id || row.lead_author_id === user.id || row.prepared_by === user.id) {
       return c.json({ message: "Self-approval ditolak: Anda pembuat/penyusun laporan ini" }, 403);
     }

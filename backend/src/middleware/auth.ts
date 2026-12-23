@@ -1,7 +1,7 @@
 import type { Context, Next } from "hono";
 import { verify } from "hono/jwt";
 import { isMenuAllowed } from "../lib/menu-permissions";
-import { cacheGetJson, cachePutJson } from "../lib/cache";
+import { cacheGetJson, cachePutJson, sessionEpochKey, sessionRowKey } from "../lib/cache";
 
 export type Env = {
   Bindings: {
@@ -69,7 +69,15 @@ export async function auth(c: Context<Env>, next: Next) {
   type UserRow = Env["Variables"]["user"] & { session_version: number };
   const methodUpper = c.req.method.toUpperCase();
   const isSafeMethod = ["GET", "HEAD", "OPTIONS"].includes(methodUpper);
-  const sessionCacheKey = isSafeMethod ? `session:${await tokenHash(header.slice(7))}` : null;
+  // Epoch sesi: bila berubah (password/reset/deaktivasi), cache lama tidak dipakai.
+  const epochKey = sessionEpochKey(payload.id);
+  const cachedEpoch = isSafeMethod ? await cacheGetJson<number>(c, epochKey) : null;
+  if (cachedEpoch !== null && cachedEpoch !== payload.sv) {
+    return c.json({ message: "Sesi berakhir. Silakan login kembali." }, 401);
+  }
+  const sessionCacheKey = isSafeMethod && cachedEpoch !== null
+    ? sessionRowKey(payload.id, cachedEpoch, await tokenHash(header.slice(7)))
+    : null;
   const cachedRow = sessionCacheKey
     ? await cacheGetJson<UserRow>(c, sessionCacheKey)
     : null;
@@ -87,7 +95,10 @@ export async function auth(c: Context<Env>, next: Next) {
     if (row.session_version !== payload.sv) {
       return c.json({ message: "Sesi berakhir. Silakan login kembali." }, 401);
     }
-    if (sessionCacheKey) await cachePutJson(c, sessionCacheKey, row, 60);
+    if (isSafeMethod) {
+      await cachePutJson(c, epochKey, row.session_version, 60);
+      await cachePutJson(c, sessionRowKey(payload.id, row.session_version, await tokenHash(header.slice(7))), row, 60);
+    }
   }
 
   // Akun Manajemen (Auditor + access_mode readonly): hanya boleh membaca.

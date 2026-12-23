@@ -26,7 +26,7 @@ export type ReportFindingData = {
   konfirmasi_jabatan: string;
   konfirmasi_isi: string;
   sub_temuan: Array<{ judul: string; isi: string }>;
-  data_table: { headers: string[]; rows: string[][]; merges?: Array<{ r: number; c: number; rowspan: number; colspan: number }> };
+  data_table: { headers: string[]; rows: string[][]; merges?: Array<{ r: number; c: number; rowspan: number; colspan: number }>; aligns?: string[]; widths?: number[] };
   sumber_data: string;
   sumber_foto: string;
   foto: string[];
@@ -80,7 +80,7 @@ export function contextToDraft(ctx: ReportContext, header: ReportHeaderData): Re
       konfirmasi_jabatan: "",
       konfirmasi_isi: finding.management_response || "",
       sub_temuan: [],
-      data_table: { headers: [], rows: [], merges: [] },
+      data_table: { headers: [], rows: [], merges: [], aligns: [], widths: [] },
       sumber_data: "",
       sumber_foto: "",
       foto: [],
@@ -151,7 +151,7 @@ export function emptyFinding(): ReportFindingData {
   return {
     id: newId(), finding_id: null, judul: "", indikasi: "Menengah", kondisi: "", kriteria: "",
     faktor: [], indikasi_risiko: [], rekomendasi: [], konfirmasi_nama: "", konfirmasi_jabatan: "",
-    konfirmasi_isi: "", sub_temuan: [], data_table: { headers: [], rows: [], merges: [] }, sumber_data: "",
+    konfirmasi_isi: "", sub_temuan: [], data_table: { headers: [], rows: [], merges: [], aligns: [], widths: [] }, sumber_data: "",
     sumber_foto: "", foto: [], action_plans: [],
   };
 }

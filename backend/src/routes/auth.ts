@@ -8,6 +8,7 @@ import { isValidEmail } from "../lib/validation";
 import { writeLog } from "../lib/audit";
 import { hashResetToken } from "../lib/password-reset";
 import { demoFlag } from "../lib/demo-scope";
+import { cacheDelete, sessionEpochKey } from "../lib/cache";
 
 const app = new Hono<Env>();
 const MAX_FAILED = 5;
@@ -267,6 +268,8 @@ app.patch("/password", auth, async (c) => {
   }
   await c.env.DB.prepare("UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?")
     .bind(await hashPassword(next), user.id).run();
+  // Token lama tidak boleh lolos dari cache sesi.
+  await cacheDelete(c, sessionEpochKey(user.id));
   await writeLog(c.env.DB, user, "CHANGE_PASSWORD", "Mengubah password akun sendiri");
   return c.json({ message: "Password berhasil diubah. Silakan login kembali." });
 });
@@ -291,6 +294,7 @@ app.post("/reset-password", async (c) => {
       .bind(await hashPassword(next), row.user_id),
     c.env.DB.prepare("UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL").bind(nowIso, row.user_id),
   ]);
+  await cacheDelete(c, sessionEpochKey(row.user_id));
   if (userRow) {
     await writeLog(c.env.DB, userRow, "RESET_PASSWORD", "Mengatur ulang password melalui tautan reset");
   }

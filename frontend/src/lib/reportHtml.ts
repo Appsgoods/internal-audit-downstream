@@ -33,7 +33,7 @@ export type ReportFinding = {
   tipe_risiko: string; nama_pt: string | null; periode: string | null; management_response: string | null;
   created_at: string; indikasi_label: string; plans: ReportPlan[];
   sub_temuan?: Array<{ judul: string; isi: string }>;
-  data_table?: { headers: string[]; rows: string[][]; merges?: Array<{ r: number; c: number; rowspan: number; colspan: number }> };
+  data_table?: { headers: string[]; rows: string[][]; merges?: Array<{ r: number; c: number; rowspan: number; colspan: number }>; aligns?: string[]; widths?: number[] };
   sumber_data?: string | null;
   sumber_foto?: string | null;
   foto?: string[];
@@ -245,7 +245,7 @@ export function sanitizeDataTable(
   };
 }
 
-function dataTableHtml(table: { headers: string[]; rows: string[][]; merges?: Array<{ r: number; c: number; rowspan: number; colspan: number }> } | undefined, sumberData: string | null | undefined): string {
+function dataTableHtml(table: { headers: string[]; rows: string[][]; merges?: Array<{ r: number; c: number; rowspan: number; colspan: number }>; aligns?: string[]; widths?: number[] } | undefined, sumberData: string | null | undefined): string {
   const safe = sanitizeDataTable(table);
   if (!safe) return "";
   const width = Math.max(safe.headers.length, ...safe.rows.map((row) => row.length), 1);
@@ -259,19 +259,25 @@ function dataTableHtml(table: { headers: string[]; rows: string[][]; merges?: Ar
   const covered = (r: number, c: number) => merges.some((m) =>
     !(m.r === r && m.c === c) && r >= m.r && r < m.r + m.rowspan && c >= m.c && c < m.c + m.colspan
   );
+  const aligns = headers.map((_, c) => (["left", "center", "right"].includes(String(table?.aligns?.[c])) ? String(table?.aligns?.[c]) : "left"));
+  const widths = headers.map((_, c) => {
+    const value = Number(table?.widths?.[c]);
+    return Number.isFinite(value) && value >= 5 && value <= 100 ? value : Math.round(100 / width);
+  });
   const headHtml = headers.map((header, c) => {
     if (covered(-1, c)) return "";
     const m = origin(-1, c);
-    return `<th${m ? ` colspan="${m.colspan}" rowspan="${m.rowspan}"` : ""}>${esc(header)}</th>`;
+    return `<th style="text-align:${aligns[c]}"${m ? ` colspan="${m.colspan}" rowspan="${m.rowspan}"` : ""}>${esc(header)}</th>`;
   }).join("");
   const body = rows.map((row, r) => `<tr class="${/^(total|jumlah|grand total)/i.test(String(row[0] ?? "").trim()) ? "row-total" : ""}">${
     row.map((cell, c) => {
       if (covered(r, c)) return "";
       const m = origin(r, c);
-      return `<td${m ? ` colspan="${m.colspan}" rowspan="${m.rowspan}"` : ""} class="${looksNumeric(cell) ? "num-right" : ""}">${esc(cell)}</td>`;
+      return `<td style="text-align:${aligns[c]}"${m ? ` colspan="${m.colspan}" rowspan="${m.rowspan}"` : ""} class="${looksNumeric(cell) ? "num-right" : ""}">${esc(cell)}</td>`;
     }).join("")
   }</tr>`).join("");
   return `<table class="report-table data-table">
+    <colgroup>${headers.map((_, c) => `<col style="width:${widths[c]}%">`).join("")}</colgroup>
     ${headers.some((h) => h) ? `<thead><tr>${headHtml}</tr></thead>` : ""}
     <tbody>${body}</tbody>
   </table>
@@ -662,7 +668,8 @@ export function buildReportPages(ctx: ReportContext, opts: ReportOptions): strin
 export const REPORT_CSS = `
 .report-doc { font-family: Tahoma, "Segoe UI", Arial, sans-serif; /* dokumen formal tetap Tahoma */ font-size: 9pt; line-height: 1.12; color: #111; }
 .report-doc * { box-sizing: border-box; }
-.report-page { width: 210mm; min-height: 297mm; margin: 0 auto; padding: 15mm 15mm 15mm 18mm; background: #fff; display: flex; flex-direction: column; }
+.report-page { width: 210mm; min-height: 297mm; margin: 0 auto; padding: 15mm 15mm 15mm 18mm; background: #fff; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.report-doc img, .report-doc svg, .report-doc canvas { max-width: 100%; height: auto; }
 .report-body { flex: 1; }
 .report-footer { margin-top: 5mm; text-align: center; font-size: 8pt; color: #111; }
 .report-title { margin: 0 0 4mm; text-align: center; font-size: 11pt; font-weight: bold; text-transform: uppercase; text-decoration: underline; }
@@ -707,13 +714,13 @@ export const REPORT_CSS = `
 .photo-grid figure { margin: 0; }
 .photo-grid img { width: 100%; height: 45mm; object-fit: contain; border: 0.5pt solid #000; }
 .photo-grid figcaption { margin-top: 0.8mm; text-align: center; font-size: 7.5pt; }
-.signature-table { width: 100%; border-collapse: collapse; margin-top: 8mm; }
+.signature-table { width: 100%; border-collapse: collapse; margin-top: 8mm; table-layout: fixed; }
 .signature-table td { border: none; width: 25%; padding: 2mm; text-align: center; vertical-align: top; font-size: 8.5pt; }
 .sig-role { font-size: 8pt; text-transform: uppercase; letter-spacing: 0.4pt; margin-bottom: 1.5mm; }
 .sig-space { height: 25mm; border: 0.5pt dashed #9ca3af; margin-bottom: 1.5mm; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .sig-space img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .sig-space.sig-signed { border-color: transparent; }
-.sig-name { font-weight: bold; text-decoration: underline; }
+.sig-name { font-weight: bold; text-decoration: underline; overflow-wrap: anywhere; }
 .sig-title { margin-top: 0.5mm; }
 .signature-note { margin-top: 6mm !important; font-size: 7.5pt; color: #374151; }
 .cover { text-align: center; padding-top: 38mm; }

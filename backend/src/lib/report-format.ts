@@ -311,7 +311,7 @@ export type ReportFindingData = {
   konfirmasi_jabatan: string;
   konfirmasi_isi: string;
   sub_temuan: Array<{ judul: string; isi: string }>;
-  data_table: { headers: string[]; rows: string[][]; merges?: Array<{ r: number; c: number; rowspan: number; colspan: number }> };
+  data_table: { headers: string[]; rows: string[][]; merges?: Array<{ r: number; c: number; rowspan: number; colspan: number }>; aligns?: string[]; widths?: number[] };
   sumber_data: string;
   sumber_foto: string;
   foto: string[];
@@ -417,6 +417,11 @@ export function sanitizeReportFinding(input: unknown): ReportFindingData {
     merges.push(candidate);
     if (merges.length >= 50) break;
   }
+  const aligns = cleanList(table.aligns, 20, 10).filter((value) => ["left", "center", "right"].includes(value));
+  const widths = (Array.isArray(table.widths) ? table.widths : [])
+    .map((value: unknown) => Number(value))
+    .filter((value: number) => Number.isFinite(value) && value >= 5 && value <= 100)
+    .slice(0, 20);
   const subRaw: unknown[] = Array.isArray(src.sub_temuan) ? src.sub_temuan : [];
   const sub_temuan: Array<{ judul: string; isi: string }> = [];
   for (const raw of subRaw) {
@@ -456,7 +461,7 @@ export function sanitizeReportFinding(input: unknown): ReportFindingData {
     konfirmasi_jabatan: cleanStr(src.konfirmasi_jabatan, 120),
     konfirmasi_isi: cleanStr(src.konfirmasi_isi),
     sub_temuan,
-    data_table: { headers, rows, merges },
+    data_table: { headers, rows, merges, aligns, widths },
     sumber_data: cleanStr(src.sumber_data, 2000),
     sumber_foto: cleanStr(src.sumber_foto, 2000),
     foto: cleanList(src.foto, 10, 2000),

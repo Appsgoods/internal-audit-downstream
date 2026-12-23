@@ -103,6 +103,15 @@ type SignatureRow = {
 const DEFAULT_SECTIONS = ["overview", "dasar", "scope", "tujuan", "teknik", "latar", "conclusion"] as const;
 const SLOT_RANK: Record<string, number> = { prepared: 1, reviewed: 2, verified: 2, approved: 3, received: 4, committed: 1, acknowledged: 4, issued: 1 };
 const STANDARD_SUMMARY_COLUMNS = ["judul", "status", "prioritas", "pic", "due_date", "nilai_temuan"];
+// Section yang juga tersimpan di header laporan (dipakai preview A4 & cetak).
+const SECTION_HEADER_MAP: Record<string, keyof ReportOptions> = {
+  overview: "overview",
+  dasar: "dasar",
+  scope: "scope",
+  tujuan: "tujuan",
+  teknik: "teknik",
+  latar: "latar",
+};
 const REPORT_META_FIELDS: Array<{ key: keyof ReportOptions; label: string; type?: "date" }> = [
   { key: "kota", label: "Kota" },
   { key: "tanggal", label: "Tanggal Surat", type: "date" },
@@ -214,8 +223,8 @@ function ReportPhoto({ photoKey, onRemove, onAnnotate }: { photoKey: string; onR
 type TableMerge = { r: number; c: number; rowspan: number; colspan: number };
 
 function TableEditor({ table, onChange }: {
-  table: { headers: string[]; rows: string[][]; merges?: TableMerge[] };
-  onChange: (next: { headers: string[]; rows: string[][]; merges: TableMerge[] }) => void;
+  table: { headers: string[]; rows: string[][]; merges?: TableMerge[]; aligns?: string[]; widths?: number[] };
+  onChange: (next: { headers: string[]; rows: string[][]; merges: TableMerge[]; aligns: string[]; widths: number[] }) => void;
 }) {
   const [pasteText, setPasteText] = useState("");
   const [anchor, setAnchor] = useState<{ r: number; c: number } | null>(null);
@@ -224,6 +233,10 @@ function TableEditor({ table, onChange }: {
   const headers = [...table.headers, ...Array(Math.max(0, width - table.headers.length)).fill("")];
   const rows = table.rows.map((row) => [...row, ...Array(Math.max(0, width - row.length)).fill("")]);
   const merges = table.merges ?? [];
+  const aligns = table.aligns ?? [];
+  const widths = table.widths ?? [];
+  const emit = (patch: Partial<{ headers: string[]; rows: string[][]; merges: TableMerge[]; aligns: string[]; widths: number[] }>): void =>
+    emit({ headers, rows, merges, aligns, widths, ...patch });
   const origin = (r: number, c: number) => merges.find((m) => m.r === r && m.c === c);
   const covered = (r: number, c: number) => merges.some((m) =>
     !(m.r === r && m.c === c) && r >= m.r && r < m.r + m.rowspan && c >= m.c && c < m.c + m.colspan);
@@ -242,17 +255,17 @@ function TableEditor({ table, onChange }: {
   }
   function setCell(rowIndex: number, colIndex: number, value: string) {
     if (rowIndex < 0) {
-      onChange({ headers: headers.map((h, i) => (i === colIndex ? value : h)), rows, merges });
+      emit({ headers: headers.map((h, i) => (i === colIndex ? value : h)), rows, merges });
       return;
     }
-    onChange({ headers, rows: rows.map((row, r) => (r === rowIndex ? row.map((cell, ci) => (ci === colIndex ? value : cell)) : row)), merges });
+    emit({ headers, rows: rows.map((row, r) => (r === rowIndex ? row.map((cell, ci) => (ci === colIndex ? value : cell)) : row)), merges });
   }
   function applyPaste() {
     const lines = pasteText.split(/\r?\n/).filter((line) => line.trim() !== "");
     if (!lines.length) return;
     const delimiter = lines[0].includes("\t") ? "\t" : lines[0].includes(";") ? ";" : ",";
     const parsed = lines.map((line) => line.split(delimiter));
-    onChange({ headers: parsed[0].map((h) => h.trim()), rows: parsed.slice(1), merges: [] });
+    emit({ headers: parsed[0].map((h) => h.trim()), rows: parsed.slice(1), merges: [], aligns: [], widths: [] });
     setPasteText("");
   }
   function selectionRect() {
@@ -262,6 +275,20 @@ function TableEditor({ table, onChange }: {
       c1: Math.min(anchor.c, focus.c), c2: Math.max(anchor.c, focus.c),
     };
   }
+  function formatNumericCell(value: string): string {
+    const text = value.trim();
+    if (!text || !/^-?[\d.,]+$/.test(text)) return value;
+    const normalized = /^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(text)
+      ? text.replace(/\./g, "").replace(",", ".")
+      : text.replace(/,/g, "");
+    const number = Number(normalized);
+    return Number.isFinite(number) ? number.toLocaleString("id-ID", { maximumFractionDigits: 2 }) : value;
+  }
+
+  function formatAllNumbers() {
+    emit({ rows: rows.map((row) => row.map(formatNumericCell)) });
+  }
+
   function mergeSelection() {
     const rect = selectionRect();
     if (!rect) return;
@@ -269,12 +296,12 @@ function TableEditor({ table, onChange }: {
     const r1 = rect.r1;
     const r2 = rect.r1 === -1 ? -1 : rect.r2;
     const kept = merges.filter((m) => !(m.r <= r2 && m.r + m.rowspan - 1 >= r1 && m.c <= rect.c2 && m.c + m.colspan - 1 >= rect.c1));
-    onChange({ headers, rows, merges: [...kept, { r: r1, c: rect.c1, rowspan: r2 - r1 + 1, colspan: rect.c2 - rect.c1 + 1 }] });
+    emit({ headers, rows, merges: [...kept, { r: r1, c: rect.c1, rowspan: r2 - r1 + 1, colspan: rect.c2 - rect.c1 + 1 }] });
   }
   function unmergeSelection() {
     const rect = selectionRect();
     if (!rect) return;
-    onChange({ headers, rows, merges: merges.filter((m) => !(m.r <= rect.r2 && m.r + m.rowspan - 1 >= rect.r1 && m.c <= rect.c2 && m.c + m.colspan - 1 >= rect.c1)) });
+    emit({ headers, rows, merges: merges.filter((m) => !(m.r <= rect.r2 && m.r + m.rowspan - 1 >= rect.r1 && m.c <= rect.c2 && m.c + m.colspan - 1 >= rect.c1)) });
   }
 
   return (
@@ -282,27 +309,49 @@ function TableEditor({ table, onChange }: {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Tabel Data (ala Excel)</p>
         <div className="flex flex-wrap gap-1">
-          <button type="button" className="btn-secondary px-2 text-xs" onClick={() => onChange({ headers: [...headers, ""], rows: rows.map((row) => [...row, ""]), merges })}>+ Kolom</button>
-          <button type="button" className="btn-secondary px-2 text-xs" onClick={() => onChange({ headers, rows: [...rows, Array(width).fill("")], merges })}>+ Baris</button>
+          <button type="button" className="btn-secondary px-2 text-xs" onClick={() => emit({ headers: [...headers, ""], rows: rows.map((row) => [...row, ""]), aligns: [...aligns, "left"], widths: [...widths, Math.round(100 / (width + 1))] })}>+ Kolom</button>
+          <button type="button" className="btn-secondary px-2 text-xs" onClick={() => emit({ headers, rows: [...rows, Array(width).fill("")], merges })}>+ Baris</button>
           <button type="button" className="btn-secondary px-2 text-xs" disabled={width <= 1} onClick={() => {
             const nextWidth = Math.max(1, width - 1);
             const nextMerges = merges
               .filter((m) => m.c < nextWidth)
               .map((m) => ({ ...m, colspan: Math.max(1, Math.min(m.colspan, nextWidth - m.c)) }));
-            onChange({ headers: headers.slice(0, -1), rows: rows.map((row) => row.slice(0, -1)), merges: nextMerges });
+            emit({ headers: headers.slice(0, -1), rows: rows.map((row) => row.slice(0, -1)), merges: nextMerges });
           }}>− Kolom</button>
           <button type="button" className="btn-secondary px-2 text-xs" disabled={!rows.length} onClick={() => {
             const nextRowCount = Math.max(0, rows.length - 1);
             const nextMerges = merges
               .filter((m) => m.r === -1 || m.r < nextRowCount)
               .map((m) => (m.r === -1 ? m : { ...m, rowspan: Math.max(1, Math.min(m.rowspan, nextRowCount - m.r)) }));
-            onChange({ headers, rows: rows.slice(0, -1), merges: nextMerges });
+            emit({ headers, rows: rows.slice(0, -1), merges: nextMerges });
           }}>− Baris</button>
           <button type="button" className="btn-primary px-2 text-xs" disabled={!anchor || !focus} onClick={mergeSelection}>Gabung</button>
           <button type="button" className="btn-secondary px-2 text-xs" disabled={!anchor || !focus} onClick={unmergeSelection}>Pisah</button>
+          <button type="button" className="btn-secondary px-2 text-xs" onClick={formatAllNumbers}>Format Angka</button>
         </div>
       </div>
       <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Klik sel lalu Shift+klik sel lain untuk memilih area, lalu Gabung.</p>
+      <div className="mt-2 grid gap-1" style={{ gridTemplateColumns: `repeat(${width}, minmax(0, 1fr))` }}>
+        {headers.map((_, colIndex) => (
+          <div key={`layout-${colIndex}`} className="flex flex-col gap-1">
+            <select aria-label={`Perataan kolom ${colIndex + 1}`} className="field text-[11px]" value={aligns[colIndex] ?? "left"} onChange={(e) => {
+              const next = [...aligns];
+              next[colIndex] = e.target.value;
+              emit({ aligns: next });
+            }}>
+              <option value="left">Kiri</option>
+              <option value="center">Tengah</option>
+              <option value="right">Kanan</option>
+            </select>
+            <input aria-label={`Lebar kolom ${colIndex + 1} (%)`} type="number" min={5} max={100} className="field text-[11px]" value={widths[colIndex] ?? Math.round(100 / width)} onChange={(e) => {
+              const next = [...widths];
+              next[colIndex] = Number(e.target.value);
+              emit({ widths: next });
+            }} />
+          </div>
+        ))}
+      </div>
+
       <div className="mt-2 overflow-x-auto">
         <table className="w-full min-w-[420px] border-collapse text-xs">
           <thead>
@@ -575,9 +624,11 @@ export default function LaporanDetail({ user }: { user: User }) {
       }
       const section = await api<{ data: { version: number; content_json: unknown } }>(`/api/laporan/${reportId}/sections/${key}`);
       const content = section.data?.content_json;
-      const text = typeof content === "string" ? content : ((content as { text?: string })?.text ?? "");
+      const rawText = typeof content === "string" ? content : ((content as { text?: string })?.text ?? "");
+      const headerKey = SECTION_HEADER_MAP[key];
+      const headerText = headerKey && reportHeader ? String(reportHeader[headerKey] ?? "") : "";
       setEditingKey(key);
-      setDraftText(text);
+      setDraftText(rawText || headerText);
       setExpectedVersion(section.data?.version ?? 1);
       setConflict(null);
     } catch (e) {
@@ -602,11 +653,22 @@ export default function LaporanDetail({ user }: { user: User }) {
     if (busyKey) return;
     setBusyKey(`save:${key}`);
     try {
-      await api(`/api/laporan/${reportId}/sections/${key}`, {
-        method: "PUT",
-        body: JSON.stringify({ content_json: { text: draftText }, expected_version: expectedVersion }),
-      });
-      notify.success(`Section ${key} disimpan`);
+      const headerKey = SECTION_HEADER_MAP[key];
+      if (headerKey && reportHeader) {
+        // Sumber tunggal untuk preview/cetak: simpan ke header laporan.
+        const nextHeader = { ...reportHeader, [headerKey]: draftText };
+        await api(`/api/report-format/reports/${reportId}`, {
+          method: "PUT",
+          body: JSON.stringify({ header: nextHeader, findings: reportFindings }),
+        });
+        setReportHeader(nextHeader);
+      } else {
+        await api(`/api/laporan/${reportId}/sections/${key}`, {
+          method: "PUT",
+          body: JSON.stringify({ content_json: { text: draftText }, expected_version: expectedVersion }),
+        });
+      }
+      notify.success(`Section ${sectionLabel(key)} disimpan`);
       setEditingKey(null);
       await api(`/api/laporan/${reportId}/sections/${key}/unlock`, { method: "POST", body: JSON.stringify({}) }).catch(() => undefined);
       await loadCollab();
@@ -1231,7 +1293,11 @@ export default function LaporanDetail({ user }: { user: User }) {
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">{sectionLabel(key)}</h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {meta ? `v${meta.version} · ${SECTION_STATUS_LABELS[meta.status] ?? meta.status}${meta.updated_by_name ? ` · diubah ${meta.updated_by_name}` : ""}` : "Belum dibuat"}
+                    {meta
+                      ? `v${meta.version} · ${SECTION_STATUS_LABELS[meta.status] ?? meta.status}${meta.updated_by_name ? ` · diubah ${meta.updated_by_name}` : ""}`
+                      : SECTION_HEADER_MAP[key] && String(reportHeader?.[SECTION_HEADER_MAP[key]] ?? "").trim()
+                        ? "Terisi dari header laporan"
+                        : "Belum dibuat"}
                     {meta?.owner_name ? ` · Pemilik: ${meta.owner_name} · ${roleLabel({ role: meta.owner_role, job_level: meta.owner_job_level, canonical_role: meta.owner_canonical })}` : ""}
                   </p>
                   {lockedByOther && (
@@ -1319,6 +1385,11 @@ export default function LaporanDetail({ user }: { user: User }) {
       </section>
 
       <section hidden={tab !== "penandatangan"} aria-hidden={tab !== "penandatangan"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Penandatangan laporan">
+        {effectiveReportStatus !== "approved" && (
+          <p role="note" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200">
+            Tanda tangan baru dapat dilakukan setelah laporan disetujui Manager (review Supervisor selesai).
+          </p>
+        )}
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1609,7 +1680,6 @@ export default function LaporanDetail({ user }: { user: User }) {
         {effectiveReportStatus === "draft" && (
           <>
             <button type="button" className="btn-secondary px-3" onClick={() => void saveContent()}>Simpan Draft</button>
-            <button type="button" className="btn-primary px-3" disabled={finalizeBusy} onClick={() => void finalizeReport()}>{finalizeBusy ? "Memfinalisasi…" : "Finalisasi & Kirim ke Temuan"}</button>
             <button type="button" className="btn-secondary px-3" onClick={() => void changeReportStatus("in_review")}>Ajukan Review</button>
           </>
         )}
@@ -1636,6 +1706,7 @@ export default function LaporanDetail({ user }: { user: User }) {
         )}
         {["approved", "final"].includes(effectiveReportStatus) && (
           <>
+            <button type="button" className="btn-primary px-3" disabled={finalizeBusy} title="Wajib semua section approved, laporan disetujui Manager, dan seluruh TTD selesai" onClick={() => void finalizeReport()}>{finalizeBusy ? "Memfinalisasi…" : "Finalisasi & Kirim ke Temuan"}</button>
             <input aria-label="Penerima distribusi" className="field max-w-[260px]" placeholder="Penerima, pisah koma" value={distributionText} onChange={(e) => setDistributionText(e.target.value)} />
             <button type="button" className="btn-primary px-3" onClick={() => {
               const recipients = distributionText.split(",").map((n) => ({ nama: n.trim(), metode: "email" })).filter((r) => r.nama);

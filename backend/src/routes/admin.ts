@@ -11,7 +11,7 @@ import { resolveAppBaseUrl } from "../lib/appUrl";
 import { parseCsvText } from "../lib/csv";
 import { deleteDemoData, generateTempPassword, getDemoStatus, resetCompanyData, seedDemo } from "../lib/demo";
 import { restoreBackup } from "../lib/restore";
-import { CACHE_KEYS, cacheDelete } from "../lib/cache";
+import { CACHE_KEYS, cacheDelete, sessionEpochKey } from "../lib/cache";
 import { dashboardStatsStatement } from "../lib/dashboard-stats";
 import { canonicalRole, isAdminSystem, isJobLevel } from "../lib/access-control";
 import {
@@ -216,6 +216,10 @@ app.patch("/users/:id", async (c) => {
   if (!result.success) return c.json({ message: "Gagal memperbarui pengguna" }, 500);
   if ((result.meta?.changes ?? 0) !== 1) {
     return c.json({ message: "Perubahan ditolak: minimal harus ada satu Admin aktif." }, 409);
+  }
+  // Perubahan password / status / level/role membatalkan cache sesi pengguna itu.
+  if (body.password !== undefined || body.is_active !== undefined || body.role !== undefined || body.job_level !== undefined) {
+    await cacheDelete(c, sessionEpochKey(id));
   }
   await writeLog(c.env.DB, self, "EDIT_USER", `Memperbarui akun ${target.nama} (${id})`);
 
