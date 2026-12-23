@@ -274,7 +274,8 @@ test("Format Laporan hanya konfigurasi; pembuatan laporan nyata di /laporan", ()
   assert.equal(laporan.includes("<SignaturePanel"), false);
   const wizard = read("src/pages/LaporanBaru.tsx");
   assert.match(wizard, /contextToDraft/);
-  assert.match(wizard, /Pilih Temuan/);
+  assert.match(wizard, /Buat Draft & Buka Editor/);
+  assert.match(wizard, /Upload Laporan Word/);
   const detail = read("src/pages/LaporanDetail.tsx");
   assert.match(detail, /TAB_ITEMS/);
   assert.match(detail, /Penandatangan/);
