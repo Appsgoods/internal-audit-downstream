@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import type { Env } from "../middleware/auth";
 import { demoFlag, isDemoActor } from "../lib/demo-scope";
-import { auditContentBlock, canonicalRole as canonicalOf, resolveActing } from "../lib/access-control";
+import { auditContentBlock, canonicalRole as canonicalOf, resolveActing, isManager, isSupervisor } from "../lib/access-control";
 import { writeLog } from "../lib/audit";
 import { canAccessCreatorWorld } from "../lib/demo-scope";
 import {
@@ -340,6 +340,71 @@ app.post("/:id/signers/lock", async (c) => {
 });
 
 // ---------------------------------------------------------------------------
+// Collaborator per report (editor/commenter/viewer).
+// ---------------------------------------------------------------------------
+const COLLAB_ROLES = ["editor", "commenter", "viewer"] as const;
+
+function canManageCollaborators(user: Env["Variables"]["user"], report: ReportRow): boolean {
+  return isManager(user) || isSupervisor(user) || report.created_by === user.id || report.lead_author_id === user.id;
+}
+
+async function collaboratorRole(db: D1Database, reportId: string, userId: string): Promise<string | null> {
+  const row = await db.prepare("SELECT access_role FROM report_collaborators WHERE report_id = ? AND user_id = ?")
+    .bind(reportId, userId).first<{ access_role: string }>();
+  return row?.access_role ?? null;
+}
+
+app.get("/:id/collaborators", async (c) => {
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const report = await loadReport(c.env.DB, gate.user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  const rows = await c.env.DB.prepare(
+    `SELECT rc.user_id, rc.access_role, rc.created_at, u.nama, u.jabatan
+     FROM report_collaborators rc JOIN users u ON u.id = rc.user_id
+     WHERE rc.report_id = ? ORDER BY rc.created_at ASC`
+  ).bind(report.id).all();
+  return c.json({ data: rows.results ?? [], can_manage: canManageCollaborators(gate.user, report) });
+});
+
+app.post("/:id/collaborators", async (c) => {
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const { user } = gate;
+  const report = await loadReport(c.env.DB, user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  if (!canManageCollaborators(user, report)) return c.json({ message: "Hanya pemilik/lead/Supervisor/Manager yang dapat mengundang kolaborator" }, 403);
+  const body = await c.req.json<any>().catch(() => ({}));
+  const userId = String(body.user_id || "");
+  const accessRole = String(body.access_role || "viewer");
+  if (!userId) return c.json({ message: "Pilih pengguna" }, 400);
+  if (!(COLLAB_ROLES as readonly string[]).includes(accessRole)) return c.json({ message: "Peran kolaborator tidak valid" }, 400);
+  const target = await c.env.DB.prepare("SELECT id, nama FROM users WHERE id = ? AND is_active = 1 AND is_demo = ?")
+    .bind(userId, demoFlag(user)).first<{ id: string; nama: string }>();
+  if (!target) return c.json({ message: "Pengguna tidak ditemukan atau tidak aktif" }, 400);
+  await c.env.DB.prepare(
+    `INSERT INTO report_collaborators (report_id, user_id, access_role, invited_by, created_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(report_id, user_id) DO UPDATE SET access_role = excluded.access_role`
+  ).bind(report.id, userId, accessRole, user.id, new Date().toISOString()).run();
+  await writeCollabLog(c.env.DB, user, "COLLABORATOR_INVITED", `Mengundang ${target.nama} sebagai ${accessRole}`, report.id, { version: report.content_version });
+  return c.json({ message: `Kolaborator ${target.nama} disimpan sebagai ${accessRole}` }, 201);
+});
+
+app.delete("/:id/collaborators/:userId", async (c) => {
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const { user } = gate;
+  const report = await loadReport(c.env.DB, user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  if (!canManageCollaborators(user, report)) return c.json({ message: "Akses ditolak" }, 403);
+  const targetId = c.req.param("userId") ?? "";
+  await c.env.DB.prepare("DELETE FROM report_collaborators WHERE report_id = ? AND user_id = ?").bind(report.id, targetId).run();
+  await writeCollabLog(c.env.DB, user, "COLLABORATOR_REMOVED", `Menghapus kolaborator ${targetId}`, report.id, { version: report.content_version });
+  return c.json({ message: "Kolaborator dihapus" });
+});
+
+// ---------------------------------------------------------------------------
 // Autosave editor A4 (Langkah 2): TipTap JSON di D1 + optimistic locking.
 // ---------------------------------------------------------------------------
 const A4_SECTION_KEY = "a4_content";
@@ -367,6 +432,10 @@ app.put("/:id/a4-content", async (c) => {
   const report = await loadReport(c.env.DB, user, c.req.param("id") ?? "");
   if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
   if (report.status !== "draft") return c.json({ message: "Laporan terkunci; buat revisi untuk mengubah" }, 409);
+  const myCollabRole = await collaboratorRole(c.env.DB, report.id, user.id);
+  if (!canManageCollaborators(user, report) && myCollabRole !== "editor") {
+    return c.json({ message: "Anda tidak memiliki akses editor pada laporan ini" }, 403);
+  }
   const body = await c.req.json<any>().catch(() => ({}));
   if (body.content_json === undefined) return c.json({ message: "content_json wajib diisi" }, 400);
   const contentText = typeof body.content_json === "string" ? body.content_json : JSON.stringify(body.content_json);

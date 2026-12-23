@@ -416,6 +416,10 @@ export default function LaporanDetail({ user }: { user: User }) {
   const [finalizeBusy, setFinalizeBusy] = useState(false);
   const [annotateTarget, setAnnotateTarget] = useState<{ findingId: string; photoKey: string; src: string } | null>(null);
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
+  const [collaborators, setCollaborators] = useState<Array<{ user_id: string; access_role: string; nama: string; jabatan?: string | null }>>([]);
+  const [canManageCollab, setCanManageCollab] = useState(false);
+  const [newCollabUser, setNewCollabUser] = useState("");
+  const [newCollabRole, setNewCollabRole] = useState("editor");
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get("tab") || "konten";
@@ -933,6 +937,45 @@ export default function LaporanDetail({ user }: { user: User }) {
   const effectiveReportStatus = collab?.report_status ?? reportStatus;
   const [distributionText, setDistributionText] = useState("");
 
+  const loadCollaborators = useCallback(async () => {
+    if (!reportId) return;
+    try {
+      const res = await api<{ data: typeof collaborators; can_manage: boolean }>(`/api/laporan/${reportId}/collaborators`);
+      setCollaborators(res.data ?? []);
+      setCanManageCollab(res.can_manage === true);
+    } catch {
+      setCollaborators([]);
+      setCanManageCollab(false);
+    }
+  }, [reportId]);
+
+  useEffect(() => { void loadCollaborators(); }, [loadCollaborators]);
+
+  async function addCollaborator() {
+    if (!newCollabUser) { notify.error("Pilih pengguna terlebih dahulu"); return; }
+    try {
+      await api(`/api/laporan/${reportId}/collaborators`, {
+        method: "POST",
+        body: JSON.stringify({ user_id: newCollabUser, access_role: newCollabRole }),
+      });
+      notify.success("Kolaborator disimpan");
+      setNewCollabUser("");
+      await loadCollaborators();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal menambah kolaborator");
+    }
+  }
+
+  async function removeCollaborator(userId: string) {
+    try {
+      await api(`/api/laporan/${reportId}/collaborators/${userId}`, { method: "DELETE" });
+      notify.success("Kolaborator dihapus");
+      await loadCollaborators();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal menghapus kolaborator");
+    }
+  }
+
   async function saveContent() {
     if (!reportHeader || busyKey) return;
     setBusyKey("save-content");
@@ -1111,6 +1154,45 @@ export default function LaporanDetail({ user }: { user: User }) {
           </div>
           <div className="mt-4">
             <ReportA4Editor key={reportId} reportId={reportId} />
+          </div>
+
+          <div className="mt-3 rounded-xl border border-slate-900/10 p-3 dark:border-white/[0.1]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-xs font-bold text-slate-700 dark:text-slate-200">Kolaborator Laporan ({collaborators.length})</h4>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">editor = boleh mengubah isi · commenter = komentar · viewer = lihat</p>
+            </div>
+            {collaborators.length === 0 ? (
+              <p className="mt-1 text-xs italic text-slate-500 dark:text-slate-400">Belum ada kolaborator tambahan.</p>
+            ) : (
+              <ul className="mt-2 divide-y divide-slate-900/[0.06] dark:divide-white/[0.08]">
+                {collaborators.map((collab) => (
+                  <li key={collab.user_id} className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-sm">
+                    <span className="text-slate-700 dark:text-slate-200">
+                      {collab.nama} <span className="text-xs text-slate-500">· {collab.access_role}{collab.jabatan ? ` · ${collab.jabatan}` : ""}</span>
+                    </span>
+                    {canManageCollab && (
+                      <button type="button" className="min-h-[36px] rounded-lg px-2 text-xs font-bold text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-500/10" onClick={() => void removeCollaborator(collab.user_id)}>Hapus</button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {canManageCollab && (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <select aria-label="Pengguna kolaborator" className="field max-w-[240px]" value={newCollabUser} onChange={(e) => setNewCollabUser(e.target.value)}>
+                  <option value="">+ Pilih pengguna…</option>
+                  {candidates.filter((cand) => !collaborators.some((collab) => collab.user_id === cand.id)).map((cand) => (
+                    <option key={cand.id} value={cand.id}>{cand.nama}</option>
+                  ))}
+                </select>
+                <select aria-label="Peran kolaborator" className="field max-w-[140px]" value={newCollabRole} onChange={(e) => setNewCollabRole(e.target.value)}>
+                  <option value="editor">Editor</option>
+                  <option value="commenter">Commenter</option>
+                  <option value="viewer">Viewer</option>
+                </select>
+                <button type="button" className="btn-secondary px-3" onClick={() => void addCollaborator()}>Undang</button>
+              </div>
+            )}
           </div>
           {!reportHeader ? (
             <p className="mt-2 text-sm italic text-slate-500 dark:text-slate-400">Konten laporan belum termuat.</p>
