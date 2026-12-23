@@ -5,8 +5,12 @@
     if (!cached) return;
     var logo = document.getElementById("boot-logo");
     if (logo) {
-      if (cached.logoUrl) logo.src = cached.logoUrl;
-      else logo.style.display = "none";
+      // Ikuti logo aktif: pakai logo kustom dari cache bila valid; jika tidak,
+      // biarkan ikon sistem bawaan (jangan disembunyikan). Cache lama yang
+      // menunjuk aset logo yang sudah dihapus diabaikan.
+      var cachedLogo = typeof cached.logoUrl === "string" ? cached.logoUrl : "";
+      var safeLogo = cachedLogo.indexOf("/api/branding/logo") === 0 || cachedLogo === "/assets/system-icon.svg" ? cachedLogo : "";
+      if (safeLogo) logo.src = safeLogo;
     }
     if (cached.name) {
       var name = document.getElementById("boot-name");
