@@ -1384,4 +1384,123 @@ app.post("/signature-slots/approve", async (c) => {
   return c.json({ message: "Konfigurasi slot TTD disetujui" });
 });
 
+// ---------------------------------------------------------------------------
+// Riwayat versi (Langkah 5): metadata D1, konten versi di R2.
+// ---------------------------------------------------------------------------
+async function sha256Text(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function createVersionSnapshot(
+  db: D1Database,
+  bucket: R2Bucket,
+  report: ReportRow,
+  user: Env["Variables"]["user"],
+  label: string,
+  reason: string
+): Promise<{ id: string; version_no: number }> {
+  const section = await db.prepare(
+    "SELECT content_json FROM report_sections WHERE report_id = ? AND section_key = ?"
+  ).bind(report.id, A4_SECTION_KEY).first<{ content_json: string }>();
+  const content = section?.content_json || "{}";
+  const next = await db.prepare(
+    "SELECT COALESCE(MAX(version_no), 0) + 1 AS next FROM report_versions WHERE report_id = ?"
+  ).bind(report.id).first<{ next: number }>();
+  const versionNo = next?.next ?? 1;
+  const id = crypto.randomUUID();
+  const contentKey = `report-versions/${report.id}/${id}.json`;
+  await bucket.put(contentKey, content, { httpMetadata: { contentType: "application/json" } });
+  await db.prepare(
+    `INSERT INTO report_versions (id, report_id, version_no, label, reason, content_key, content_hash, findings_snapshot, created_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
+  ).bind(id, report.id, versionNo, label || null, reason || null, contentKey, await sha256Text(content), user.id, new Date().toISOString()).run();
+  return { id, version_no: versionNo };
+}
+
+app.post("/:id/versions", async (c) => {
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const { user } = gate;
+  const report = await loadReport(c.env.DB, user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  const body = await c.req.json<any>().catch(() => ({}));
+  const label = String(body.label ?? "").trim().slice(0, 200);
+  const reason = String(body.reason ?? "").trim().slice(0, 500);
+  const created = await createVersionSnapshot(c.env.DB, c.env.EVIDENCE_BUCKET, report, user, label, reason);
+  await writeCollabLog(c.env.DB, user, "REPORT_VERSION_CREATED",
+    `Membuat versi ${created.version_no}${label ? `: ${label}` : ""}`, report.id, { version: created.version_no });
+  return c.json({ data: created, message: `Versi ${created.version_no} dibuat` }, 201);
+});
+
+app.get("/:id/versions", async (c) => {
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const report = await loadReport(c.env.DB, gate.user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  const rows = await c.env.DB.prepare(
+    `SELECT rv.id, rv.version_no, rv.label, rv.reason, rv.content_hash, rv.created_at, u.nama AS created_by_nama
+     FROM report_versions rv LEFT JOIN users u ON u.id = rv.created_by
+     WHERE rv.report_id = ? ORDER BY rv.version_no DESC LIMIT 100`
+  ).bind(report.id).all();
+  return c.json({ data: rows.results ?? [] });
+});
+
+app.get("/:id/versions/:versionId", async (c) => {
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const report = await loadReport(c.env.DB, gate.user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  const version = await c.env.DB.prepare(
+    "SELECT * FROM report_versions WHERE id = ? AND report_id = ?"
+  ).bind(c.req.param("versionId") ?? "", report.id).first<any>();
+  if (!version) return c.json({ message: "Versi tidak ditemukan" }, 404);
+  const object = await c.env.EVIDENCE_BUCKET.get(version.content_key);
+  if (!object) return c.json({ message: "Konten versi tidak ditemukan di storage" }, 404);
+  let content: unknown = null;
+  try { content = JSON.parse(await object.text()); } catch { content = null; }
+  return c.json({
+    data: {
+      id: version.id, version_no: version.version_no, label: version.label, reason: version.reason,
+      content_hash: version.content_hash, created_at: version.created_at, content_json: content,
+    },
+  });
+});
+
+app.post("/:id/versions/:versionId/restore", async (c) => {
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const { user } = gate;
+  const report = await loadReport(c.env.DB, user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  if (report.status !== "draft") return c.json({ message: "Laporan terkunci; restore hanya untuk draft" }, 409);
+  const version = await c.env.DB.prepare(
+    "SELECT * FROM report_versions WHERE id = ? AND report_id = ?"
+  ).bind(c.req.param("versionId") ?? "", report.id).first<any>();
+  if (!version) return c.json({ message: "Versi tidak ditemukan" }, 404);
+  const object = await c.env.EVIDENCE_BUCKET.get(version.content_key);
+  if (!object) return c.json({ message: "Konten versi tidak ditemukan di storage" }, 404);
+  const content = await object.text();
+  // Restore tidak menghapus versi setelahnya: snapshot keadaan sekarang dibuat sebagai versi baru.
+  await createVersionSnapshot(c.env.DB, c.env.EVIDENCE_BUCKET, report, user, "Sebelum restore", `Restore ke versi ${version.version_no}`);
+  const now = new Date().toISOString();
+  const section = await c.env.DB.prepare(
+    "SELECT id, version FROM report_sections WHERE report_id = ? AND section_key = ?"
+  ).bind(report.id, A4_SECTION_KEY).first<{ id: string; version: number }>();
+  if (section) {
+    await c.env.DB.prepare("UPDATE report_sections SET content_json = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ?")
+      .bind(content, user.id, now, section.id).run();
+  } else {
+    await c.env.DB.prepare(
+      `INSERT INTO report_sections (id, report_id, section_key, section_type, owner_user_id, content_json, status, version, updated_by, updated_at)
+       VALUES (?, ?, ?, 'editor', ?, ?, 'draft', 1, ?, ?)`
+    ).bind(crypto.randomUUID(), report.id, A4_SECTION_KEY, user.id, content, user.id, now).run();
+  }
+  await c.env.DB.prepare("UPDATE audit_reports SET content_version = content_version + 1, updated_at = ? WHERE id = ?")
+    .bind(now, report.id).run();
+  await writeCollabLog(c.env.DB, user, "REPORT_VERSION_RESTORED",
+    `Memulihkan versi ${version.version_no} sebagai konten baru`, report.id, { version: version.version_no });
+  return c.json({ message: `Versi ${version.version_no} dipulihkan sebagai konten baru` });
+});
+
 export default app;

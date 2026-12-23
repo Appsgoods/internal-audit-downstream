@@ -70,6 +70,16 @@ type ReportComment = {
   created_at: string;
 };
 
+type ReportVersion = {
+  id: string;
+  version_no: number;
+  label: string | null;
+  reason: string | null;
+  content_hash: string | null;
+  created_at: string;
+  created_by_nama?: string | null;
+};
+
 type ReviewNote = {
   id: string;
   section_key: string;
@@ -156,6 +166,7 @@ const TAB_ITEMS: Array<{ key: string; label: string }> = [
   { key: "penandatangan", label: "Penandatangan" },
   { key: "catatan", label: "Catatan Review" },
   { key: "preview", label: "Preview A4" },
+  { key: "versi", label: "Versi" },
   { key: "aktivitas", label: "Aktivitas" },
 ];
 const SECTION_LABELS: Record<string, string> = {
@@ -414,6 +425,14 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
+function tiptapPlainText(node: any): string {
+  if (!node) return "";
+  if (node.type === "text") return String(node.text ?? "");
+  if (node.type === "hardBreak") return "\n";
+  const inner = Array.isArray(node.content) ? node.content.map(tiptapPlainText).join("") : "";
+  return node.type === "paragraph" || node.type === "heading" ? inner + "\n" : inner;
+}
+
 export default function LaporanDetail({ user }: { user: User }) {
   const { id } = useParams<{ id: string }>();
   const reportId = id ?? "";
@@ -441,6 +460,9 @@ export default function LaporanDetail({ user }: { user: User }) {
   const [newCommentBody, setNewCommentBody] = useState("");
   const [newCommentMention, setNewCommentMention] = useState("");
   const [commentReplies, setCommentReplies] = useState<Record<string, string>>({});
+  const [versions, setVersions] = useState<ReportVersion[]>([]);
+  const [versionLabel, setVersionLabel] = useState("");
+  const [viewVersion, setViewVersion] = useState<{ id: string; version_no: number; content_json: unknown } | null>(null);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get("tab") || "konten";
@@ -957,6 +979,50 @@ export default function LaporanDetail({ user }: { user: User }) {
 
   const effectiveReportStatus = collab?.report_status ?? reportStatus;
   const [distributionText, setDistributionText] = useState("");
+
+  const loadVersions = useCallback(async () => {
+    if (!reportId) return;
+    try {
+      const res = await api<{ data: ReportVersion[] }>(`/api/laporan/${reportId}/versions`);
+      setVersions(res.data ?? []);
+    } catch {
+      setVersions([]);
+    }
+  }, [reportId]);
+
+  useEffect(() => { void loadVersions(); }, [loadVersions]);
+
+  async function createVersion() {
+    try {
+      const res = await api<{ message?: string }>(`/api/laporan/${reportId}/versions`, { method: "POST", body: JSON.stringify({ label: versionLabel }) });
+      notify.success(res.message || "Versi dibuat");
+      setVersionLabel("");
+      await loadVersions();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal membuat versi");
+    }
+  }
+
+  async function openVersion(versionId: string) {
+    try {
+      const res = await api<{ data: { id: string; version_no: number; content_json: unknown } }>(`/api/laporan/${reportId}/versions/${versionId}`);
+      setViewVersion({ id: res.data.id, version_no: res.data.version_no, content_json: res.data.content_json });
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal memuat versi");
+    }
+  }
+
+  async function restoreVersion(versionId: string, versionNo: number) {
+    if (!window.confirm(`Pulihkan versi ${versionNo}? Konten saat ini disimpan sebagai versi baru dulu.`)) return;
+    try {
+      const res = await api<{ message?: string }>(`/api/laporan/${reportId}/versions/${versionId}/restore`, { method: "POST", body: JSON.stringify({}) });
+      notify.success(res.message || "Versi dipulihkan");
+      setViewVersion(null);
+      await loadVersions();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal memulihkan versi");
+    }
+  }
 
   const loadReportComments = useCallback(async () => {
     if (!reportId) return;
@@ -1849,6 +1915,46 @@ export default function LaporanDetail({ user }: { user: User }) {
         </div>
       </section>
       )}
+
+      <section hidden={tab !== "versi"} aria-hidden={tab !== "versi"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Riwayat versi laporan">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white">Riwayat Versi ({versions.length})</h3>
+          <div className="flex flex-wrap items-end gap-2">
+            <input aria-label="Label versi" className="field max-w-[240px]" placeholder="Label versi (opsional)" value={versionLabel} onChange={(e) => setVersionLabel(e.target.value)} />
+            <button type="button" className="btn-primary px-3" onClick={() => void createVersion()}>Simpan Versi Sekarang</button>
+          </div>
+        </div>
+        {versions.length === 0 ? (
+          <p className="mt-2 text-sm italic text-slate-500 dark:text-slate-400">Belum ada versi tersimpan.</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-slate-900/[0.07] dark:divide-white/[0.08]">
+            {versions.map((version) => (
+              <li key={version.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                <span className="min-w-0">
+                  <span className="font-semibold text-slate-800 dark:text-slate-100">v{version.version_no}{version.label ? ` · ${version.label}` : ""}</span>
+                  <span className="ml-2 text-xs text-slate-500 dark:text-slate-400">{version.created_by_nama ?? "-"} · {fmtDateTime(version.created_at)}{version.reason ? ` · ${version.reason}` : ""}</span>
+                </span>
+                <span className="flex gap-2">
+                  <button type="button" className="btn-secondary px-2 text-xs" onClick={() => void openVersion(version.id)}>Lihat</button>
+                  {reportStatus === "draft" && <button type="button" className="btn-secondary px-2 text-xs" onClick={() => void restoreVersion(version.id, version.version_no)}>Pulihkan</button>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {viewVersion && (
+          <div className="mt-3 rounded-xl border border-slate-900/10 p-3 dark:border-white/[0.1]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Versi {viewVersion.version_no} (read-only)</p>
+              <div className="flex gap-2">
+                {reportStatus === "draft" && <button type="button" className="btn-secondary px-2 text-xs" onClick={() => void restoreVersion(viewVersion.id, viewVersion.version_no)}>Pulihkan Versi Ini</button>}
+                <button type="button" className="btn-secondary px-2 text-xs" onClick={() => setViewVersion(null)}>Tutup</button>
+              </div>
+            </div>
+            <pre className="mt-2 max-h-[50vh] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-900/[0.04] p-3 text-xs text-slate-700 dark:bg-white/[0.06] dark:text-slate-200">{tiptapPlainText(viewVersion.content_json)}</pre>
+          </div>
+        )}
+      </section>
 
       <section hidden={tab !== "aktivitas"} aria-hidden={tab !== "aktivitas"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Aktivitas kolaborasi">
         <h3 className="text-sm font-bold text-slate-900 dark:text-white">Aktivitas Terakhir</h3>
