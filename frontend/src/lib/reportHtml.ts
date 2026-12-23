@@ -76,6 +76,7 @@ export type ReportContext = {
     dasar: string[]; scope: string[]; tujuan: string[]; teknik: string[]; latar: string; overview: string; sumber_data: string;
   };
   signatures?: ReportSignature[];
+  signature_layout?: Record<string, { column_span?: number; signature_width_mm?: number; signature_height_mm?: number; alignment?: string }>;
   report_meta?: { document_hash?: string | null; version?: number };
   distribution?: Array<{ nama: string; metode?: string | null; tanggal?: string | null }>;
 };
@@ -181,7 +182,7 @@ function managerSignatureBlock(ctx: ReportContext, kotaTanggal: string): string 
     <p>${esc(kotaTanggal)}</p>
     <p class="sig-role">Manager Audit</p>
     ${sig?.status !== "signed" ? `<div class="sig-stamp">${sig?.status === "rejected" ? "DITOLAK" : "BELUM DITANDATANGANI"}</div>` : ""}
-    <div class="sig-space${sig?.signature_image ? " sig-signed" : ""}" aria-label="Ruang tanda tangan Manager">${sig?.signature_image ? `<img src="${esc(sig.signature_image)}" alt="Tanda tangan ${esc(sig.signer_name)}" />` : ""}</div>
+    <div class="sig-space${sig?.signature_image ? " sig-signed" : ""}" style="height:${Math.min(40, Math.max(15, Number(ctx.signature_layout?.approved?.signature_height_mm) || 25))}mm;max-width:${Math.min(80, Math.max(20, Number(ctx.signature_layout?.approved?.signature_width_mm) || 60))}mm;margin-left:auto" aria-label="Ruang tanda tangan Manager">${sig?.signature_image ? `<img src="${esc(sig.signature_image)}" alt="Tanda tangan ${esc(sig.signer_name)}" />` : ""}</div>
     <p class="sig-name">${esc(sig?.signer_name || "……………………………")}</p>
     <p class="sig-title">${esc(sig?.signer_role || "Manager Audit")}</p>
     <p class="sig-meta">${esc(status)}${sig?.signed_at ? ` · ${esc(formatTanggalId(sig.signed_at))}` : ""}${sig?.signature_method ? ` · ${esc(signatureMethodLabel(sig.signature_method))}` : ""}</p>
@@ -519,15 +520,19 @@ function signaturePage(ctx: ReportContext, opts: ReportOptions, page: number, to
     }
     slots = slots.map((slot) => ({ ...slot, status: "pending" }));
   }
-  const cellWidth = Math.max(16, Math.floor(100 / Math.min(4, Math.max(1, slots.length))));
   const rows: Slot[][] = [];
   for (let i = 0; i < slots.length; i += 4) rows.push(slots.slice(i, i + 4));
   const cells = rows.map((row) => `<tr>${row.map((slot) => {
     const status = signatureStatusLabel(slot.status);
-    return `<td style="width:${cellWidth}%">
+    const layout = ctx.signature_layout?.[slot.slot ?? ""] ?? {};
+    const span = Math.min(4, Math.max(1, Number(layout.column_span) || 4));
+    const widthPct = Math.round((span / 4) * 100);
+    const align = layout.alignment === "left" || layout.alignment === "right" ? layout.alignment : "center";
+    const boxStyle = `height:${Math.min(40, Math.max(15, Number(layout.signature_height_mm) || 25))}mm;max-width:${Math.min(80, Math.max(20, Number(layout.signature_width_mm) || 60))}mm;margin-left:${align === "left" ? "0" : align === "right" ? "auto" : "auto"};margin-right:${align === "right" ? "0" : align === "left" ? "auto" : "auto"};`;
+    return `<td style="width:${widthPct}%;text-align:${align}">
       <div class="sig-role">${esc(slot.jabatan)}</div>
       ${slot.status !== "signed" ? `<div class="sig-stamp">${slot.status === "rejected" ? "DITOLAK" : "BELUM DITANDATANGANI"}</div>` : ""}
-      <div class="sig-space${slot.image ? " sig-signed" : ""}" aria-label="Ruang tanda tangan online">${slot.image ? `<img src="${esc(slot.image)}" alt="Tanda tangan ${esc(slot.nama)}" />` : ""}</div>
+      <div class="sig-space${slot.image ? " sig-signed" : ""}" style="${boxStyle}" aria-label="Ruang tanda tangan online">${slot.image ? `<img src="${esc(slot.image)}" alt="Tanda tangan ${esc(slot.nama)}" />` : ""}</div>
       <div class="sig-name">${esc(slot.nama)}</div>
       <div class="sig-title">${esc(slot.jabatan)}</div>
       <div class="sig-meta">${esc(status)}${slot.signedAt ? ` · ${esc(formatTanggalId(slot.signedAt))}` : ""}${slot.method ? ` · ${esc(signatureMethodLabel(slot.method))}` : ""}</div>

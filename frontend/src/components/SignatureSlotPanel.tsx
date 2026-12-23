@@ -18,6 +18,10 @@ type SlotRow = {
   allowed_roles_json: string;
   layout: string;
   position: string;
+  column_span?: number;
+  signature_width_mm?: number;
+  signature_height_mm?: number;
+  alignment?: string;
   sort_order: number;
 };
 
@@ -147,7 +151,7 @@ const SignatureSlotPanel = forwardRef<SignatureSlotHandle, { user: User; showAct
               <div key={group.docType}>
                 <h4 className="text-xs font-bold uppercase tracking-wide text-teal-700 dark:text-teal-300">{DOC_LABELS[group.docType] ?? group.docType}</h4>
                 <div className="mt-2 overflow-x-auto">
-                  <table className="w-full min-w-[640px] text-left text-sm">
+                  <table className="w-full min-w-[900px] text-left text-sm">
                     <thead>
                       <tr className="border-b border-slate-900/10 dark:border-white/[0.1] text-xs text-slate-500 dark:text-slate-400">
                         <th scope="col" className="th">Label</th>
@@ -156,6 +160,9 @@ const SignatureSlotPanel = forwardRef<SignatureSlotHandle, { user: User; showAct
                         <th scope="col" className="th">Peran diizinkan</th>
                         <th scope="col" className="th">Layout</th>
                         <th scope="col" className="th">Posisi</th>
+                        <th scope="col" className="th">Kolom</th>
+                        <th scope="col" className="th">Ukuran (mm)</th>
+                        <th scope="col" className="th">Rata</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -180,6 +187,23 @@ const SignatureSlotPanel = forwardRef<SignatureSlotHandle, { user: User; showAct
                               <option value="akhir_dokumen">Akhir dokumen</option>
                               <option value="sebelum_lampiran">Sebelum lampiran</option>
                               <option value="akhir_memo">Akhir memo</option>
+                            </select>
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <input aria-label={`Lebar kolom ${slot.slot}`} type="number" min={1} max={4} className="field w-16" disabled={!canEdit} value={slot.column_span ?? 4} onChange={(e) => patch(slot.id, { column_span: Number(e.target.value) })} />
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <div className="flex items-center gap-1">
+                              <input aria-label={`Lebar tanda tangan ${slot.slot}`} type="number" min={20} max={80} className="field w-16" disabled={!canEdit} value={slot.signature_width_mm ?? 40} onChange={(e) => patch(slot.id, { signature_width_mm: Number(e.target.value) })} />
+                              <span className="text-xs text-slate-400">×</span>
+                              <input aria-label={`Tinggi tanda tangan ${slot.slot}`} type="number" min={15} max={40} className="field w-16" disabled={!canEdit} value={slot.signature_height_mm ?? 25} onChange={(e) => patch(slot.id, { signature_height_mm: Number(e.target.value) })} />
+                            </div>
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <select aria-label={`Perataan ${slot.slot}`} className="field select-chevron" disabled={!canEdit} value={slot.alignment ?? "center"} onChange={(e) => patch(slot.id, { alignment: e.target.value })}>
+                              <option value="left">Kiri</option>
+                              <option value="center">Tengah</option>
+                              <option value="right">Kanan</option>
                             </select>
                           </td>
                         </tr>

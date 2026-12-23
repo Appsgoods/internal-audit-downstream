@@ -290,13 +290,33 @@ export default function TandaTangan({ user }: { user: User }) {
   function resetForm() {
     setEditId(null);
     setDocType("berita_acara");
-    setTitle("");
-    // Form langsung terisi template otomatis sistem (bukan textarea kosong).
-    setContent(renderTemplateContent(AUTO_TEMPLATES.berita_acara, ""));
-    setContentAuto(true);
-    setAssignmentId("");
+    // Mode otomatis: bila hanya ada satu penugasan, langsung dipakai.
+    const autoAssignment = assignments.length === 1 ? assignments[0] : undefined;
+    setAssignmentId(autoAssignment?.id ?? "");
     setTemplateId("");
-    setSignerRows([{ user_id: "", jabatan: "" }]);
+    setTitle(autoAssignment ? `Berita Acara ${autoAssignment.nomor_surat}` : "");
+    // Form langsung terisi template otomatis sistem (bukan textarea kosong).
+    setContent(renderTemplateContent(AUTO_TEMPLATES.berita_acara, autoAssignment?.id ?? ""));
+    setContentAuto(true);
+
+    if (!autoAssignment) {
+      setSignerRows([{ user_id: "", jabatan: "" }]);
+      return;
+    }
+    // Susun penandatangan otomatis: tim penugasan + Manager + PIC (dedupe).
+    const ids: string[] = [
+      autoAssignment.auditor_id,
+      ...String(autoAssignment.team_ids || "").split(",").map((v) => v.trim()).filter(Boolean),
+    ];
+    const manager = candidates.find((c) => canonicalRole({ role: c.role as never, job_level: c.job_level, canonical_role: c.canonical_role }) === "manager");
+    const pic = candidates.find((c) => canonicalRole({ role: c.role as never, job_level: c.job_level, canonical_role: c.canonical_role }) === "auditee_pic");
+    if (manager) ids.push(manager.id);
+    if (pic) ids.push(pic.id);
+    const uniqueIds = [...new Set(ids)].slice(0, 10);
+    setSignerRows(uniqueIds.map((uid) => {
+      const cand = candidates.find((c) => c.id === uid);
+      return { user_id: uid, jabatan: cand?.jabatan || "Tim Pemeriksa" };
+    }));
   }
 
   function startEdit(doc: SignatureDocument) {

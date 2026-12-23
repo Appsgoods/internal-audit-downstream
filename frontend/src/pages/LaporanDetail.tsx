@@ -8,7 +8,7 @@ import { confirmPermanentDelete } from "../lib/permanentDelete";
 import AppIcon, { Spinner } from "../components/icons";
 import EmptyState from "../components/EmptyState";
 import type { User } from "../types";
-import { contextToDraft, draftToContext, type ReportFindingData } from "../lib/reportDraft";
+import { contextToDraft, draftToContext, emptyFinding, type ReportFindingData } from "../lib/reportDraft";
 import type { ReportContext, ReportOptions } from "../lib/reportHtml";
 import { REPORT_CSS, buildReportPages } from "../lib/reportHtml";
 import { printHtmlDocument } from "../lib/printHtml";
@@ -77,6 +77,10 @@ type SlotConfig = {
   allowed_roles_json: string;
   layout: string;
   position: string;
+  column_span?: number;
+  signature_width_mm?: number;
+  signature_height_mm?: number;
+  alignment?: string;
   sort_order: number;
 };
 
@@ -545,7 +549,8 @@ export default function LaporanDetail({ user }: { user: User }) {
     if (spv) next.push({ slot: "reviewed", user_id: spv.id });
     const mgr = candidates.find((c) => candidateCanonical(c) === "manager" && c.id !== user.id) ?? byCanonical("manager")[0];
     if (mgr) next.push({ slot: "approved", user_id: mgr.id });
-    next.push({ slot: "received", signer_name: "PIC/Manajemen", signature_method: "otp_email" });
+    const picUser = byCanonical("auditee_pic")[0];
+    if (picUser) next.push({ slot: "received", user_id: picUser.id });
     setSelection(next);
   }
 
@@ -696,6 +701,21 @@ export default function LaporanDetail({ user }: { user: User }) {
     }
   }
 
+  function patchReportFinding(id: string, patch: Partial<ReportFindingData>) {
+    setReportFindings((prev) => prev.map((finding) => (finding.id === id ? { ...finding, ...patch } : finding)));
+  }
+
+  function moveReportFinding(id: string, direction: -1 | 1) {
+    setReportFindings((prev) => {
+      const index = prev.findIndex((f) => f.id === id);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  }
+
   async function addFindingsFromAssignment() {
     if (!contextData || !reportHeader) return;
     const existing = new Set(reportFindings.map((f) => f.finding_id).filter(Boolean));
@@ -710,10 +730,18 @@ export default function LaporanDetail({ user }: { user: User }) {
     if (!contextData || !reportHeader) return "";
     const ctx = draftToContext(contextData, { header: reportHeader, findings: reportFindings }, () => undefined);
     return buildReportPages(
-      { ...ctx, signatures: signatures as never, report_meta: { document_hash: null, version: collab?.report_version ?? 1 } },
+      {
+        ...ctx,
+        signatures: signatures as never,
+        signature_layout: Object.fromEntries(slotConfigs.map((slot) => [slot.slot, {
+          column_span: slot.column_span, signature_width_mm: slot.signature_width_mm,
+          signature_height_mm: slot.signature_height_mm, alignment: slot.alignment,
+        }])),
+        report_meta: { document_hash: null, version: collab?.report_version ?? 1 },
+      },
       reportHeader
     );
-  }, [contextData, reportHeader, reportFindings, signatures, collab]);
+  }, [contextData, reportHeader, reportFindings, signatures, collab, slotConfigs]);
 
   function printPreview() {
     if (!previewHtml) { notify.error("Preview belum siap"); return; }
@@ -842,19 +870,80 @@ export default function LaporanDetail({ user }: { user: User }) {
         <section className="glass-panel rounded-xl p-5" aria-label="Temuan laporan">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">Temuan Laporan ({reportFindings.length})</h3>
-            <button type="button" className="btn-secondary px-3" disabled={!contextData || !reportHeader} onClick={() => void addFindingsFromAssignment()}>+ Tambah Temuan dari Penugasan</button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn-secondary px-3" onClick={() => setReportFindings((prev) => [...prev, emptyFinding()])}>+ Temuan Manual</button>
+              <button type="button" className="btn-secondary px-3" disabled={!contextData || !reportHeader} onClick={() => void addFindingsFromAssignment()}>+ Dari Penugasan</button>
+              <button type="button" className="btn-primary px-3" disabled={busyKey === "save-content"} onClick={() => void saveContent()}>{busyKey === "save-content" ? "Menyimpan…" : "Simpan Temuan"}</button>
+            </div>
           </div>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            Temuan yang diketik di sini akan menjadi findings resmi saat laporan difinalisasi (footer Finalisasi).
+          </p>
           {reportFindings.length === 0 ? (
             <p className="mt-2 text-sm italic text-slate-500 dark:text-slate-400">Belum ada temuan pada laporan ini.</p>
           ) : (
-            <ul className="mt-3 divide-y divide-slate-900/[0.07] dark:divide-white/[0.08]">
-              {reportFindings.map((finding) => (
-                <li key={finding.id} className="py-2.5">
-                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{finding.judul}</p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">{finding.indikasi} · {finding.action_plans.length} action plan · {finding.finding_id ? "terhubung temuan" : "belum terhubung"}</p>
-                </li>
+            <div className="mt-3 space-y-3">
+              {reportFindings.map((finding, index) => (
+                <details key={finding.id} className="rounded-xl border border-slate-900/10 dark:border-white/[0.1] p-3">
+                  <summary className="cursor-pointer text-sm font-bold text-slate-800 dark:text-slate-100">
+                    {index + 1}. {finding.judul || "(tanpa judul)"} · {finding.indikasi} · {finding.action_plans.length} plan
+                  </summary>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div className="sm:col-span-2">
+                      <label className="field-label" htmlFor={`rf-judul-${finding.id}`}>Judul Temuan</label>
+                      <input id={`rf-judul-${finding.id}`} className="field" value={finding.judul} onChange={(e) => patchReportFinding(finding.id, { judul: e.target.value })} />
+                    </div>
+                    <div>
+                      <label className="field-label" htmlFor={`rf-indikasi-${finding.id}`}>Indikasi Risiko</label>
+                      <select id={`rf-indikasi-${finding.id}`} className="field select-chevron" value={finding.indikasi} onChange={(e) => patchReportFinding(finding.id, { indikasi: e.target.value })}>
+                        {["Tinggi", "Menengah", "Rendah"].map((r) => <option key={r} value={r}>{r}</option>)}
+                      </select>
+                    </div>
+                    <div className="flex flex-wrap items-end gap-2">
+                      <button type="button" className="btn-secondary px-2" disabled={index === 0} onClick={() => moveReportFinding(finding.id, -1)} aria-label="Naikkan temuan">↑</button>
+                      <button type="button" className="btn-secondary px-2" disabled={index === reportFindings.length - 1} onClick={() => moveReportFinding(finding.id, 1)} aria-label="Turunkan temuan">↓</button>
+                      <button type="button" className="btn-danger px-3" onClick={() => setReportFindings((prev) => prev.filter((f) => f.id !== finding.id))}>Hapus Temuan</button>
+                    </div>
+                    {([
+                      ["kondisi", "Kondisi / Uraian"], ["kriteria", "Kriteria"], ["faktor", "Faktor Penyebab"],
+                      ["indikasi_risiko", "Indikasi Risiko (uraian)"], ["rekomendasi", "Rekomendasi"],
+                    ] as const).map(([key, label]) => (
+                      <div key={key} className="sm:col-span-2">
+                        <label className="field-label" htmlFor={`rf-${key}-${finding.id}`}>{label}</label>
+                        <textarea
+                          id={`rf-${key}-${finding.id}`}
+                          className="field"
+                          rows={2}
+                          value={Array.isArray(finding[key]) ? (finding[key] as string[]).join("\n") : String(finding[key] ?? "")}
+                          onChange={(e) => patchReportFinding(finding.id, Array.isArray(finding[key])
+                            ? ({ [key]: e.target.value.split(/\r?\n/).map((v) => v.trim()).filter(Boolean) } as Partial<ReportFindingData>)
+                            : ({ [key]: e.target.value } as Partial<ReportFindingData>))}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-3 rounded-xl border border-teal-700/20 bg-teal-50/40 p-3 dark:border-teal-500/30 dark:bg-teal-500/10">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Action Plan ({finding.action_plans.length})</p>
+                      <button type="button" className="btn-secondary px-2" onClick={() => patchReportFinding(finding.id, { action_plans: [...finding.action_plans, { id: crypto.randomUUID(), text: "", pic_id: null, pic_jabatan: "", due_date: "", created_action_plan_id: null }] })}>+ Plan</button>
+                    </div>
+                    <ul className="mt-2 space-y-2">
+                      {finding.action_plans.map((plan) => (
+                        <li key={plan.id} className="grid gap-2 rounded-lg bg-white/70 p-2 dark:bg-white/[0.05] sm:grid-cols-[minmax(0,1fr)_180px_150px_auto]">
+                          <input aria-label="Uraian action plan" className="field" value={plan.text} onChange={(e) => patchReportFinding(finding.id, { action_plans: finding.action_plans.map((pl) => pl.id === plan.id ? { ...pl, text: e.target.value } : pl) })} />
+                          <select aria-label="PIC action plan" className="field select-chevron" value={plan.pic_id ?? ""} onChange={(e) => patchReportFinding(finding.id, { action_plans: finding.action_plans.map((pl) => pl.id === plan.id ? { ...pl, pic_id: e.target.value || null } : pl) })}>
+                            <option value="">Pilih PIC…</option>
+                            {candidates.filter((cand) => candidateCanonical(cand) === "auditee_pic").map((cand) => <option key={cand.id} value={cand.id}>{cand.nama}</option>)}
+                          </select>
+                          <input aria-label="Due date" type="date" className="field" value={plan.due_date} onChange={(e) => patchReportFinding(finding.id, { action_plans: finding.action_plans.map((pl) => pl.id === plan.id ? { ...pl, due_date: e.target.value } : pl) })} />
+                          <button type="button" className="btn-secondary px-2 text-red-700" aria-label="Hapus action plan" onClick={() => patchReportFinding(finding.id, { action_plans: finding.action_plans.filter((pl) => pl.id !== plan.id) })}>×</button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </details>
               ))}
-            </ul>
+            </div>
           )}
         </section>
       )}
@@ -1060,15 +1149,7 @@ export default function LaporanDetail({ user }: { user: User }) {
                         <option key={cand.id} value={cand.id}>{cand.nama} — {CANONICAL_ROLE_LABELS[candidateCanonical(cand)]}</option>
                       ))}
                     </select>
-                    {allowed.includes("external") && (
-                      <button
-                        type="button"
-                        className="btn-secondary px-3"
-                        onClick={() => setSelection((prev) => [...prev, { slot: config.slot, signer_name: "PIC/Manajemen", signature_method: "otp_email" }])}
-                      >
-                        + Penerima eksternal (OTP)
-                      </button>
-                    )}
+
                   </div>
                 )}
                 {slotRows.length > 0 && (

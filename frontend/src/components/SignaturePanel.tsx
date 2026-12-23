@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { fmtDateTime } from "../lib/format";
 import { notify } from "../lib/toast";
+import { canonicalRole } from "../lib/roles";
 import type { User } from "../types";
 
 // Panel TTD terpusat yang dipakai ulang di Format Laporan dan Arsip Dokumen.
@@ -30,6 +31,7 @@ type Candidate = {
   role: string;
   jabatan?: string | null;
   job_level?: string | null;
+  canonical_role?: string | null;
 };
 
 type Props = {
@@ -88,6 +90,9 @@ export default function SignaturePanel({
   }, [candidates]);
 
   const allCandidates = candidates ?? loadedCandidates;
+  const myCanonical = canonicalRole(user);
+  const candidateCanonical = (c: Candidate) =>
+    canonicalRole({ role: c.role as never, job_level: c.job_level, canonical_role: c.canonical_role });
   const nextPendingOrder = signatures
     .filter((sig) => sig.status === "pending")
     .reduce((min, sig) => Math.min(min, sig.sign_order ?? 1), Number.POSITIVE_INFINITY);
@@ -97,17 +102,24 @@ export default function SignaturePanel({
     if (!entityId || busy) return;
     setBusy("request");
     try {
-      const signers: Array<{ user_id?: string; signer_name?: string; signer_role?: string; signature_method?: string }> = [];
+      const signers: Array<{ user_id?: string; signer_name?: string; signer_role?: string; signature_method?: string; slot?: string }> = [];
       const seen = new Set<string>();
-      const pushUser = (candidate: Candidate | null | undefined, roleLabel: string) => {
+      const pushUser = (candidate: Candidate | null | undefined, roleLabel: string, slot: string) => {
         if (!candidate || seen.has(candidate.id)) return;
         seen.add(candidate.id);
-        signers.push({ user_id: candidate.id, signer_role: roleLabel });
+        signers.push({ user_id: candidate.id, signer_role: roleLabel, slot });
       };
-      pushUser({ id: user.id, nama: user.nama, role: user.role, job_level: user.job_level }, "Prepared by");
-      pushUser(allCandidates.find((c) => c.job_level === "supervisor"), "Reviewed by");
-      pushUser(allCandidates.find((c) => c.job_level === "manager"), "Approved by");
-      signers.push({ signer_name: "PIC/Manajemen", signer_role: "Received by", signature_method: "otp_email" });
+      const byCanonical = (role: string) => allCandidates.filter((c) => candidateCanonical(c) === role);
+      // Hanya akun internal aktif; TTD tidak dikirim lewat email.
+      const prepared = byCanonical("staff_auditor");
+      if (myCanonical === "staff_auditor") {
+        prepared.unshift({ id: user.id, nama: user.nama, role: user.role, job_level: user.job_level, canonical_role: user.canonical_role } as Candidate);
+      }
+      for (const staff of prepared.slice(0, 2)) pushUser(staff, "Prepared by", "prepared");
+      if (!signers.length) pushUser({ id: user.id, nama: user.nama, role: user.role, job_level: user.job_level, canonical_role: user.canonical_role } as Candidate, "Prepared by", "prepared");
+      pushUser(byCanonical("supervisor")[0], "Reviewed by", "reviewed");
+      pushUser(byCanonical("manager")[0], "Approved by", "approved");
+      pushUser(byCanonical("auditee_pic")[0], "Received by", "received");
       const res = await api<{ message?: string }>("/api/signatures/request", {
         method: "POST",
         body: JSON.stringify({

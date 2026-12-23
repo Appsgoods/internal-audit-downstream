@@ -1000,9 +1000,25 @@ app.put("/signature-slots", async (c) => {
     if (!["4col", "2x2", "memo"].includes(layout)) return c.json({ message: "Layout TTD tidak valid" }, 400);
     const label = typeof raw.label === "string" ? raw.label.trim().slice(0, 120) : "";
     if (!label) return c.json({ message: "Label slot wajib diisi" }, 400);
+    const columnSpan = Number(raw.column_span ?? 4);
+    if (!Number.isInteger(columnSpan) || columnSpan < 1 || columnSpan > 4) {
+      return c.json({ message: "Lebar kolom TTD harus 1–4" }, 400);
+    }
+    const widthMm = Number(raw.signature_width_mm ?? 40);
+    const heightMm = Number(raw.signature_height_mm ?? 25);
+    if (!Number.isInteger(widthMm) || widthMm < 20 || widthMm > 80) {
+      return c.json({ message: "Lebar tanda tangan harus 20–80 mm" }, 400);
+    }
+    if (!Number.isInteger(heightMm) || heightMm < 15 || heightMm > 40) {
+      return c.json({ message: "Tinggi tanda tangan harus 15–40 mm" }, 400);
+    }
+    const alignment = String(raw.alignment ?? "center");
+    if (!["left", "center", "right"].includes(alignment)) {
+      return c.json({ message: "Perataan TTD tidak valid" }, 400);
+    }
     statements.push(c.env.DB.prepare(
-      "UPDATE report_format_signature_slots SET label = ?, min_signers = ?, max_signers = ?, layout = ?, position = ?, sort_order = ? WHERE id = ?"
-    ).bind(label, min, max, layout, position, Number.isInteger(Number(raw.sort_order)) ? Number(raw.sort_order) : 0, id));
+      "UPDATE report_format_signature_slots SET label = ?, min_signers = ?, max_signers = ?, layout = ?, position = ?, column_span = ?, signature_width_mm = ?, signature_height_mm = ?, alignment = ?, sort_order = ? WHERE id = ?"
+    ).bind(label, min, max, layout, position, columnSpan, widthMm, heightMm, alignment, Number.isInteger(Number(raw.sort_order)) ? Number(raw.sort_order) : 0, id));
   }
   await c.env.DB.batch(statements);
   const meta = await getSlotsMeta(c.env.DB);
