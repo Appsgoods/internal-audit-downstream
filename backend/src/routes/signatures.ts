@@ -126,7 +126,7 @@ async function canAccessDocument(
 }
 
 async function notifyUser(db: D1Database, userId: string, type: string, title: string, message: string) {
-  await createNotification(db, { userId, type, title, message });
+  await createNotification(db, { userId, type, title, message, link: "/tanda-tangan" });
 }
 
 // --- Tanda tangan pribadi -------------------------------------------------
@@ -667,8 +667,13 @@ async function signatureLink(db: D1Database, entityType: string, entityId: strin
         .first<{ finding_id: string }>();
       return plan ? `/findings?open=${encodeURIComponent(plan.finding_id)}` : "/findings";
     }
-    case "laporan":
+    case "laporan": {
+      const archived = await db.prepare("SELECT id FROM audit_documents WHERE id = ?").bind(entityId).first();
+      if (archived) return `/laporan?doc=${encodeURIComponent(entityId)}`;
+      return "/report-format";
+    }
     case "berita_acara":
+      return `/laporan?doc=${encodeURIComponent(entityId)}`;
     case "executive_summary":
     case "format_laporan":
       return "/report-format";
@@ -694,7 +699,9 @@ async function entityCreatorId(db: D1Database, entityType: string, entityId: str
   }
   if (["laporan", "berita_acara", "executive_summary", "format_laporan"].includes(entityType)) {
     const row = await db.prepare("SELECT created_by FROM audit_reports WHERE id = ?").bind(entityId).first<{ created_by: string }>();
-    return row?.created_by ?? null;
+    if (row) return row.created_by ?? null;
+    const doc = await db.prepare("SELECT created_by FROM audit_documents WHERE id = ?").bind(entityId).first<{ created_by: string }>();
+    return doc?.created_by ?? null;
   }
   if (entityType === "perencanaan") {
     const row = await db.prepare("SELECT created_by FROM audit_pkpt WHERE id = ?").bind(entityId).first<{ created_by: string }>();

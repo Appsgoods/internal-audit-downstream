@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { printDocument } from "../lib/printDocument";
 import { useBranding } from "../lib/branding";
@@ -6,6 +7,7 @@ import { notify } from "../lib/toast";
 import type { AuditAssignment, AuditTemplate, Finding, User } from "../types";
 import EmptyState from "../components/EmptyState";
 import ConfirmDialog from "../components/ConfirmDialog";
+import SignaturePanel from "../components/SignaturePanel";
 
 function formatTanggal(iso: string): string {
   const d = new Date(iso);
@@ -35,6 +37,8 @@ function renderTemplate(body: string, vars: Record<string, string>): string {
  */
 export default function Laporan({ user }: { user: User }) {
   const { branding, logoUrl } = useBranding();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [signatureTarget, setSignatureTarget] = useState<SavedDoc | null>(null);
   const [assignments, setAssignments] = useState<AuditAssignment[]>([]);
 
   const [baTemplates, setBaTemplates] = useState<AuditTemplate[]>([]);
@@ -107,6 +111,22 @@ export default function Laporan({ user }: { user: User }) {
   }, []);
 
   useEffect(() => { void loadDocuments(); }, [loadDocuments]);
+
+  // Notifikasi TTD dapat menautkan langsung ke dokumen arsip: /laporan?doc=<id>.
+  const docParam = searchParams.get("doc");
+  useEffect(() => {
+    if (docParam) void openDocument(docParam);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docParam]);
+
+  function closeDocPreview() {
+    setDocPreview(null);
+    if (searchParams.has("doc")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("doc");
+      setSearchParams(next, { replace: true });
+    }
+  }
 
   useEffect(() => {
     if (!baAssignmentId) {
@@ -216,6 +236,9 @@ export default function Laporan({ user }: { user: User }) {
                       <button type="button" className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-teal-700 hover:bg-teal-50 lg:min-h-[32px]" onClick={() => void openDocument(doc.id)}>
                         Buka
                       </button>
+                      <button type="button" className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-slate-700 hover:bg-slate-100 lg:min-h-[32px]" onClick={() => setSignatureTarget(doc)}>
+                        TTD
+                      </button>
                       <button type="button" className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-red-700 hover:bg-red-50 lg:min-h-[32px]" onClick={() => setDocDeleteTarget(doc)}>
                         Hapus
                       </button>
@@ -224,6 +247,22 @@ export default function Laporan({ user }: { user: User }) {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {signatureTarget && (
+          <div className="mt-4">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-slate-800">TTD: {signatureTarget.title}</p>
+              <button type="button" className="btn-secondary px-3" onClick={() => setSignatureTarget(null)}>Tutup</button>
+            </div>
+            <SignaturePanel
+              user={user}
+              entityType={signatureTarget.doc_type === "lha" ? "laporan" : "berita_acara"}
+              entityId={signatureTarget.id}
+              title={`Tanda Tangan ${signatureTarget.doc_type === "lha" ? "LHA" : "Berita Acara"}`}
+              description="Ajukan TTD berjenjang lalu tandatangani sesuai giliran. Notifikasi otomatis diarahkan ke penandatangan berikutnya."
+            />
           </div>
         )}
       </section>
@@ -270,7 +309,7 @@ export default function Laporan({ user }: { user: User }) {
 
       {docPreview && (
         <div className="fixed inset-0 z-[120] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Dokumen tersimpan">
-          <div className="fixed inset-0 bg-slate-900/45 backdrop-blur-sm print:hidden" onClick={() => setDocPreview(null)} />
+          <div className="fixed inset-0 bg-slate-900/45 backdrop-blur-sm print:hidden" onClick={closeDocPreview} />
           <div className="flex min-h-full items-center justify-center p-4">
             <div className="ba-print-root relative w-full max-w-3xl rounded-xl border border-slate-900/10 bg-surface p-6 shadow-pop sm:p-8">
               <div className="flex items-start justify-between gap-3 print:hidden">
@@ -283,7 +322,7 @@ export default function Laporan({ user }: { user: User }) {
                     logoUrl,
                     content: docPreview.content,
                   })}>Cetak / Simpan PDF</button>
-                  <button type="button" className="btn-secondary px-4" onClick={() => setDocPreview(null)}>Tutup</button>
+                  <button type="button" className="btn-secondary px-4" onClick={closeDocPreview}>Tutup</button>
                 </div>
               </div>
               <header className="mt-4 flex items-start gap-4 border-b-2 border-slate-900/70 pb-4">

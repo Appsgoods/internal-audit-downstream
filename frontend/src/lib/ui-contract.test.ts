@@ -266,10 +266,15 @@ test("preferensi UI per pengguna dan blok TTD kontekstual terhubung", () => {
   assert.match(read("src/pages/TandaTangan.tsx"), /\/api\/signatures\/inbox/);
 });
 
-test("Format Laporan menyediakan pengajuan dan penandatanganan TTD berjenjang", () => {
+test("Format Laporan & Arsip menyediakan pengajuan dan penandatanganan TTD berjenjang", () => {
+  const panel = read("src/components/SignaturePanel.tsx");
+  assert.match(panel, /Ajukan TTD Berjenjang/);
+  assert.match(panel, /\/api\/signatures\/request/);
+  assert.match(panel, /\/api\/signatures\/\$\{id\}\/sign/);
   const report = read("src/pages/ReportFormat.tsx");
-  assert.match(report, /Ajukan TTD Berjenjang/);
-  assert.match(report, /\/api\/signatures\/request/);
-  assert.match(report, /\/api\/signatures\/\$\{id\}\/sign/);
-  assert.match(report, /document_version: reportVersion/);
+  assert.match(report, /documentVersion=\{reportVersion\}/);
+  assert.match(report, /<SignaturePanel/);
+  const laporan = read("src/pages/Laporan.tsx");
+  assert.match(laporan, /<SignaturePanel/);
+  assert.match(laporan, /signatureTarget/);
 });
