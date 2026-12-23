@@ -987,12 +987,37 @@ app.post("/:id/sign", async (c) => {
     }
   }
   const now = new Date().toISOString();
+  // Snapshot gambar tanda tangan pribadi ke R2 agar dokumen lama tidak berubah
+  // bila pengguna mengganti tanda tangannya kemudian.
+  let signatureKey: string | null = null;
+  let signatureContentType: string | null = null;
+  const personal = await c.env.DB.prepare(
+    "SELECT r2_key, content_type FROM user_signatures WHERE user_id = ?"
+  ).bind(user.id).first<{ r2_key: string; content_type: string }>();
+  if (personal) {
+    try {
+      const source = await c.env.EVIDENCE_BUCKET.get(personal.r2_key);
+      if (source) {
+        const ext = personal.content_type === "image/webp" ? "webp" : "png";
+        signatureKey = `signed-signatures/central/${id}.${ext}`;
+        signatureContentType = personal.content_type;
+        await c.env.EVIDENCE_BUCKET.put(signatureKey, source.body, {
+          httpMetadata: { contentType: personal.content_type },
+        });
+      }
+    } catch (error) {
+      // TTD tetap sah sebagai catatan digital walau snapshot gambar gagal.
+      console.error("Signature image snapshot failed:", error);
+      signatureKey = null;
+      signatureContentType = null;
+    }
+  }
   const updated = await c.env.DB.prepare(
     `UPDATE document_signatures
      SET status = 'signed', signature_method = 'digital', signed_at = ?, note = ?,
-         acting_as = ?, delegation_id = ?
+         acting_as = ?, delegation_id = ?, signature_key = ?, signature_content_type = ?
      WHERE id = ? AND status = 'pending'`
-  ).bind(now, note || null, finalActingAs, finalDelegationId, id).run();
+  ).bind(now, note || null, finalActingAs, finalDelegationId, signatureKey, signatureContentType, id).run();
   if ((updated.meta?.changes ?? 0) < 1) return c.json({ message: "TTD berubah oleh pengguna lain. Muat ulang." }, 409);
   await c.env.DB.prepare("UPDATE notifications SET is_read = 1 WHERE signature_id = ? AND user_id = ?")
     .bind(id, user.id).run().catch(() => undefined);
@@ -1005,7 +1030,13 @@ app.post("/:id/sign", async (c) => {
     entityType: row.entity_type, entityId: row.entity_id,
     actorId: user.id, actorName: user.nama || user.id, rejected: false,
   });
-  return c.json({ message: "TTD tercatat", status: "signed" });
+  return c.json({
+    message: signatureKey
+      ? "TTD tercatat"
+      : "TTD tercatat, tetapi gambar tanda tangan belum diatur di profil (menu profil → tanda tangan)",
+    status: "signed",
+    has_signature_image: Boolean(signatureKey),
+  });
 });
 
 // Tolak TTD (wajib alasan).
@@ -1073,6 +1104,26 @@ app.post("/:id/external", writeRoles, async (c) => {
     actorId: user.id, actorName: user.nama || user.id, rejected: false,
   });
   return c.json({ message: "TTD eksternal tercatat", status: "signed" });
+});
+
+// Gambar tanda tangan TTD terpusat (akses mengikuti entitasnya).
+app.get("/:id/image", async (c) => {
+  const user = c.get("user");
+  const row = await c.env.DB.prepare("SELECT * FROM document_signatures WHERE id = ?").bind(c.req.param("id"))
+    .first<any>();
+  if (!row?.signature_key) return c.json({ message: "Gambar tanda tangan tidak tersedia" }, 404);
+  if (!(await canReadEntitySignatures(c.env.DB, user, row.entity_type, row.entity_id))) {
+    return c.json({ message: "Akses ditolak" }, 403);
+  }
+  const object = await c.env.EVIDENCE_BUCKET.get(row.signature_key);
+  if (!object) return c.json({ message: "Berkas tanda tangan tidak ditemukan" }, 404);
+  return new Response(object.body, {
+    headers: {
+      "Content-Type": row.signature_content_type || object.httpMetadata?.contentType || "image/png",
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
 });
 
 export default app;

@@ -57,6 +57,8 @@ export type ReportSignature = {
   acting_as?: string | null;
   delegation_id?: string | null;
   note?: string | null;
+  signature_key?: string | null;
+  signature_image?: string | null;
 };
 
 export type ReportContext = {
@@ -179,7 +181,7 @@ function managerSignatureBlock(ctx: ReportContext, kotaTanggal: string): string 
     <p>${esc(kotaTanggal)}</p>
     <p class="sig-role">Manager Audit</p>
     ${sig?.status !== "signed" ? `<div class="sig-stamp">${sig?.status === "rejected" ? "DITOLAK" : "BELUM DITANDATANGANI"}</div>` : ""}
-    <div class="sig-space" aria-label="Ruang tanda tangan Manager"></div>
+    <div class="sig-space${sig?.signature_image ? " sig-signed" : ""}" aria-label="Ruang tanda tangan Manager">${sig?.signature_image ? `<img src="${esc(sig.signature_image)}" alt="Tanda tangan ${esc(sig.signer_name)}" />` : ""}</div>
     <p class="sig-name">${esc(sig?.signer_name || "……………………………")}</p>
     <p class="sig-title">${esc(sig?.signer_role || "Manager Audit")}</p>
     <p class="sig-meta">${esc(status)}${sig?.signed_at ? ` · ${esc(formatTanggalId(sig.signed_at))}` : ""}${sig?.signature_method ? ` · ${esc(signatureMethodLabel(sig.signature_method))}` : ""}</p>
@@ -482,6 +484,7 @@ function findingBlock(ctx: ReportContext, finding: ReportFinding, index: number)
 function signaturePage(ctx: ReportContext, opts: ReportOptions, page: number, total: number): string {
   type Slot = {
     slot?: string;
+    image?: string | null;
     nama: string;
     jabatan: string;
     status?: string;
@@ -496,6 +499,7 @@ function signaturePage(ctx: ReportContext, opts: ReportOptions, page: number, to
     // Sumber tunggal: document_signatures (bukan diketik manual di laporan).
     slots = signatures.slice(0, 12).map((sig) => ({
       slot: sig.slot ?? undefined,
+      image: sig.signature_image ?? null,
       nama: sig.signer_name,
       jabatan: sig.signer_role,
       status: sig.status,
@@ -523,7 +527,7 @@ function signaturePage(ctx: ReportContext, opts: ReportOptions, page: number, to
     return `<td style="width:${cellWidth}%">
       <div class="sig-role">${esc(slot.jabatan)}</div>
       ${slot.status !== "signed" ? `<div class="sig-stamp">${slot.status === "rejected" ? "DITOLAK" : "BELUM DITANDATANGANI"}</div>` : ""}
-      <div class="sig-space" aria-label="Ruang tanda tangan online"></div>
+      <div class="sig-space${slot.image ? " sig-signed" : ""}" aria-label="Ruang tanda tangan online">${slot.image ? `<img src="${esc(slot.image)}" alt="Tanda tangan ${esc(slot.nama)}" />` : ""}</div>
       <div class="sig-name">${esc(slot.nama)}</div>
       <div class="sig-title">${esc(slot.jabatan)}</div>
       <div class="sig-meta">${esc(status)}${slot.signedAt ? ` · ${esc(formatTanggalId(slot.signedAt))}` : ""}${slot.method ? ` · ${esc(signatureMethodLabel(slot.method))}` : ""}</div>
@@ -655,7 +659,9 @@ export const REPORT_CSS = `
 .signature-table { width: 100%; border-collapse: collapse; margin-top: 8mm; }
 .signature-table td { border: none; width: 25%; padding: 2mm; text-align: center; vertical-align: top; font-size: 8.5pt; }
 .sig-role { font-size: 8pt; text-transform: uppercase; letter-spacing: 0.4pt; margin-bottom: 1.5mm; }
-.sig-space { height: 25mm; border: 0.5pt dashed #9ca3af; margin-bottom: 1.5mm; }
+.sig-space { height: 25mm; border: 0.5pt dashed #9ca3af; margin-bottom: 1.5mm; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.sig-space img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.sig-space.sig-signed { border-color: transparent; }
 .sig-name { font-weight: bold; text-decoration: underline; }
 .sig-title { margin-top: 0.5mm; }
 .signature-note { margin-top: 6mm !important; font-size: 7.5pt; color: #374151; }

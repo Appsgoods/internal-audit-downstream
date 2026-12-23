@@ -370,6 +370,19 @@ export default function ReportFormat({ user }: { user: User }) {
     }
   }
 
+  const handleSignaturesChange = useCallback(async (rows: ReportSignature[]) => {
+    const resolved = await Promise.all(rows.map(async (row) => {
+      if (row.status !== "signed" || !row.id || !row.signature_key) return row;
+      try {
+        const blob = await apiFetchBlob(`/api/signatures/${row.id}/image`);
+        return { ...row, signature_image: await blobToDataUrl(blob) };
+      } catch {
+        return row;
+      }
+    }));
+    setSignatures(resolved);
+  }, []);
+
   const previewCtx = context
     ? {
         ...draftToContext(context, { header: options, findings }, (key) => photoUrls[key]),
@@ -469,7 +482,7 @@ export default function ReportFormat({ user }: { user: User }) {
             title="Tanda Tangan Laporan"
             description="Urutan otomatis: Prepared by → Reviewed by → Approved by → Received by. Hanya giliran aktif yang dapat menandatangani; setelah TTD, giliran berpindah dan notifikasi dikirim ke penandatangan berikutnya."
             canRequest={user.role !== "PIC"}
-            onSignaturesChange={setSignatures}
+            onSignaturesChange={handleSignaturesChange}
           />
           {reportId && (
             <div className="mt-3">

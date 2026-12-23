@@ -130,8 +130,8 @@ export default function SignaturePanel({
     if (busy) return;
     setBusy(id);
     try {
-      await api(`/api/signatures/${id}/sign`, { method: "POST", body: JSON.stringify({}) });
-      notify.success("TTD tercatat");
+      const res = await api<{ message?: string }>(`/api/signatures/${id}/sign`, { method: "POST", body: JSON.stringify({}) });
+      notify.success(res.message || "TTD tercatat");
       await loadSignatures();
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal mencatat TTD");
