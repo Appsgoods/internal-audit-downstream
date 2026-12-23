@@ -92,9 +92,10 @@ export async function deleteReportPermanent(
 ): Promise<PermanentDeleteResult | null> {
   const report = await db.prepare("SELECT id FROM audit_reports WHERE id = ?").bind(reportId).first();
   if (!report) return null;
-  const [sigImages, photoKeys, counts] = await Promise.all([
+  const [sigImages, photoKeys, versionRows, counts] = await Promise.all([
     collectSignatureImageKeys(db, [reportId]),
     collectReportPhotoKeys(db, [reportId]),
+    db.prepare("SELECT content_key FROM report_versions WHERE report_id = ?").bind(reportId).all<{ content_key: string }>(),
     db.prepare(`SELECT (SELECT COUNT(*) FROM report_sections WHERE report_id = ?1) AS sections,
       (SELECT COUNT(*) FROM report_review_notes WHERE report_id = ?1) AS notes,
       (SELECT COUNT(*) FROM audit_report_followups WHERE report_id = ?1) AS followups`).bind(reportId).first<any>(),
@@ -108,7 +109,7 @@ export async function deleteReportPermanent(
     ).bind(reportId, `%${raw}%`).first();
     if (!stillUsed) unusedPhotoKeys.push(key);
   }
-  await deleteR2Objects(bucket, [...sigImages, ...unusedPhotoKeys]);
+  await deleteR2Objects(bucket, [...sigImages, ...unusedPhotoKeys, ...(versionRows.results ?? []).map((r) => r.content_key)]);
   await db.batch([
     db.prepare("UPDATE audit_reports SET parent_id = NULL WHERE parent_id = ?1").bind(reportId),
     db.prepare("DELETE FROM report_sections WHERE report_id = ?1").bind(reportId),
@@ -116,6 +117,7 @@ export async function deleteReportPermanent(
     db.prepare("DELETE FROM report_narrative_tables WHERE report_id = ?1").bind(reportId),
     db.prepare("DELETE FROM audit_report_followups WHERE report_id = ?1").bind(reportId),
     db.prepare("DELETE FROM document_signatures WHERE entity_id = ?1").bind(reportId),
+    db.prepare("DELETE FROM report_versions WHERE report_id = ?1").bind(reportId),
     db.prepare("DELETE FROM audit_reports WHERE id = ?1").bind(reportId),
   ]);
   return {

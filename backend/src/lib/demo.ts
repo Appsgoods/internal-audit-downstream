@@ -565,7 +565,7 @@ export async function deleteDemoData(
   const usersRow = await db.prepare(`SELECT COUNT(*) AS n FROM users WHERE is_demo = 1`).first<{ n: number }>();
 
   // Kumpulkan seluruh objek R2 milik demo SEBELUM baris database dihapus.
-  const [evidenceRows, signedRows, userSigRows, reportRows, versionRows] = await Promise.all([
+  const [evidenceRows, signedRows, userSigRows, reportRows, versionRows, reportVersionRows] = await Promise.all([
     db.prepare(`SELECT r2_key FROM evidence_files
       WHERE finding_id IN ${demoFindings} OR action_plan_id IN ${demoPlans} OR uploaded_by IN ${demoUsers}`).all<{ r2_key: string }>(),
     db.prepare(`SELECT signature_key FROM signature_signers
@@ -574,6 +574,7 @@ export async function deleteDemoData(
     db.prepare(`SELECT findings_json FROM audit_reports WHERE id IN ${demoReports}`).all<{ findings_json: string }>(),
     db.prepare(`SELECT snapshot_r2_key FROM finding_versions
       WHERE snapshot_r2_key IS NOT NULL AND (finding_id IN ${demoFindings} OR changed_by IN ${demoUsers})`).all<{ snapshot_r2_key: string }>(),
+    db.prepare(`SELECT content_key FROM report_versions WHERE report_id IN ${demoReports}`).all<{ content_key: string }>(),
   ]);
   const r2Keys = [...new Set([
     ...(evidenceRows.results ?? []).map((row) => row.r2_key),
@@ -581,6 +582,7 @@ export async function deleteDemoData(
     ...(userSigRows.results ?? []).map((row) => row.r2_key),
     ...(reportRows.results ?? []).flatMap((row) => collectReportPhotoKeys(row.findings_json)),
     ...(versionRows.results ?? []).map((row) => row.snapshot_r2_key),
+    ...(reportVersionRows.results ?? []).map((row) => row.content_key),
   ])];
   await deleteR2Objects(bucket, r2Keys);
 
@@ -642,6 +644,7 @@ export async function deleteDemoData(
     db.prepare(`DELETE FROM action_plans WHERE id IN ${demoPlans}`),
     db.prepare(`DELETE FROM audit_logs WHERE user_id IN ${demoUsers} OR finding_id IN ${demoFindings}`),
     db.prepare(`DELETE FROM findings WHERE id IN ${demoFindings}`),
+    db.prepare(`DELETE FROM report_versions WHERE report_id IN ${demoReports}`),
     db.prepare(`DELETE FROM audit_reports WHERE id IN ${demoReports}`),
     db.prepare(`DELETE FROM audit_documents WHERE created_by IN ${demoUsers}`),
     db.prepare(`DELETE FROM analytics_imports WHERE created_by IN ${demoUsers}`),
@@ -693,11 +696,14 @@ export async function resetCompanyData(
   const reportPhotoKeys = (reportRows.results ?? []).flatMap((row) => collectReportPhotoKeys(row.findings_json));
   const versionRows = await db.prepare("SELECT snapshot_r2_key FROM finding_versions WHERE snapshot_r2_key IS NOT NULL")
     .all<{ snapshot_r2_key: string }>();
+  const reportVersionRows = await db.prepare("SELECT content_key FROM report_versions")
+    .all<{ content_key: string }>();
   await deleteR2Objects(bucket, [
     ...(evidence.results ?? []).map((r) => r.r2_key),
     ...(signedShots.results ?? []).map((r) => r.signature_key),
     ...reportPhotoKeys,
     ...(versionRows.results ?? []).map((r) => r.snapshot_r2_key),
+    ...(reportVersionRows.results ?? []).map((r) => r.content_key),
   ]);
   // Hanya data audit operasional yang dihapus. Pengguna asli, master data,
   // branding/pengaturan, dan jejak audit dipertahankan.
@@ -710,6 +716,7 @@ export async function resetCompanyData(
     db.prepare("DELETE FROM assignment_custom_fields"),
     db.prepare("DELETE FROM action_plan_updates"),
     db.prepare("DELETE FROM audit_report_followups"),
+    db.prepare("DELETE FROM report_versions"),
     db.prepare("DELETE FROM audit_reports"),
     db.prepare("DELETE FROM notifications WHERE finding_id IS NOT NULL OR action_plan_id IS NOT NULL"),
     db.prepare("DELETE FROM comments"),

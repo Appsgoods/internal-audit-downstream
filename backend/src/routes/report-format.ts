@@ -441,7 +441,15 @@ app.delete("/reports/:id", allow("Admin"), async (c) => {
       );
     }
   }
-  await c.env.DB.prepare("DELETE FROM audit_reports WHERE id = ?").bind(row.id).run();
+  const versionRows = await c.env.DB.prepare("SELECT content_key FROM report_versions WHERE report_id = ?").bind(row.id)
+    .all<{ content_key: string }>();
+  for (const version of versionRows.results ?? []) {
+    await c.env.EVIDENCE_BUCKET.delete(version.content_key).catch(() => undefined);
+  }
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM report_versions WHERE report_id = ?").bind(row.id),
+    c.env.DB.prepare("DELETE FROM audit_reports WHERE id = ?").bind(row.id),
+  ]);
   await writeLog(c.env.DB, user, "REPORT_DRAFT_DELETED", `Menghapus draft report ${row.id}`);
   return c.json({ message: "Draft report dihapus" });
 });
