@@ -414,12 +414,16 @@ app.put("/reports/:id", allow("Admin", "Auditor"), async (c) => {
   if (!row) return c.json({ message: "Report tidak ditemukan" }, 404);
   if (row.status !== "draft") return c.json({ message: "Report final terkunci. Buat revisi versi baru untuk mengubah." }, 409);
   const body = await c.req.json<any>().catch(() => ({}));
+  const expectedUpdatedAt = typeof body.expected_updated_at === "string" ? body.expected_updated_at : "";
+  if (expectedUpdatedAt && expectedUpdatedAt !== row.updated_at) {
+    return c.json({ message: "Laporan sudah diubah pengguna lain. Muat ulang sebelum menyimpan.", current_updated_at: row.updated_at }, 409);
+  }
   const payload = sanitizeReportPayload(body);
   const now = new Date().toISOString();
   await c.env.DB.prepare("UPDATE audit_reports SET header_json = ?, findings_json = ?, updated_at = ? WHERE id = ?")
     .bind(JSON.stringify(payload.header), JSON.stringify(payload.findings), now, row.id).run();
   await writeLog(c.env.DB, user, "REPORT_DRAFT_UPDATED", `Menyimpan draft report ${payload.header.nomor_laporan || row.id} (${payload.findings.length} temuan)`);
-  return c.json({ message: "Draft report disimpan" });
+  return c.json({ message: "Draft report disimpan", updated_at: now });
 });
 
 app.delete("/reports/:id", allow("Admin"), async (c) => {
@@ -493,6 +497,13 @@ app.post("/reports/:id/finalize", allow("Admin", "Auditor"), async (c) => {
   if (row.status === "final") return c.json({ message: "Report sudah final" }, 409);
   const readinessErrors = await reportFinalizeErrors(c.env.DB, row);
   if (readinessErrors.length) return c.json({ message: readinessErrors.join("; ") }, 409);
+  // Draft temuan yang sudah dipreview wajib punya risiko & PIC sebelum final.
+  const draftIssues = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM report_finding_drafts WHERE report_id = ? AND (risk_level IS NULL OR risk_level = '' OR pic_user_id IS NULL)"
+  ).bind(row.id).first<{ n: number }>();
+  if ((draftIssues?.n ?? 0) > 0) {
+    return c.json({ message: "Masih ada draft temuan tanpa risiko atau PIC. Lengkapi di panel Temuan sebelum finalisasi." }, 409);
+  }
   const payload = parseReportPayload(row);
   if (!payload.findings.length) return c.json({ message: "Tambahkan minimal satu temuan sebelum finalisasi" }, 400);
 
@@ -550,7 +561,12 @@ app.post("/reports/:id/finalize", allow("Admin", "Auditor"), async (c) => {
         c.env.DB.prepare(
           `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
            VALUES (?, ?, ?, ?, 'FINDING_CREATE', ?, 'Open', ?)`
-        ).bind(crypto.randomUUID(), findingId, user.id, user.role, `Temuan dibuat dari finalisasi report: ${finding.judul}`, now)
+        ).bind(crypto.randomUUID(), findingId, user.id, user.role, `Temuan dibuat dari finalisasi report: ${finding.judul}`, now),
+        // Hubungkan draft temuan hasil preview ke finding yang dibuat.
+        c.env.DB.prepare(
+          `UPDATE report_finding_drafts SET finding_id = ?, updated_at = ?
+           WHERE report_id = ? AND finding_id IS NULL AND lower(trim(title)) = lower(trim(?))`
+        ).bind(findingId, now, row.id, finding.judul)
       );
       finding.finding_id = findingId;
       createdFindings++;

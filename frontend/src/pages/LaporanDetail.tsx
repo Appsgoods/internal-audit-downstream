@@ -55,6 +55,54 @@ type CollabData = {
   }>;
 };
 
+function MentionInput({ value, onChange, candidates, placeholder, ariaLabel, inputClassName }: {
+  value: string;
+  onChange: (next: string) => void;
+  candidates: Array<{ id: string; nama: string }>;
+  placeholder?: string;
+  ariaLabel: string;
+  inputClassName?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const matches = open
+    ? candidates.filter((cand) => cand.nama.toLowerCase().includes(query.toLowerCase())).slice(0, 6)
+    : [];
+  function change(next: string) {
+    onChange(next);
+    const match = /@([^@\s]*)$/.exec(next);
+    if (match) { setQuery(match[1]); setOpen(true); } else { setOpen(false); }
+  }
+  function pick(nama: string) {
+    onChange(value.replace(/@([^@\s]*)$/, `@${nama} `));
+    setOpen(false);
+  }
+  return (
+    <div className="relative min-w-0 flex-1">
+      <input
+        aria-label={ariaLabel}
+        className={inputClassName ?? "field"}
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => change(e.target.value)}
+        aria-autocomplete="list"
+        aria-expanded={open && matches.length > 0}
+      />
+      {open && matches.length > 0 && (
+        <ul className="absolute z-20 mt-1 w-full overflow-hidden rounded-lg border border-slate-900/10 bg-surface shadow-pop dark:border-white/[0.1]" role="listbox" aria-label="Saran mention">
+          {matches.map((cand) => (
+            <li key={cand.id} role="option" aria-selected={false}>
+              <button type="button" className="block w-full px-2 py-1.5 text-left text-xs font-semibold text-slate-700 hover:bg-teal-50 dark:text-slate-200 dark:hover:bg-teal-500/15" onClick={() => pick(cand.nama)}>
+                @{cand.nama}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 type ReportComment = {
   id: string;
   parent_id: string | null;
@@ -447,6 +495,7 @@ export default function LaporanDetail({ user }: { user: User }) {
   const [error, setError] = useState<string | null>(null);
   const [reportTitle, setReportTitle] = useState("");
   const [reportStatus, setReportStatus] = useState("");
+  const [reportUpdatedAt, setReportUpdatedAt] = useState("");
   const [reportHeader, setReportHeader] = useState<ReportOptions | null>(null);
   const [reportFindings, setReportFindings] = useState<ReportFindingData[]>([]);
   const [contextData, setContextData] = useState<ReportContext | null>(null);
@@ -460,7 +509,6 @@ export default function LaporanDetail({ user }: { user: User }) {
   const [newCollabRole, setNewCollabRole] = useState("editor");
   const [reportComments, setReportComments] = useState<ReportComment[]>([]);
   const [newCommentBody, setNewCommentBody] = useState("");
-  const [newCommentMention, setNewCommentMention] = useState("");
   const [commentReplies, setCommentReplies] = useState<Record<string, string>>({});
   const [versions, setVersions] = useState<ReportVersion[]>([]);
   const [versionLabel, setVersionLabel] = useState("");
@@ -572,10 +620,11 @@ export default function LaporanDetail({ user }: { user: User }) {
     (async () => {
       setLoading(true);
       try {
-        const reportRes = await api<{ data: { title?: string; status?: string; assignment_id?: string | null; header?: ReportOptions; findings?: ReportFindingData[] } }>(`/api/report-format/reports/${reportId}`);
+        const reportRes = await api<{ data: { title?: string; status?: string; assignment_id?: string | null; header?: ReportOptions; findings?: ReportFindingData[]; updated_at?: string } }>(`/api/report-format/reports/${reportId}`);
         if (cancelled) return;
         setReportTitle(reportRes.data?.title ?? "Laporan");
         setReportStatus(reportRes.data?.status ?? "");
+        setReportUpdatedAt(reportRes.data?.updated_at ?? "");
         setReportHeader(reportRes.data?.header ?? null);
         setReportFindings(reportRes.data?.findings ?? []);
         api<{ data: typeof sourceMeta }>(`/api/report-import/${reportId}/source/meta`)
@@ -1059,13 +1108,47 @@ export default function LaporanDetail({ user }: { user: User }) {
           anchor_id: input.anchorId,
           quoted_text: input.quotedText,
           parent_id: input.parentId,
-          mentions: input.mentions ?? [],
+          mentions: input.mentions?.length
+            ? input.mentions
+            : candidates.filter((cand) => input.body.toLowerCase().includes(`@${cand.nama.toLowerCase()}`)).map((cand) => cand.id),
         }),
       });
       notify.success("Komentar disimpan");
       await loadReportComments();
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal menyimpan komentar");
+    }
+  }
+
+  function focusCommentAnchor(anchorId: string | null) {
+    if (!anchorId) { notify.info("Komentar ini tidak memiliki anchor teks"); return; }
+    const element = document.querySelector(`[data-anchor-id="${CSS.escape(anchorId)}"]`);
+    if (!element) { notify.info("Teks anchor tidak ditemukan (mungkin sudah dihapus dari editor)"); return; }
+    element.scrollIntoView({ behavior: "smooth", block: "center" });
+    element.classList.add("report-comment-anchor-focus");
+    window.setTimeout(() => element.classList.remove("report-comment-anchor-focus"), 2200);
+  }
+
+  async function editReportComment(comment: ReportComment) {
+    const next = window.prompt("Edit komentar:", comment.body);
+    if (next === null || !next.trim() || next.trim() === comment.body) return;
+    try {
+      await api(`/api/laporan/${reportId}/comments/${comment.id}`, { method: "PATCH", body: JSON.stringify({ body: next.trim() }) });
+      notify.success("Komentar diperbarui");
+      await loadReportComments();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal mengedit komentar");
+    }
+  }
+
+  async function deleteReportComment(comment: ReportComment) {
+    if (!window.confirm("Hapus komentar ini?")) return;
+    try {
+      await api(`/api/laporan/${reportId}/comments/${comment.id}`, { method: "DELETE" });
+      notify.success("Komentar dihapus");
+      await loadReportComments();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal menghapus komentar");
     }
   }
 
@@ -1121,10 +1204,11 @@ export default function LaporanDetail({ user }: { user: User }) {
     if (!reportHeader || busyKey) return;
     setBusyKey("save-content");
     try {
-      await api(`/api/report-format/reports/${reportId}`, {
+      const saved = await api<{ message?: string; updated_at?: string }>(`/api/report-format/reports/${reportId}`, {
         method: "PUT",
-        body: JSON.stringify({ header: reportHeader, findings: reportFindings }),
+        body: JSON.stringify({ header: reportHeader, findings: reportFindings, expected_updated_at: reportUpdatedAt || undefined }),
       });
+      if (saved.updated_at) setReportUpdatedAt(saved.updated_at);
       notify.success("Konten laporan disimpan");
       await loadCollab();
     } catch (e) {
@@ -1741,15 +1825,11 @@ export default function LaporanDetail({ user }: { user: User }) {
       <section hidden={tab !== "catatan"} aria-hidden={tab !== "catatan"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Komentar laporan">
         <h3 className="text-sm font-bold text-slate-900 dark:text-white">Komentar Laporan ({reportComments.length})</h3>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Blok teks yang dikomentari ditandai kuning di editor. Balas atau selesaikan komentar di sini.</p>
-        <div className="mt-3 grid gap-2 rounded-xl border border-slate-900/10 bg-slate-900/[0.02] p-3 dark:border-white/[0.1] dark:bg-white/[0.04] sm:grid-cols-[minmax(0,1fr)_200px_auto]">
-          <input aria-label="Isi komentar laporan" className="field" placeholder="Tulis komentar…" value={newCommentBody} onChange={(e) => setNewCommentBody(e.target.value)} />
-          <select aria-label="Sebut pengguna" className="field select-chevron" value={newCommentMention} onChange={(e) => setNewCommentMention(e.target.value)}>
-            <option value="">Tanpa mention</option>
-            {candidates.map((cand) => <option key={cand.id} value={cand.id}>@{cand.nama}</option>)}
-          </select>
+        <div className="mt-3 grid gap-2 rounded-xl border border-slate-900/10 bg-slate-900/[0.02] p-3 dark:border-white/[0.1] dark:bg-white/[0.04] sm:grid-cols-[minmax(0,1fr)_auto]">
+          <MentionInput ariaLabel="Isi komentar laporan" candidates={candidates} placeholder="Tulis komentar… (@ untuk mention)" value={newCommentBody} onChange={setNewCommentBody} />
           <button type="button" className="btn-primary px-3" disabled={!newCommentBody.trim()} onClick={() => {
-            void createReportComment({ body: newCommentBody.trim(), mentions: newCommentMention ? [newCommentMention] : [] });
-            setNewCommentBody(""); setNewCommentMention("");
+            void createReportComment({ body: newCommentBody.trim() });
+            setNewCommentBody("");
           }}>Kirim</button>
         </div>
         {reportComments.length === 0 ? (
@@ -1767,13 +1847,31 @@ export default function LaporanDetail({ user }: { user: User }) {
                     <span className={`rounded-full px-2 py-0.5 font-bold ${comment.status === "resolved" ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-200" : "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200"}`}>{comment.status === "resolved" ? "Selesai" : "Terbuka"}</span>
                     <span className="text-slate-400">{fmtDateTime(comment.created_at)}</span>
                   </div>
-                  {comment.quoted_text && <p className="mt-1 border-l-2 border-amber-300 pl-2 text-xs italic text-slate-500 dark:text-slate-400">“{comment.quoted_text}”</p>}
+                  {comment.quoted_text && (
+                    <button type="button" className="mt-1 block border-l-2 border-amber-300 pl-2 text-left text-xs italic text-slate-500 hover:text-amber-700 dark:text-slate-400" onClick={() => focusCommentAnchor(comment.anchor_id)}>
+                      “{comment.quoted_text}” · lihat teks
+                    </button>
+                  )}
                   <p className="mt-1 text-sm text-slate-700 dark:text-slate-200 whitespace-pre-wrap break-words">{comment.body}</p>
                   <div className="mt-1 flex flex-wrap items-center gap-2">
                     {comment.status === "open"
                       ? <button type="button" className="min-h-[36px] rounded-lg px-2 text-xs font-bold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300" onClick={() => void setReportCommentStatus(comment.id, true)}>Tandai selesai</button>
                       : <button type="button" className="min-h-[36px] rounded-lg px-2 text-xs font-bold text-slate-600 hover:bg-slate-100 dark:text-slate-300" onClick={() => void setReportCommentStatus(comment.id, false)}>Buka lagi</button>}
-                    <input aria-label="Balas komentar" className="field max-w-[260px]" placeholder="Balas…" value={commentReplies[comment.id] ?? ""} onChange={(e) => setCommentReplies((prev) => ({ ...prev, [comment.id]: e.target.value }))} />
+                    {comment.author_id === user.id && (
+                      <>
+                        <button type="button" className="min-h-[36px] rounded-lg px-2 text-xs font-bold text-slate-600 hover:bg-slate-100 dark:text-slate-300" onClick={() => void editReportComment(comment)}>Edit</button>
+                        <button type="button" className="min-h-[36px] rounded-lg px-2 text-xs font-bold text-red-600 hover:bg-red-50 dark:text-red-300" onClick={() => void deleteReportComment(comment)}>Hapus</button>
+                      </>
+                    )}
+                    <div className="max-w-[260px] flex-1">
+                      <MentionInput
+                        ariaLabel="Balas komentar"
+                        candidates={candidates}
+                        placeholder="Balas… (@ mention)"
+                        value={commentReplies[comment.id] ?? ""}
+                        onChange={(next) => setCommentReplies((prev) => ({ ...prev, [comment.id]: next }))}
+                      />
+                    </div>
                     <button type="button" className="btn-secondary px-2 text-xs" disabled={!(commentReplies[comment.id] ?? "").trim()} onClick={() => {
                       void createReportComment({ body: (commentReplies[comment.id] ?? "").trim(), parentId: comment.id });
                       setCommentReplies((prev) => ({ ...prev, [comment.id]: "" }));

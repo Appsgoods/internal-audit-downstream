@@ -401,3 +401,5 @@
 .report-editor-content p.is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; color: #94a3b8; pointer-events: none; height: 0; }
 
 .report-comment-mark { background-color: #fef08a; border-radius: 2px; }
+
+.report-comment-anchor-focus { outline: 2px solid #f59e0b; outline-offset: 2px; background-color: #fde68a !important; }

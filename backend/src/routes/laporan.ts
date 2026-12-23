@@ -362,7 +362,7 @@ app.get("/:id/comments", async (c) => {
      FROM report_comments rc
      LEFT JOIN users u ON u.id = rc.author_id
      LEFT JOIN users ru ON ru.id = rc.resolved_by
-     WHERE rc.report_id = ? ORDER BY rc.created_at ASC LIMIT 500`
+     WHERE rc.report_id = ? AND rc.deleted_at IS NULL ORDER BY rc.created_at ASC LIMIT 500`
   ).bind(report.id).all();
   return c.json({ data: rows.results ?? [] });
 });
@@ -441,6 +441,41 @@ async function setCommentStatus(c: any, resolved: boolean) {
 
 app.post("/:id/comments/:commentId/resolve", (c) => setCommentStatus(c, true));
 app.post("/:id/comments/:commentId/reopen", (c) => setCommentStatus(c, false));
+
+app.patch("/:id/comments/:commentId", async (c) => {
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const { user } = gate;
+  const report = await loadReport(c.env.DB, user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  const comment = await loadComment(c.env.DB, report.id, c.req.param("commentId") ?? "");
+  if (!comment || comment.deleted_at) return c.json({ message: "Komentar tidak ditemukan" }, 404);
+  if (comment.author_id !== user.id) return c.json({ message: "Hanya penulis yang dapat mengedit komentar" }, 403);
+  const body = await c.req.json<any>().catch(() => ({}));
+  const text = typeof body.body === "string" ? body.body.trim().slice(0, 5000) : "";
+  if (!text) return c.json({ message: "Isi komentar wajib diisi" }, 400);
+  await c.env.DB.prepare("UPDATE report_comments SET body = ?, updated_at = ? WHERE id = ?")
+    .bind(text, new Date().toISOString(), comment.id).run();
+  await writeCollabLog(c.env.DB, user, "REPORT_COMMENT_EDITED", `Mengedit komentar ${comment.id}`, report.id, { version: report.content_version });
+  return c.json({ message: "Komentar diperbarui" });
+});
+
+app.delete("/:id/comments/:commentId", async (c) => {
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const { user, role } = gate;
+  const report = await loadReport(c.env.DB, user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  const comment = await loadComment(c.env.DB, report.id, c.req.param("commentId") ?? "");
+  if (!comment || comment.deleted_at) return c.json({ message: "Komentar tidak ditemukan" }, 404);
+  if (comment.author_id !== user.id && role !== "supervisor" && role !== "manager") {
+    return c.json({ message: "Hanya penulis, Supervisor, atau Manager yang dapat menghapus komentar" }, 403);
+  }
+  await c.env.DB.prepare("UPDATE report_comments SET deleted_at = ?, deleted_by = ?, updated_at = ? WHERE id = ?")
+    .bind(new Date().toISOString(), user.id, new Date().toISOString(), comment.id).run();
+  await writeCollabLog(c.env.DB, user, "REPORT_COMMENT_DELETED", `Menghapus komentar ${comment.id}`, report.id, { version: report.content_version });
+  return c.json({ message: "Komentar dihapus" });
+});
 
 // ---------------------------------------------------------------------------
 // Draft temuan terstruktur (Langkah 3): preview sebelum finalisasi.
