@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { Env } from "../middleware/auth";
 import { allow } from "../middleware/auth";
 import { writeLog } from "../lib/audit";
@@ -7,6 +7,12 @@ import { renderTemplateText, templateLinesToChecklist } from "../lib/template-re
 import { createNotification } from "../lib/notifications";
 import { isValidDate } from "../lib/validation";
 import { demoCreatorCondition, demoFlag, isDemoActor } from "../lib/demo-scope";
+import { canonicalRole } from "../lib/access-control";
+import {
+  MAX_CUSTOM_FIELDS_PER_ASSIGNMENT,
+  normalizeFieldList,
+  validateCustomField,
+} from "../lib/custom-fields";
 
 const app = new Hono<Env>();
 const writeRoles = allow("Admin", "Auditor");
@@ -14,8 +20,13 @@ const writeRoles = allow("Admin", "Auditor");
 // Perencanaan audit bersifat global. Akun demo hanya membaca data dunianya;
 // mutasi dari akun demo ditolak agar tidak mengubah rencana asli.
 app.use("*", async (c, next) => {
-  if (isDemoActor(c.get("user")) && !["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+  const user = c.get("user");
+  const mutating = !["GET", "HEAD", "OPTIONS"].includes(c.req.method);
+  if (mutating && isDemoActor(user)) {
     return c.json({ message: "Akun demo tidak dapat mengubah data perencanaan audit" }, 403);
+  }
+  if (mutating && canonicalRole(user) === "admin") {
+    return c.json({ message: "Admin Sistem tidak dapat mengubah data perencanaan audit" }, 403);
   }
   await next();
 });
@@ -484,6 +495,74 @@ app.delete("/programs/:id", writeRoles, async (c) => {
   ]);
   await writeLog(c.env.DB, user, "PROGRAM_DELETE", `Menghapus program audit: ${existing.nama}`);
   return c.json({ message: "Program audit berhasil dihapus" });
+});
+
+// --- Kolom kustom penugasan (override; supervisor/manager) ---
+async function saveAssignmentCustomFields(c: Context<Env>) {
+  const user = c.get("user");
+  const role = canonicalRole(user);
+  if (role !== "supervisor" && role !== "manager") {
+    return c.json({ message: "Hanya Supervisor atau Manager yang dapat mengatur kolom kustom penugasan" }, 403);
+  }
+  const assignmentId = c.req.param("id");
+  const assignment = await c.env.DB.prepare("SELECT id, nomor_surat FROM audit_assignments WHERE id = ?").bind(assignmentId)
+    .first<{ id: string; nomor_surat: string }>();
+  if (!assignment) return c.json({ message: "Penugasan audit tidak ditemukan" }, 404);
+  const body = await c.req.json<any>().catch(() => ({}));
+  const existingRows = await c.env.DB.prepare("SELECT field_key FROM assignment_custom_fields WHERE assignment_id = ?").bind(assignmentId).all<{ field_key: string }>();
+  const existingKeys = new Set((existingRows.results ?? []).map((r) => r.field_key));
+
+  let incoming;
+  if (Array.isArray(body.fields)) {
+    const normalized = normalizeFieldList(body.fields);
+    if (normalized.errors.length) return c.json({ message: normalized.errors.join("; ") }, 400);
+    incoming = normalized.fields;
+  } else {
+    const single = validateCustomField(body);
+    if (!single.field || single.errors.length) return c.json({ message: single.errors.join("; ") || "Definisi kolom kustom tidak valid" }, 400);
+    incoming = [single.field];
+  }
+  const mergedKeys = new Set([...existingKeys]);
+  for (const field of incoming) mergedKeys.add(field.key);
+  const replaceAll = Array.isArray(body.fields);
+  const finalCount = replaceAll ? incoming.length : mergedKeys.size;
+  if (finalCount > MAX_CUSTOM_FIELDS_PER_ASSIGNMENT) {
+    return c.json({ message: `Maksimal ${MAX_CUSTOM_FIELDS_PER_ASSIGNMENT} kolom kustom per penugasan` }, 400);
+  }
+
+  const statements: D1PreparedStatement[] = [];
+  if (replaceAll) {
+    statements.push(c.env.DB.prepare("DELETE FROM assignment_custom_fields WHERE assignment_id = ?").bind(assignmentId));
+  }
+  incoming.forEach((field, index) => {
+    statements.push(c.env.DB.prepare(
+      `INSERT INTO assignment_custom_fields (id, assignment_id, field_key, label, data_type, unit, options_json, required, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(assignment_id, field_key) DO UPDATE SET
+         label = excluded.label, data_type = excluded.data_type, unit = excluded.unit,
+         options_json = excluded.options_json, required = excluded.required, sort_order = excluded.sort_order`
+    ).bind(
+      crypto.randomUUID(), assignmentId, field.key, field.label, field.type,
+      field.unit ?? null, field.options ? JSON.stringify(field.options) : null,
+      field.required ? 1 : 0, index * 10
+    ));
+  });
+  await c.env.DB.batch(statements);
+  await writeLog(c.env.DB, user, "ASSIGNMENT_CUSTOM_FIELDS_UPDATED",
+    `Mengatur kolom kustom penugasan ${assignment.nomor_surat} (${incoming.length} kolom)`);
+  const rows = await c.env.DB.prepare("SELECT * FROM assignment_custom_fields WHERE assignment_id = ? ORDER BY sort_order ASC, field_key ASC").bind(assignmentId).all();
+  return c.json({ data: rows.results ?? [], message: "Kolom kustom penugasan disimpan" });
+}
+
+app.post("/assignments/:id/custom-fields", writeRoles, saveAssignmentCustomFields);
+app.put("/assignments/:id/custom-fields", writeRoles, saveAssignmentCustomFields);
+
+app.get("/assignments/:id/custom-fields", async (c) => {
+  const assignmentId = c.req.param("id");
+  const rows = await c.env.DB.prepare(
+    `SELECT * FROM assignment_custom_fields WHERE assignment_id = ? ORDER BY sort_order ASC, field_key ASC`
+  ).bind(assignmentId).all();
+  return c.json({ data: rows.results ?? [] });
 });
 
 export default app;

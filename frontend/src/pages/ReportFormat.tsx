@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, apiFetchBlob, apiUpload } from "../lib/api";
 import { notify } from "../lib/toast";
 import { printHtmlDocument } from "../lib/printHtml";
@@ -14,13 +15,27 @@ import {
   type ReportSummary,
 } from "../lib/reportDraft";
 import type { AuditAssignment, User } from "../types";
+import { isManagerUser, isSupervisorUser } from "../lib/roles";
 import EmptyState from "../components/EmptyState";
 import ConfirmDialog from "../components/ConfirmDialog";
 import SignaturePanel from "../components/SignaturePanel";
+import SignatureSlotPanel from "../components/SignatureSlotPanel";
+import ReportBlockEditor from "../components/ReportBlockEditor";
 import { Spinner } from "../components/icons";
 
 type Candidate = { id: string; nama: string; role: string; jabatan?: string | null; departemen?: string | null; job_level?: string | null };
-type SavedReport = ReportSummary & { header: ReportOptions; findings: ReportFindingData[]; followups: ReportFollowup[] };
+type SavedReport = ReportSummary & {
+  header: ReportOptions;
+  findings: ReportFindingData[];
+  followups: ReportFollowup[];
+  recipients?: Array<{ nama: string; metode?: string | null; tanggal?: string | null }> | null;
+  distributed_at?: string | null;
+};
+type ReportStatus = "none" | "draft" | "in_review" | "approved" | "distributed" | "archived" | "final" | "superseded";
+const REPORT_STATUS_LABELS: Record<ReportStatus, string> = {
+  none: "Belum disimpan", draft: "Draft", in_review: "In Review", approved: "Approved",
+  distributed: "Distributed", archived: "Archived", final: "Final (legacy)", superseded: "Superseded",
+};
 
 const EMPTY_OPTIONS: ReportOptions = {
   kota: "", tanggal: new Date().toISOString().slice(0, 10), kepada: "", tembusan: "", dari: "",
@@ -87,7 +102,9 @@ export default function ReportFormat({ user }: { user: User }) {
 
   const [drafts, setDrafts] = useState<ReportSummary[]>([]);
   const [reportId, setReportId] = useState<string | null>(null);
-  const [reportStatus, setReportStatus] = useState<"none" | "draft" | "final">("none");
+  const [reportStatus, setReportStatus] = useState<ReportStatus>("none");
+  const [distribution, setDistribution] = useState<Array<{ nama: string; metode?: string | null; tanggal?: string | null }>>([]);
+  const [distributionText, setDistributionText] = useState("");
   const [reportVersion, setReportVersion] = useState(0);
   const [reportHash, setReportHash] = useState<string | null>(null);
   const [signatures, setSignatures] = useState<ReportSignature[]>([]);
@@ -98,7 +115,7 @@ export default function ReportFormat({ user }: { user: User }) {
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
   const [photoBusy, setPhotoBusy] = useState<string | null>(null);
 
-  const locked = reportStatus === "final";
+  const locked = reportStatus !== "none" && reportStatus !== "draft";
 
   const loadDrafts = useCallback(async (id: string) => {
     if (!id) return;
@@ -244,9 +261,11 @@ export default function ReportFormat({ user }: { user: User }) {
       const res = await api<{ data: SavedReport }>(`/api/report-format/reports/${id}`);
       const saved = res.data;
       setReportId(saved.id);
-      setReportStatus(saved.status === "final" ? "final" : "draft");
+      setReportStatus((["draft","in_review","approved","distributed","archived","final","superseded"].includes(saved.status) ? saved.status : "draft") as ReportStatus);
       setReportVersion(saved.version);
       setReportHash(saved.document_hash);
+      setDistribution(Array.isArray(saved.recipients) ? saved.recipients : []);
+      setDistributionText((Array.isArray(saved.recipients) ? saved.recipients : []).map((r) => r.nama).join(", "));
       setOptions(saved.header);
       setFindings(saved.findings);
       setFollowups(saved.followups || []);
@@ -330,10 +349,32 @@ export default function ReportFormat({ user }: { user: User }) {
       : f)));
   }
 
+  async function changeReportStatus(status: ReportStatus) {
+    if (!reportId || busy) return;
+    setBusy(true);
+    try {
+      const body: Record<string, unknown> = { status };
+      if (status === "distributed") {
+        const recipients = distributionText.split(",").map((n) => ({ nama: n.trim(), metode: "email" })).filter((r) => r.nama);
+        if (!recipients.length) { notify.error("Isi penerima distribusi terlebih dahulu"); return; }
+        body.recipients = recipients;
+      }
+      await api(`/api/report-format/reports/${reportId}/status`, { method: "POST", body: JSON.stringify(body) });
+      notify.success(`Status laporan: ${REPORT_STATUS_LABELS[status]}`);
+      await loadSaved(reportId);
+      if (assignmentId) await loadDrafts(assignmentId);
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal mengubah status laporan");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const previewCtx = context
     ? {
         ...draftToContext(context, { header: options, findings }, (key) => photoUrls[key]),
         signatures,
+        distribution,
         report_meta: { document_hash: reportHash, version: reportVersion },
       }
     : null;
@@ -371,8 +412,8 @@ export default function ReportFormat({ user }: { user: User }) {
               ))}
             </select>
           </div>
-          <span className={`soft-badge ${reportStatus === "final" ? STATUS_BADGE.final : reportStatus === "draft" ? STATUS_BADGE.draft : "border-slate-300 bg-slate-100 text-slate-600"}`}>
-            {reportStatus === "final" ? `Final terkunci v${reportVersion}` : reportStatus === "draft" ? `Draft v${reportVersion}` : "Belum disimpan"}
+          <span className={`soft-badge ${["approved","final","distributed","archived"].includes(reportStatus) ? STATUS_BADGE.final : reportStatus === "draft" || reportStatus === "in_review" ? STATUS_BADGE.draft : "border-slate-300 bg-slate-100 text-slate-600"}`}>
+            {REPORT_STATUS_LABELS[reportStatus]}{reportStatus !== "none" ? ` v${reportVersion}` : ""}
           </span>
           {!locked && (
             <>
@@ -392,6 +433,32 @@ export default function ReportFormat({ user }: { user: User }) {
           )}
         </div>
 
+        {reportId && (
+          <div className="mt-4 rounded-xl border border-slate-900/10 bg-slate-900/[0.02] p-4 print:hidden" aria-label="Alur dan distribusi laporan">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">Alur &amp; Distribusi Laporan</h3>
+            <p className="mt-1 text-xs text-slate-500">Draft → In Review → Approved → Distributed → Archived. Approve/arsip hanya Manager atau acting berdelegasi.</p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {reportStatus === "draft" && <button type="button" className="btn-secondary px-3" disabled={busy} onClick={() => void changeReportStatus("in_review")}>Ajukan Review</button>}
+              {reportStatus === "in_review" && (
+                <>
+                  {(isManagerUser(user) || isSupervisorUser(user)) && <button type="button" className="btn-primary px-3" disabled={busy} onClick={() => void changeReportStatus("approved")}>Setujui Laporan</button>}
+                  <button type="button" className="btn-secondary px-3" disabled={busy} onClick={() => void changeReportStatus("draft")}>Kembalikan ke Draft</button>
+                </>
+              )}
+              {["approved", "final"].includes(reportStatus) && (
+                <>
+                  <input aria-label="Penerima distribusi" className="field max-w-[320px]" placeholder="Penerima, pisah koma" value={distributionText} onChange={(e) => setDistributionText(e.target.value)} />
+                  <button type="button" className="btn-secondary px-3" disabled={busy} onClick={() => void changeReportStatus("distributed")}>Distribusikan</button>
+                  {isManagerUser(user) && <button type="button" className="btn-secondary px-3" disabled={busy} onClick={() => void changeReportStatus("archived")}>Arsipkan</button>}
+                </>
+              )}
+              {reportStatus === "distributed" && isManagerUser(user) && (
+                <button type="button" className="btn-secondary px-3" disabled={busy} onClick={() => void changeReportStatus("archived")}>Arsipkan</button>
+              )}
+            </div>
+          </div>
+        )}
+
         <div className="mt-4">
           <SignaturePanel
             user={user}
@@ -404,6 +471,21 @@ export default function ReportFormat({ user }: { user: User }) {
             canRequest={user.role !== "PIC"}
             onSignaturesChange={setSignatures}
           />
+          {reportId && (
+            <div className="mt-3">
+              <Link to={`/laporan/${reportId}`} className="btn-secondary px-4">
+                Buka Kolaborasi &amp; Review Laporan
+              </Link>
+            </div>
+          )}
+        </div>
+
+        <div className="mt-4">
+          <SignatureSlotPanel user={user} />
+        </div>
+
+        <div className="mt-4">
+          <ReportBlockEditor user={user} onSaved={() => { if (assignmentId) void loadContext(assignmentId); }} />
         </div>
 
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

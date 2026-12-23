@@ -6,12 +6,16 @@ export type WorkflowRules = {
   auditor_can_verify: boolean;
   auditor_can_close: boolean;
   auditor_can_reopen: boolean;
+  allow_supervisor_acting_final_approval: boolean;
+  block_self_approval_if_edited: boolean;
 };
 
 export const WORKFLOW_DEFAULTS: WorkflowRules = {
   auditor_can_verify: true,
   auditor_can_close: false,
   auditor_can_reopen: false,
+  allow_supervisor_acting_final_approval: false,
+  block_self_approval_if_edited: false,
 };
 
 export function sanitizeWorkflowRules(input: unknown): WorkflowRules {

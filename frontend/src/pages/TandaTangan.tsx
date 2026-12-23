@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { api, apiFetchBlob } from "../lib/api";
 import { useBranding } from "../lib/branding";
 import { isReadOnly } from "../lib/roles";
@@ -63,11 +64,34 @@ type CentralSignature = {
   id: string;
   entity_type: string;
   entity_id: string;
+  slot?: string | null;
+  document_version?: number;
   signer_role: string;
   status: string;
   note: string | null;
+  link?: string | null;
   created_at: string;
 };
+
+function centralTarget(item: CentralSignature): string {
+  if (item.link) return item.link;
+  switch (item.entity_type) {
+    case "finding":
+    case "verifikasi":
+    case "penutupan":
+      return `/findings?open=${encodeURIComponent(item.entity_id)}`;
+    case "berita_acara":
+      return `/laporan?doc=${encodeURIComponent(item.entity_id)}`;
+    case "perencanaan":
+      return "/perencanaan";
+    case "penugasan":
+      return "/penugasan";
+    case "action_plan":
+      return "/findings";
+    default:
+      return "/report-format";
+  }
+}
 
 const CENTRAL_ENTITY_LABELS: Record<string, string> = {
   perencanaan: "Perencanaan",
@@ -89,7 +113,6 @@ export default function TandaTangan({ user }: { user: User }) {
 
   const [docs, setDocs] = useState<SignatureDocument[]>([]);
   const [inbox, setInbox] = useState<CentralSignature[]>([]);
-  const [inboxBusy, setInboxBusy] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [onlyMine, setOnlyMine] = useState(false);
 
@@ -369,20 +392,8 @@ export default function TandaTangan({ user }: { user: User }) {
     });
   }
 
+  const navigate = useNavigate();
   const visibleDocs = onlyMine ? docs.filter((d) => d.my_turn) : docs;
-  async function signInbox(id: string) {
-    if (inboxBusy) return;
-    setInboxBusy(id);
-    try {
-      await api(`/api/signatures/${id}/sign`, { method: "POST", body: JSON.stringify({}) });
-      notify.success("TTD tercatat");
-      await Promise.all([loadInbox(), loadDocs()]);
-    } catch (e) {
-      notify.error(e instanceof Error ? e.message : "Gagal mencatat TTD");
-    } finally {
-      setInboxBusy(null);
-    }
-  }
   const candidatesForRow = (rowUserId: string) =>
     candidates.filter((c) => c.id === rowUserId || !signerRows.some((r) => r.user_id === c.id));
 
@@ -520,11 +531,11 @@ export default function TandaTangan({ user }: { user: User }) {
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-slate-800">{CENTRAL_ENTITY_LABELS[item.entity_type] || item.entity_type}</p>
                     <p className="text-xs text-slate-500">
-                      {item.signer_role} · {formatTanggal(item.created_at)} · ID {item.entity_id.slice(0, 8)}…
+                      {item.signer_role}{item.slot ? ` · slot ${item.slot}` : ""}{item.document_version ? ` · versi ${item.document_version}` : ""} · {formatTanggal(item.created_at)}
                     </p>
                   </div>
-                  <button type="button" className="btn-primary px-4" disabled={inboxBusy !== null} onClick={() => void signInbox(item.id)}>
-                    {inboxBusy === item.id ? "Menyimpan…" : "Tandatangani"}
+                  <button type="button" className="btn-primary px-4" onClick={() => navigate(centralTarget(item))}>
+                    Buka untuk TTD
                   </button>
                 </li>
               ))}

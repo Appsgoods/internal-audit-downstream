@@ -359,12 +359,14 @@ export async function seedDemo(
       db.prepare(
         `INSERT INTO findings
           (id, nomor, no_laporan, periode, nama_pt, judul, deskripsi, faktor_penyebab, indikasi_risiko, rekomendasi,
-           action_plan, prioritas, risk_level, tipe_risiko, nilai_temuan, status, created_by, created_at, updated_at, is_demo)
-         VALUES (?, ?, ?, 'Mode Demo Portofolio', 'PT Contoh Demo (Fiktif)', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+           action_plan, prioritas, risk_level, tipe_risiko, nilai_temuan, status, workflow_status, created_by, created_at, updated_at, is_demo)
+         VALUES (?, ?, ?, 'Mode Demo Portofolio', 'PT Contoh Demo (Fiktif)', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
       ).bind(
         item.id, item.nomor, `DEMO-2026-${String(prepared.indexOf(item) + 1).padStart(3, "0")}`,
         f.judul, f.kondisi, f.sebab, f.akibat, f.rekomendasi, f.plans[0].tindakan,
-        f.prioritas, f.riskLevel, f.tipeRisiko, f.nilai, item.status, auditor.id, isoOffset(-30), isoOffset(-1)
+        f.prioritas, f.riskLevel, f.tipeRisiko, f.nilai, item.status,
+        item.status === "Closed" ? "closed" : item.status === "In Progress" ? "in_progress" : item.status === "Menunggu Verifikasi" ? "waiting_verification" : item.status === "Perlu Perbaikan" ? "needs_revision" : "open",
+        auditor.id, isoOffset(-30), isoOffset(-1)
       )
     );
     for (const plan of item.plans) {
@@ -606,7 +608,12 @@ export async function deleteDemoData(
       WHERE finding_id IN ${demoFindings} OR action_plan_id IN ${demoPlans} OR updated_by IN ${demoUsers}`),
     db.prepare(`DELETE FROM document_signatures
       WHERE signer_user_id IN ${demoUsers} OR entity_id IN ${demoFindings} OR entity_id IN ${demoPlans}
+         OR entity_id IN ${demoReports} OR entity_id IN ${demoAssignments}
          OR delegation_id IN (SELECT id FROM delegations WHERE delegator_id IN ${demoUsers} OR delegate_id IN ${demoUsers})`),
+    db.prepare(`DELETE FROM report_review_notes WHERE report_id IN ${demoReports} OR reviewer_id IN ${demoUsers} OR resolved_by IN ${demoUsers}`),
+    db.prepare(`DELETE FROM report_sections WHERE report_id IN ${demoReports} OR owner_user_id IN ${demoUsers} OR lock_user_id IN ${demoUsers} OR updated_by IN ${demoUsers}`),
+    db.prepare(`DELETE FROM report_narrative_tables WHERE report_id IN ${demoReports}`),
+    db.prepare(`DELETE FROM assignment_custom_fields WHERE assignment_id IN ${demoAssignments}`),
     ...["reviewed_by", "approved_by", "plan_committed_by", "plan_reviewed_by", "plan_approved_by",
       "verification_submitted_by", "closure_recommended_by", "closure_approved_by", "reopened_by"]
       .map((column) => db.prepare(`UPDATE findings SET ${column} = NULL WHERE ${column} IN ${demoUsers}`)),
@@ -697,6 +704,10 @@ export async function resetCompanyData(
   await db.prepare("UPDATE audit_reports SET parent_id = NULL").run();
   await db.batch([
     db.prepare("DELETE FROM document_signatures"),
+    db.prepare("DELETE FROM report_review_notes"),
+    db.prepare("DELETE FROM report_sections"),
+    db.prepare("DELETE FROM report_narrative_tables"),
+    db.prepare("DELETE FROM assignment_custom_fields"),
     db.prepare("DELETE FROM action_plan_updates"),
     db.prepare("DELETE FROM audit_report_followups"),
     db.prepare("DELETE FROM audit_reports"),

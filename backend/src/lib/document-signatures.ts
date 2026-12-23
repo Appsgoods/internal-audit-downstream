@@ -50,6 +50,53 @@ export function isSignatureStatus(value: unknown): value is SignatureStatus {
   return typeof value === "string" && (SIGNATURE_STATUSES as readonly string[]).includes(value);
 }
 
+export const SIGNATURE_SLOTS = [
+  "prepared", "reviewed", "verified", "approved", "received",
+  "committed", "acknowledged", "issued",
+] as const;
+export type SignatureSlot = (typeof SIGNATURE_SLOTS)[number];
+
+export function isSignatureSlot(value: unknown): value is SignatureSlot {
+  return typeof value === "string" && (SIGNATURE_SLOTS as readonly string[]).includes(value);
+}
+
+/** Peringkat slot per jenis entitas (validasi "slot sebelumnya harus signed"). */
+export function slotRank(entityType: string, slot: string): number {
+  if (entityType === "penugasan") {
+    return slot === "issued" ? 1 : slot === "received" ? 2 : slot === "acknowledged" ? 3 : 99;
+  }
+  if (entityType === "action_plan") {
+    return slot === "committed" ? 1 : slot === "reviewed" ? 2 : slot === "approved" ? 3 : 99;
+  }
+  if (entityType === "verifikasi") {
+    return slot === "prepared" ? 1 : slot === "verified" ? 2 : 99;
+  }
+  // perencanaan, kertas_kerja, finding, laporan, berita_acara, format_laporan, penutupan, executive_summary
+  return slot === "prepared" ? 1 : slot === "reviewed" ? 2 : slot === "verified" ? 2 : slot === "approved" ? 3 : slot === "received" ? 4 : 99;
+}
+
+/** Slot turunan dari urutan pengajuan generik (baris lama tanpa slot eksplisit). */
+export function slotForOrder(entityType: string, signOrder: number, signerRole?: string): SignatureSlot {
+  const role = (signerRole ?? "").toLowerCase();
+  if (role.includes("committed")) return "committed";
+  if (role.includes("acknowledg")) return "acknowledged";
+  if (role.includes("issued")) return "issued";
+  if (role.includes("received")) return "received";
+  if (entityType === "verifikasi") return signOrder <= 1 ? "prepared" : "verified";
+  if (entityType === "penutupan" || entityType === "executive_summary" || entityType === "format_laporan") {
+    return signOrder <= 1 ? "prepared" : "approved";
+  }
+  if (entityType === "penugasan") return signOrder <= 1 ? "issued" : signOrder === 2 ? "received" : "acknowledged";
+  if (entityType === "action_plan") return signOrder <= 1 ? "committed" : signOrder === 2 ? "reviewed" : "approved";
+  if (entityType === "kertas_kerja") return signOrder <= 1 ? "prepared" : "reviewed";
+  return signOrder <= 1 ? "prepared" : signOrder === 2 ? "reviewed" : signOrder === 3 ? "approved" : "received";
+}
+
+/** Kunci signer unik per slot: internal per user id, eksternal per nama+metode. */
+export function signerKeyFor(signerName: string, signerUserId: string | null | undefined, method: string): string {
+  return signerUserId ? `u:${signerUserId}` : `e:${signerName.slice(0, 200).toLowerCase()}:${method}`;
+}
+
 /** Hierarki TTD per dokumen (acuan UI & validasi permintaan). */
 export const SIGNATURE_HIERARCHY: Partial<Record<SignatureEntityType, Array<{ step: string; role: string }>>> = {
   perencanaan: [
@@ -107,12 +154,14 @@ export type SignatureRecord = {
   entityId: string;
   documentVersion?: number;
   signOrder?: number;
+  slot?: SignatureSlot | string;
   signerUserId?: string | null;
   signerName: string;
   signerRole: string;
   signerType?: "internal" | "external";
   signatureMethod?: SignatureMethod;
   signatureRef?: string | null;
+  documentHash?: string | null;
   actingAs?: string | null;
   delegationId?: string | null;
   status?: SignatureStatus;
@@ -122,24 +171,32 @@ export type SignatureRecord = {
 
 /** Statement INSERT untuk dimasukkan ke batch mutasi (atomik dengan aksinya). */
 export function signatureStatement(db: D1Database, record: SignatureRecord): D1PreparedStatement {
+  const method = record.signatureMethod ?? "digital";
+  const signerName = record.signerName.slice(0, 200);
+  const slot = isSignatureSlot(record.slot)
+    ? record.slot
+    : slotForOrder(record.entityType, record.signOrder ?? 1, record.signerRole);
   return db.prepare(
     `INSERT INTO document_signatures
-      (id, entity_type, entity_id, document_version, sign_order, signer_user_id, signer_name,
-       signer_role, signer_type, signature_method, signature_ref, acting_as,
+      (id, entity_type, entity_id, document_version, sign_order, slot, signer_key, signer_user_id, signer_name,
+       signer_role, signer_type, signature_method, signature_ref, document_hash, acting_as,
        delegation_id, status, signed_at, note, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(
     crypto.randomUUID(),
     record.entityType,
     record.entityId,
     record.documentVersion ?? 1,
     record.signOrder ?? 1,
+    slot,
+    signerKeyFor(signerName, record.signerUserId ?? null, method),
     record.signerUserId ?? null,
-    record.signerName.slice(0, 200),
+    signerName,
     record.signerRole.slice(0, 60),
     record.signerType ?? "internal",
-    record.signatureMethod ?? "digital",
+    method,
     record.signatureRef ? record.signatureRef.slice(0, 500) : null,
+    record.documentHash ? record.documentHash.slice(0, 128) : null,
     record.actingAs ?? null,
     record.delegationId ?? null,
     record.status ?? "pending",
@@ -156,11 +213,13 @@ export function actionSignatureStatement(
     entityType: SignatureEntityType;
     entityId: string;
     version?: number;
+    slot?: SignatureSlot | string;
     user: { id: string; nama?: string; role?: string };
     note?: string | null;
     actingAs?: string | null;
     delegationId?: string | null;
     signatureRef?: string | null;
+    documentHash?: string | null;
     status?: SignatureStatus;
   }
 ): D1PreparedStatement {
@@ -168,12 +227,14 @@ export function actionSignatureStatement(
     entityType: opts.entityType,
     entityId: opts.entityId,
     documentVersion: opts.version ?? 1,
+    slot: opts.slot,
     signerUserId: opts.user.id,
     signerName: opts.user.nama || opts.user.id,
     signerRole: opts.user.role || "Pengguna",
     signerType: "internal",
     signatureMethod: "digital",
     signatureRef: opts.signatureRef ?? null,
+    documentHash: opts.documentHash ?? null,
     actingAs: opts.actingAs ?? null,
     delegationId: opts.delegationId ?? null,
     status: opts.status ?? "signed",

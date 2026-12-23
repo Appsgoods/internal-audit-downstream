@@ -187,16 +187,25 @@ export default function Dashboard({ user }: { user: User }) {
       </section>
 
       {/* Panel selalu ada di DOM agar aria-controls="dashboard-customize-panel" valid. */}
-      <section id="dashboard-customize-panel" hidden={!showCustomize} aria-hidden={!showCustomize} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Atur tampilan dashboard">
+      <section id="dashboard-customize-panel" hidden={!showCustomize} aria-hidden={!showCustomize} className="glass-panel rounded-xl p-5 print:hidden max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-[95] max-sm:max-h-[80vh] max-sm:overflow-y-auto max-sm:rounded-b-none max-sm:rounded-t-2xl" aria-label="Atur tampilan dashboard">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">Atur Tampilan Dashboard (Milik Anda)</h3>
-          <button
-            type="button"
-            onClick={resetSections}
-            className="text-xs font-bold text-teal-700 transition-colors hover:text-teal-800 hover:underline dark:text-teal-300 dark:hover:text-teal-200"
-          >
-            Tampilkan Semua
-          </button>
+          <span className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={() => void updatePreferences({ hidden_sections: ["cutoff", "analysis"] }).catch((err) => notify.error(err instanceof Error ? err.message : "Gagal menyimpan mode fokus"))}
+              className="text-xs font-bold text-teal-700 transition-colors hover:text-teal-800 hover:underline dark:text-teal-300 dark:hover:text-teal-200"
+            >
+              Mode Fokus
+            </button>
+            <button
+              type="button"
+              onClick={resetSections}
+              className="text-xs font-bold text-teal-700 transition-colors hover:text-teal-800 hover:underline dark:text-teal-300 dark:hover:text-teal-200"
+            >
+              Tampilkan Semua
+            </button>
+          </span>
         </div>
         <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
           Pilihan ini tersimpan per akun Anda (tidak mengubah pengguna lain). Seksi yang disembunyikan Super Admin secara global tetap tidak tampil.
@@ -219,6 +228,15 @@ export default function Dashboard({ user }: { user: User }) {
             </label>
           ))}
         </div>
+        <label className="mt-3 flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-slate-900/10 bg-slate-900/[0.04] px-3 text-sm font-semibold text-slate-700 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white">
+          <input
+            type="checkbox"
+            className="h-4 w-4 accent-teal-700 dark:accent-teal-400"
+            checked={preferences.compact_mode}
+            onChange={(e) => void updatePreferences({ compact_mode: e.target.checked }).catch((err) => notify.error(err instanceof Error ? err.message : "Gagal menyimpan mode ringkas"))}
+          />
+          Mode Ringkas (kepadatan tabel &amp; panel)
+        </label>
       </section>
 
       {/* KPI GRID — level temuan: Total, Belum Ditutup, Menunggu Verifikasi, Ditutup */}

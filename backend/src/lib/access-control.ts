@@ -14,6 +14,7 @@ export type AccessActor = {
   nama?: string;
   role?: string;
   job_level?: string | null;
+  canonical_role?: string | null;
   access_mode?: string | null;
   is_demo?: number;
 };
@@ -35,6 +36,10 @@ export function isJobLevel(value: unknown): value is JobLevel {
 
 /** Level efektif; fallback aman bila kolom belum terisi (data lama). */
 export function jobLevel(user: AccessActor | null | undefined): JobLevel {
+  const canonical = user?.canonical_role;
+  if (canonical === "staff_auditor") return "staff";
+  if (canonical === "auditee_pic") return "pic";
+  if (canonical === "supervisor" || canonical === "manager" || canonical === "admin") return canonical;
   const stored = user?.job_level;
   if (isJobLevel(stored)) return stored;
   if (user?.role === "Admin") return "manager";
@@ -42,16 +47,50 @@ export function jobLevel(user: AccessActor | null | undefined): JobLevel {
   return "staff";
 }
 
+export const CANONICAL_ROLES = ["staff_auditor", "supervisor", "manager", "auditee_pic", "admin"] as const;
+export type CanonicalRole = (typeof CANONICAL_ROLES)[number];
+
+export function isCanonicalRole(value: unknown): value is CanonicalRole {
+  return typeof value === "string" && (CANONICAL_ROLES as readonly string[]).includes(value);
+}
+
+/** Peran kanonis master-rilis; kolom baru didahulukan, fallback mapping lama. */
+export function canonicalRole(user: AccessActor | null | undefined): CanonicalRole {
+  if (isCanonicalRole(user?.canonical_role)) return user.canonical_role;
+  switch (jobLevel(user)) {
+    case "supervisor": return "supervisor";
+    case "manager": return "manager";
+    case "admin": return "admin";
+    case "pic": return "auditee_pic";
+    default: return "staff_auditor";
+  }
+}
+
+/** Akun audit yang boleh menangani konten audit (bukan Admin Sistem/PIC). */
+export function canAuditContent(user: AccessActor | null | undefined): boolean {
+  if (!user) return false;
+  const role = canonicalRole(user);
+  return role === "staff_auditor" || role === "supervisor" || role === "manager";
+}
+
+/** Pesan 403 bila aktor tidak boleh menangani konten audit; null bila boleh. */
+export function auditContentBlock(user: AccessActor | null | undefined): string | null {
+  if (!user) return "Sesi tidak valid";
+  if (canonicalRole(user) === "admin") return "Admin Sistem tidak dapat menangani konten audit, template, signer, atau TTD";
+  if (canonicalRole(user) === "auditee_pic") return "PIC Auditee hanya dapat menangani action plan, progress, bukti, dan penerimaan";
+  return null;
+}
+
 export function isManager(user: AccessActor | null | undefined): boolean {
-  return jobLevel(user) === "manager";
+  return canonicalRole(user) === "manager";
 }
 
 export function isAdminSystem(user: AccessActor | null | undefined): boolean {
-  return jobLevel(user) === "admin";
+  return canonicalRole(user) === "admin";
 }
 
 export function isSupervisor(user: AccessActor | null | undefined): boolean {
-  return jobLevel(user) === "supervisor";
+  return canonicalRole(user) === "supervisor";
 }
 
 export function isPic(user: AccessActor | null | undefined): boolean {
@@ -59,7 +98,9 @@ export function isPic(user: AccessActor | null | undefined): boolean {
 }
 
 export function delegationScopeMatches(scope: string, needed = "final_approval"): boolean {
-  return scope === "all" || scope === needed || scope.split(",").map((s) => s.trim()).includes(needed);
+  const parts = scope.split(",").map((s) => s.trim()).filter(Boolean);
+  if (parts.includes("all") || parts.includes("final_approval")) return true;
+  return parts.includes(needed);
 }
 
 /** Delegasi aktif milik pengguna (sebagai penerima delegasi) pada waktu tertentu. */

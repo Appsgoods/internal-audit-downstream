@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { delegationScopeMatches, isJobLevel, jobLevel, isManager, isAdminSystem } from "./access-control.ts";
+import { delegationScopeMatches, isJobLevel, jobLevel, isManager, isAdminSystem, canonicalRole, canAuditContent } from "./access-control.ts";
 
 test("jobLevel memakai kolom tersimpan atau fallback role lama", () => {
   assert.equal(jobLevel({ role: "Admin" }), "manager");
@@ -28,4 +28,22 @@ test("delegationScopeMatches mendukung scope all, exact, dan daftar", () => {
   assert.equal(delegationScopeMatches("all"), true);
   assert.equal(delegationScopeMatches("final_approval,penutupan"), true);
   assert.equal(delegationScopeMatches("penutupan"), false);
+  assert.equal(delegationScopeMatches("sign_lha", "sign_lha"), true);
+  assert.equal(delegationScopeMatches("approve_closure", "sign_lha"), false);
+  assert.equal(delegationScopeMatches("final_approval", "sign_lha"), true, "scope lama final_approval mencakup semua final");
+});
+
+test("canonicalRole memetakan kolom baru dan fallback lama", () => {
+  assert.equal(canonicalRole({ id: "1", role: "Auditor", job_level: "staff" }), "staff_auditor");
+  assert.equal(canonicalRole({ id: "1", role: "Auditor", canonical_role: "supervisor" }), "supervisor");
+  assert.equal(canonicalRole({ id: "1", role: "PIC", job_level: "pic" }), "auditee_pic");
+  assert.equal(canonicalRole({ id: "1", role: "Admin", job_level: "admin" }), "admin");
+  assert.equal(canonicalRole({ id: "1", role: "Admin", job_level: "manager" }), "manager");
+});
+
+test("canAuditContent hanya untuk staff/supervisor/manager", () => {
+  assert.equal(canAuditContent({ id: "1", role: "Auditor", job_level: "staff" }), true);
+  assert.equal(canAuditContent({ id: "1", role: "Admin", job_level: "admin" }), false);
+  assert.equal(canAuditContent({ id: "1", role: "PIC", job_level: "pic" }), false);
+  assert.equal(canAuditContent(null), false);
 });

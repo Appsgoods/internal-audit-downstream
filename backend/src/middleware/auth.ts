@@ -1,6 +1,7 @@
 import type { Context, Next } from "hono";
 import { verify } from "hono/jwt";
 import { isMenuAllowed } from "../lib/menu-permissions";
+import { cacheGetJson, cachePutJson } from "../lib/cache";
 
 export type Env = {
   Bindings: {
@@ -26,13 +27,22 @@ export type Env = {
       access_mode?: string;
       // Level jabatan berjenjang (staff/supervisor/manager/admin/pic) di atas role lama.
       job_level?: string | null;
+      // Peran kanonis master-rilis (staff_auditor/supervisor/manager/auditee_pic/admin).
+      canonical_role?: string | null;
       // 1 = akun Mode Demo Portofolio (fiktif); scope datanya terpisah dari data asli.
       is_demo?: number;
     };
   };
 };
 
-// Middleware: wajib login, lalu re-fetch user dari DB agar akun nonaktif langsung ditolak
+async function tokenHash(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// Middleware: wajib login. Verifikasi JWT di memori; baris user (termasuk
+// session_version) diambil dari D1 untuk mutasi, dan dari Cache API per
+// token (TTL 60 detik) hanya untuk request baca yang aman.
 export async function auth(c: Context<Env>, next: Next) {
   if (!c.env.JWT_SECRET || c.env.JWT_SECRET.length < 32) {
     return c.json({ message: "Konfigurasi keamanan server belum lengkap" }, 503);
@@ -56,15 +66,28 @@ export async function auth(c: Context<Env>, next: Next) {
     return c.json({ message: "Sesi berakhir. Silakan login kembali." }, 401);
   }
 
-  const row = await c.env.DB.prepare(
-    "SELECT id, nama, email, role, departemen, jabatan, access_mode, job_level, is_demo, session_version FROM users WHERE id = ? AND is_active = 1"
-  ).bind(payload.id).first<Env["Variables"]["user"] & { session_version: number }>();
+  type UserRow = Env["Variables"]["user"] & { session_version: number };
+  const methodUpper = c.req.method.toUpperCase();
+  const isSafeMethod = ["GET", "HEAD", "OPTIONS"].includes(methodUpper);
+  const sessionCacheKey = isSafeMethod ? `session:${await tokenHash(header.slice(7))}` : null;
+  const cachedRow = sessionCacheKey
+    ? await cacheGetJson<UserRow>(c, sessionCacheKey)
+    : null;
+  let row: UserRow | null =
+    cachedRow && cachedRow.id === payload.id && cachedRow.session_version === payload.sv ? cachedRow : null;
 
   if (!row) {
-    return c.json({ message: "Akun tidak aktif atau tidak ditemukan" }, 401);
-  }
-  if (row.session_version !== payload.sv) {
-    return c.json({ message: "Sesi berakhir. Silakan login kembali." }, 401);
+    row = await c.env.DB.prepare(
+      "SELECT id, nama, email, role, departemen, jabatan, access_mode, job_level, canonical_role, is_demo, session_version FROM users WHERE id = ? AND is_active = 1"
+    ).bind(payload.id).first<UserRow>();
+
+    if (!row) {
+      return c.json({ message: "Akun tidak aktif atau tidak ditemukan" }, 401);
+    }
+    if (row.session_version !== payload.sv) {
+      return c.json({ message: "Sesi berakhir. Silakan login kembali." }, 401);
+    }
+    if (sessionCacheKey) await cachePutJson(c, sessionCacheKey, row, 60);
   }
 
   // Akun Manajemen (Auditor + access_mode readonly): hanya boleh membaca.
@@ -103,6 +126,7 @@ export async function auth(c: Context<Env>, next: Next) {
     jabatan: row.jabatan ?? null,
     access_mode: accessMode,
     job_level: row.job_level ?? null,
+    canonical_role: row.canonical_role ?? null,
     is_demo: row.is_demo === 1 ? 1 : 0,
   });
   await next();

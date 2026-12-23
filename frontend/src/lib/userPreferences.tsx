@@ -6,6 +6,7 @@ import { api } from "./api";
 
 export type UserPreferences = {
   hidden_sections: string[];
+  hidden_columns: string[];
   compact_mode: boolean;
   collapsed_sidebar: boolean;
   default_view_findings: string | null;
@@ -15,6 +16,7 @@ export type UserPreferences = {
 
 export const USER_PREFERENCE_DEFAULTS: UserPreferences = {
   hidden_sections: [],
+  hidden_columns: [],
   compact_mode: false,
   collapsed_sidebar: false,
   default_view_findings: null,

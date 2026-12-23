@@ -380,3 +380,8 @@
     min-height: 38px;
   }
 }
+
+/* Mode ringkas per pengguna (user_preferences.compact_mode). */
+[data-density="compact"] .glass-panel { padding: 0.75rem; }
+[data-density="compact"] .th { padding-top: 0.35rem; padding-bottom: 0.35rem; }
+[data-density="compact"] table td { padding-top: 0.35rem; padding-bottom: 0.35rem; }

@@ -438,6 +438,9 @@ export default function AdminSettings({ user }: { user: User }) {
   return (
     <div className="space-y-5 animate-fadeIn">
       <h2 className="sr-only">Manajemen Pengguna</h2>
+      <p role="note" className="rounded-xl border border-slate-900/10 bg-slate-900/[0.03] px-4 py-3 text-xs leading-relaxed text-slate-600 dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-slate-300">
+        Halaman ini khusus tugas administratif (pengguna, master data, tampilan, backup/demo). Konten audit — template, kolom kustom, signer/TTD, dan konten laporan — dikelola dari halaman auditnya masing-masing oleh Staff, Supervisor, dan Manager.
+      </p>
 
       {error && (
         <div className="p-4 bg-red-50 border border-red-200 text-red-800 rounded-xl">

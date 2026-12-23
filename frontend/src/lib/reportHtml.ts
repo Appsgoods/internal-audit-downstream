@@ -21,6 +21,7 @@ export type ReportTemplateConfig = {
   };
   finding: { confirmation_prefix: string; faktor_label: string; indikasi_label: string; kriteria_prefix: string; rekomendasi_label: string; action_label: string };
   signers: Array<{ jabatan: string }>;
+  blocks?: Array<{ id: string; visible: boolean }>;
 };
 
 export type ReportPlan = { id: string; tindakan: string; target_tanggal: string; status: string; pic_nama: string; pic_jabatan: string; pic_id?: string | null };
@@ -39,12 +40,15 @@ export type ReportFinding = {
   konfirmasi_nama?: string | null;
   konfirmasi_jabatan?: string | null;
   konfirmasi_isi?: string | null;
+  custom_values?: Record<string, unknown> | null;
+  adhoc_fields?: Record<string, { label?: string; status?: string; value?: unknown }> | null;
 };
 
 export type ReportSignature = {
   id?: string;
   signer_user_id?: string | null;
   sign_order?: number;
+  slot?: string | null;
   signer_name: string;
   signer_role: string;
   status: string;
@@ -71,6 +75,7 @@ export type ReportContext = {
   };
   signatures?: ReportSignature[];
   report_meta?: { document_hash?: string | null; version?: number };
+  distribution?: Array<{ nama: string; metode?: string | null; tanggal?: string | null }>;
 };
 
 export type ReportOptions = {
@@ -144,6 +149,16 @@ function riskChip(label: string): string {
   return `<span class="risk-chip risk-${label.toLowerCase()}">(Indikasi Risiko : ${esc(label)})</span>`;
 }
 
+export function formatCustomValue(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "-";
+  if (typeof value === "boolean") return value ? "Ya" : "Tidak";
+  if (typeof value === "number") return value.toLocaleString("id-ID");
+  const text = String(value);
+  const isoDate = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+  if (isoDate) return `${isoDate[3]}/${isoDate[2]}/${isoDate[1]}`;
+  return text;
+}
+
 function signatureStatusLabel(status: string | undefined): string {
   if (status === "signed") return "Ditandatangani";
   if (status === "rejected") return "Ditolak";
@@ -185,14 +200,57 @@ function looksNumeric(value: string): boolean {
   return /^-?[\d.,\s%()Rp]+$/i.test(clean);
 }
 
+/** Bersihkan tabel hasil merge/konversi: header ganda, sel kosong, kolom kosong. */
+export function sanitizeDataTable(
+  table: { headers: string[]; rows: string[][] } | undefined
+): { headers: string[]; rows: string[][] } | null {
+  if (!table) return null;
+  const clean = (value: unknown) =>
+    String(value ?? "")
+      .replace(/<[^>]*>/g, " ") // cegah tabel/HTML bersarang terbaca sebagai markup
+      .replace(/\s+/g, " ")
+      .trim();
+  const dedupeHeader = (value: string): string => {
+    const text = clean(value);
+    if (text.length >= 4 && text.length % 2 === 0) {
+      const half = text.slice(0, text.length / 2);
+      if (half.toLowerCase() === text.slice(text.length / 2).toLowerCase()) return half.trim();
+    }
+    return text;
+  };
+  const headers: string[] = [];
+  for (const raw of table.headers ?? []) {
+    const header = dedupeHeader(raw);
+    if (!header) continue;
+    if (headers.some((h) => h.toLowerCase() === header.toLowerCase())) continue;
+    headers.push(header);
+  }
+  const width = Math.max(headers.length, ...(table.rows ?? []).map((r) => r.length), 0);
+  if (width === 0) return null;
+  const rows = (table.rows ?? []).map((row) => {
+    const cells = row.map(clean);
+    while (cells.length < width) cells.push("");
+    return cells.slice(0, width);
+  }).filter((row) => row.some((cell) => cell !== ""));
+  if (!rows.length) return null;
+  let lastCol = width - 1;
+  while (lastCol >= 0 && rows.every((row) => !row[lastCol])) lastCol--;
+  if (lastCol < 0) return null;
+  return {
+    headers: headers.slice(0, lastCol + 1),
+    rows: rows.map((row) => row.slice(0, lastCol + 1)),
+  };
+}
+
 function dataTableHtml(table: { headers: string[]; rows: string[][] } | undefined, sumberData: string | null | undefined): string {
-  if (!table || !table.rows.length) return "";
-  const body = table.rows.map((row) => {
+  const safe = sanitizeDataTable(table);
+  if (!safe) return "";
+  const body = safe.rows.map((row) => {
     const isTotal = /^(total|jumlah|grand total)/i.test(String(row[0] ?? "").trim());
     return `<tr class="${isTotal ? "row-total" : ""}">${row.map((cell) => `<td class="${looksNumeric(cell) ? "num-right" : ""}">${esc(cell)}</td>`).join("")}</tr>`;
   }).join("");
   return `<table class="report-table data-table">
-    ${table.headers.length ? `<thead><tr>${table.headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead>` : ""}
+    ${safe.headers.length ? `<thead><tr>${safe.headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead>` : ""}
     <tbody>${body}</tbody>
   </table>
   <p class="source-note">Sumber Data : ${esc(sumberData || "-")}</p>`;
@@ -208,6 +266,26 @@ function photoGridHtml(photos: string[] | undefined, sumberFoto: string | null |
 }
 
 // --- Halaman 1: Executive Summary -----------------------------------------
+
+function coverPage(ctx: ReportContext, opts: ReportOptions, page: number, total: number): string {
+  const body = `
+    <div class="cover">
+      <p class="cover-company">${esc(ctx.branding.company_name)}</p>
+      ${ctx.branding.company_city ? `<p class="cover-city">${esc(ctx.branding.company_city)}</p>` : ""}
+      <p class="cover-kind">${esc(opts.audit_title || ctx.template.audit.audit_title_prefix)}</p>
+      <h1 class="cover-title">${esc(ctx.template.audit.title)}</h1>
+      <p class="cover-area">${esc(ctx.assignment.area_audit)}</p>
+      <p class="cover-assignment">${esc(ctx.assignment.judul)}</p>
+      <table class="cover-meta">
+        <tr><td>No. Laporan</td><td>:</td><td>${esc(opts.nomor_laporan || "-")}</td></tr>
+        <tr><td>Tanggal Pemeriksaan</td><td>:</td><td>${esc(formatTanggalId(opts.tanggal_pemeriksaan))}</td></tr>
+        <tr><td>Periode</td><td>:</td><td>${esc(opts.periode || "-")}</td></tr>
+      </table>
+      <p class="cover-classification">RAHASIA</p>
+    </div>
+  `;
+  return pageShell(body, page, total);
+}
 
 function executiveSummary(ctx: ReportContext, opts: ReportOptions, page: number, total: number): string {
   const t = ctx.template.executive;
@@ -361,6 +439,14 @@ function findingBlock(ctx: ReportContext, finding: ReportFinding, index: number)
       <p class="sub-title">${i + 1}. ${esc(sub.judul)}</p>
       <p>${esc(sub.isi)}</p>
     </div>`).join("");
+  const customEntries = Object.entries(finding.custom_values ?? {}).filter(([, v]) => v !== null && v !== undefined && v !== "");
+  const adhocEntries = Object.entries(finding.adhoc_fields ?? {}).filter(([, v]) => v?.status === "approved");
+  const customLinesHtml = (customEntries.length || adhocEntries.length) ? `
+    <p class="label-line">Data Kustom :</p>
+    ${bulleted([
+      ...customEntries.map(([key, value]) => `${key} : ${formatCustomValue(value)}`),
+      ...adhocEntries.map(([key, entry]) => `${entry.label ?? key} : ${entry.value !== undefined && entry.value !== null && entry.value !== "" ? formatCustomValue(entry.value) : "(disetujui)"}`),
+    ])}` : "";
   const confirmationText = finding.konfirmasi_isi || finding.management_response || "";
   const confirmationHtml = confirmationText
     ? `<p>${esc(t.confirmation_prefix)} Bpk/Ibu ${esc(finding.konfirmasi_nama || "…")} (${esc(finding.konfirmasi_jabatan || "…")}) menjelaskan bahwa ${esc(lowerFirst(confirmationText))}</p>`
@@ -387,6 +473,7 @@ function findingBlock(ctx: ReportContext, finding: ReportFinding, index: number)
         <thead><tr><th>Action Plan</th><th>PIC</th><th>Due Date</th></tr></thead>
         <tbody>${actionRows}</tbody>
       </table>` : `<p>-</p>`}
+    ${customLinesHtml}
   </div>`;
 }
 
@@ -394,6 +481,7 @@ function findingBlock(ctx: ReportContext, finding: ReportFinding, index: number)
 
 function signaturePage(ctx: ReportContext, opts: ReportOptions, page: number, total: number): string {
   type Slot = {
+    slot?: string;
     nama: string;
     jabatan: string;
     status?: string;
@@ -406,7 +494,8 @@ function signaturePage(ctx: ReportContext, opts: ReportOptions, page: number, to
   const signatures = ctx.signatures ?? [];
   if (signatures.length) {
     // Sumber tunggal: document_signatures (bukan diketik manual di laporan).
-    slots = signatures.slice(0, 8).map((sig) => ({
+    slots = signatures.slice(0, 12).map((sig) => ({
+      slot: sig.slot ?? undefined,
       nama: sig.signer_name,
       jabatan: sig.signer_role,
       status: sig.status,
@@ -442,13 +531,19 @@ function signaturePage(ctx: ReportContext, opts: ReportOptions, page: number, to
     </td>`;
   }).join("")}</tr>`).join("");
 
+  const SLOT_ORDER_PAGES: Record<string, number> = { prepared: 1, reviewed: 2, verified: 2, approved: 3, received: 4, committed: 1, acknowledged: 4, issued: 1 };
+  slots.sort((a, b) => {
+    const ra = SLOT_ORDER_PAGES[(a as { slot?: string }).slot ?? ""] ?? 99;
+    const rb = SLOT_ORDER_PAGES[(b as { slot?: string }).slot ?? ""] ?? 99;
+    return ra - rb;
+  });
   const meta = ctx.report_meta;
   const body = `
     <h1 class="report-title">LEMBAR TANDA TANGAN</h1>
     <p><strong>${esc(ctx.branding.company_name)}</strong>${ctx.branding.company_city ? `, ${esc(ctx.branding.company_city)}` : ""} · ${esc(formatTanggalId(opts.tanggal))}</p>
     <p>Audit Report No. ${esc(opts.nomor_laporan)} · ${esc(ctx.assignment.judul)}</p>
     <table class="signature-table">${cells}</table>
-    ${meta?.document_hash ? `<p class="signature-note mono">Hash SHA-256: ${esc(meta.document_hash)} · Versi dokumen ${meta.version ?? 1}</p>` : ""}
+    ${meta?.document_hash ? `<p class="signature-note mono" title="${esc(meta.document_hash)}">Hash SHA-256: ${esc(meta.document_hash.slice(0, 12))}… · Versi dokumen ${meta.version ?? 1}</p>` : ""}
     <p class="signature-note">Tanda tangan dilakukan secara elektronik melalui modul Tanda Tangan aplikasi. Keaslian dokumen diverifikasi melalui QR code pada dokumen final.</p>
   `;
   return pageShell(body, page, total);
@@ -463,17 +558,52 @@ function pageShell(body: string, page: number, total: number): string {
   </section>`;
 }
 
+function distributionPage(ctx: ReportContext, page: number, total: number): string {
+  const rows = (ctx.distribution ?? []).map((item, index) => `<tr>
+    <td class="cell-no">${index + 1}</td>
+    <td>${esc(item.nama)}</td>
+    <td>${esc(item.metode || "-")}</td>
+    <td class="cell-center">${esc(item.tanggal ? formatTanggalId(item.tanggal) : "-")}</td>
+  </tr>`).join("");
+  return pageShell(`
+    <h1 class="report-title">LEMBAR DISTRIBUSI</h1>
+    <p>Dokumen ini didistribusikan kepada pihak berikut. Penerima mencatat konfirmasi penerimaan pada kolom yang tersedia.</p>
+    <table class="report-table">
+      <colgroup><col style="width:8%"><col style="width:42%"><col style="width:20%"><col style="width:30%"></colgroup>
+      <thead><tr><th>No</th><th>Penerima</th><th>Metode</th><th>Tanggal Terima</th></tr></thead>
+      <tbody>${rows || `<tr><td class="cell-no">-</td><td colspan="3">Belum ada penerima tercatat.</td></tr>`}</tbody>
+    </table>
+  `, page, total);
+}
+
 export function buildReportPages(ctx: ReportContext, opts: ReportOptions): string {
-  const findingPages = ctx.findings.map((f, i) => findingBlock(ctx, f, i)).join("");
-  // Halaman temuan digabung dalam satu halaman panjang agar pemenggalan
-  // alami mengikuti isi (A4 print tetap memenggal per halaman kertas).
-  const rawPages: Array<(page: number, total: number) => string> = [
-    (p, t) => executiveSummary(ctx, opts, p, t),
-    (p, t) => auditReport(ctx, opts, p, t),
-    (p, t) => pageShell(`<h1 class="report-title">HASIL PEMERIKSAAN</h1>${findingPages || "<p>Belum ada temuan.</p>"}`, p, t),
-    (p, t) => signaturePage(ctx, opts, p, t),
+  const blocks = (ctx.template.blocks ?? []).filter((b) => b && typeof b.id === "string");
+  const blockList = blocks.length ? blocks : [
+    { id: "cover", visible: true },
+    { id: "executive_summary", visible: true },
+    { id: "audit_report", visible: true },
+    { id: "findings", visible: true },
+    { id: "signature", visible: true },
   ];
-  return rawPages.map((build, i) => build(i + 1, rawPages.length)).join("");
+  const findingPages = ctx.findings.map((f, i) => findingBlock(ctx, f, i)).join("");
+  const builders: Record<string, (page: number, total: number) => string> = {
+    cover: (p, t) => coverPage(ctx, opts, p, t),
+    executive_summary: (p, t) => executiveSummary(ctx, opts, p, t),
+    audit_report: (p, t) => auditReport(ctx, opts, p, t),
+    findings: (p, t) => pageShell(`<h1 class="report-title">HASIL PEMERIKSAAN</h1>${findingPages || "<p>Belum ada temuan.</p>"}`, p, t),
+    signature: (p, t) => signaturePage(ctx, opts, p, t),
+    distribution: (p, t) => distributionPage(ctx, p, t),
+  };
+  const selected: Array<(page: number, total: number) => string> = [];
+  for (const block of blockList) {
+    if (!block.visible) continue;
+    const builder = builders[block.id];
+    if (!builder) continue;
+    if (block.id === "distribution" && !(ctx.distribution ?? []).length) continue;
+    selected.push(builder);
+  }
+  if (!selected.length) selected.push(builders.executive_summary);
+  return selected.map((build, i) => build(i + 1, selected.length)).join("");
 }
 
 export const REPORT_CSS = `
@@ -514,6 +644,8 @@ export const REPORT_CSS = `
 .finding-title { margin: 0 0 2mm; font-size: 9.5pt; font-weight: bold; }
 .action-plan-table { page-break-inside: auto; }
 .row-total td { font-weight: bold; }
+.data-table td { word-break: normal; }
+.data-table .num-right { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .sub-finding { margin: 1.5mm 0; }
 .sub-title { font-weight: bold; margin: 0 0 0.8mm !important; text-align: left !important; }
 .photo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; margin: 3mm 0 1mm; }
@@ -527,6 +659,16 @@ export const REPORT_CSS = `
 .sig-name { font-weight: bold; text-decoration: underline; }
 .sig-title { margin-top: 0.5mm; }
 .signature-note { margin-top: 6mm !important; font-size: 7.5pt; color: #374151; }
+.cover { text-align: center; padding-top: 55mm; }
+.cover-company { font-size: 22pt; font-weight: bold; margin: 0; }
+.cover-city { font-size: 12pt; margin: 1mm 0 0; }
+.cover-kind { font-size: 14pt; font-weight: bold; margin-top: 18mm; letter-spacing: 1mm; }
+.cover-title { font-size: 26pt; font-weight: bold; margin: 2mm 0 0; }
+.cover-area { font-size: 13pt; margin-top: 8mm; }
+.cover-assignment { font-size: 11pt; margin-top: 2mm; }
+.cover-meta { margin: 14mm auto 0; border-collapse: collapse; font-size: 10pt; text-align: left; }
+.cover-meta td { padding: 1mm 2mm; }
+.cover-classification { margin-top: 22mm; font-weight: bold; letter-spacing: 1mm; }
 .sig-stamp { display: inline-block; margin: 0 0 1mm; padding: 0.5mm 2mm; border: 0.5pt solid #111; font-size: 7pt; font-weight: bold; letter-spacing: 0.5pt; }
 .sig-meta { font-size: 7.5pt; color: #374151; margin-top: 0.5mm; }
 .exec-signature { margin-top: 6mm; width: 70mm; margin-left: auto; page-break-inside: avoid; break-inside: avoid; text-align: left; }

@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { Env } from "../middleware/auth";
 import { findingAuditLabel, getFindingRef, writeLog } from "../lib/audit";
 import { isValidDate } from "../lib/validation";
@@ -8,8 +8,15 @@ import { getWorkflowRules } from "../lib/workflow-rules";
 import { canCrossDemoWorld, demoColumnCondition, demoCreatorCondition, demoFlag, isDemoActor } from "../lib/demo-scope";
 import { dashboardStatsStatement } from "../lib/dashboard-stats";
 import { cacheGetJson, cachePutJson } from "../lib/cache";
-import { isManager, jobLevel, resolveActing } from "../lib/access-control";
+import { canonicalRole, isManager, isSupervisor, jobLevel, resolveActing } from "../lib/access-control";
 import { actionSignatureStatement } from "../lib/document-signatures";
+import {
+  MAX_ADHOC_FIELDS_PER_FINDING,
+  parseCustomFieldsJson,
+  validateCustomField,
+  validateCustomValues,
+  type CustomFieldDef,
+} from "../lib/custom-fields";
 
 const app = new Hono<Env>();
 const STATUSES = ["Open", "In Progress", "Menunggu Verifikasi", "Perlu Perbaikan", "Closed"];
@@ -48,6 +55,39 @@ function decodeCursor(raw: string): { createdAt: string; id: string } | null {
 
 function encodeCursor(createdAt: string, id: string): string {
   return btoa(JSON.stringify([createdAt, id]));
+}
+
+function parseJsonRecord(value: unknown): Record<string, unknown> {
+  if (typeof value !== "string" || !value) return {};
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Definisi kolom kustom efektif: template penugasan, ditimpa override penugasan. */
+async function loadCustomDefs(db: D1Database, assignmentId: string | null): Promise<CustomFieldDef[]> {
+  if (!assignmentId) return [];
+  const assignment = await db.prepare("SELECT template_id FROM audit_assignments WHERE id = ?").bind(assignmentId)
+    .first<{ template_id: string | null }>();
+  const byKey = new Map<string, CustomFieldDef>();
+  if (assignment?.template_id) {
+    const tpl = await db.prepare("SELECT custom_fields_json FROM audit_templates WHERE id = ?").bind(assignment.template_id)
+      .first<{ custom_fields_json: string | null }>();
+    for (const def of parseCustomFieldsJson(tpl?.custom_fields_json)) byKey.set(def.key, def);
+  }
+  const overrides = await db.prepare("SELECT * FROM assignment_custom_fields WHERE assignment_id = ?").bind(assignmentId).all<any>();
+  for (const row of overrides.results ?? []) {
+    let options: string[] | undefined;
+    try { options = row.options_json ? JSON.parse(row.options_json) as string[] : undefined; } catch { options = undefined; }
+    byKey.set(row.field_key, {
+      key: row.field_key, label: row.label, type: row.data_type,
+      unit: row.unit ?? null, options, required: row.required === 1, is_active: true,
+    });
+  }
+  return [...byKey.values()];
 }
 
 // Menyimpan snapshot kondisi temuan sebelum perubahan agar Admin dapat memulihkan versi.
@@ -120,7 +160,7 @@ function buildFindingFilters(
   const q = (getQuery("q") || "").trim().slice(0, 150);
   const status = getQuery("status") || "";
   const priority = getQuery("prioritas") || "";
-  const wantsArchived = getQuery("archived") === "1" && user.role === "Admin";
+  const wantsArchived = getQuery("archived") === "1" && (user.role === "Admin" || isManager(user) || isSupervisor(user));
   const where = [wantsArchived ? "f.archived_at IS NOT NULL" : "f.archived_at IS NULL"];
   const binds: unknown[] = [];
   // Data demo fiktif terpisah dari data asli: akun demo hanya melihat data
@@ -498,11 +538,11 @@ app.get("/", async (c) => {
     : filter.binds;
   const pageOrderSql = keysetEligible ? "f.created_at DESC, f.id DESC" : orderSql;
   const rows = await runQuery(c.env.DB,
-    `SELECT f.*,
+    `SELECT f.*, du.nama AS deleted_by_nama,
             (SELECT COUNT(*) FROM action_plans apc WHERE apc.finding_id = f.id AND apc.archived_at IS NULL${planCountScope}) AS plan_total,
             (SELECT COUNT(*) FROM action_plans apc WHERE apc.finding_id = f.id AND apc.archived_at IS NULL AND apc.status = 'Terverifikasi'${planCountScope}) AS plan_verified,
             (SELECT COUNT(*) FROM action_plans apc WHERE apc.finding_id = f.id AND apc.archived_at IS NULL AND apc.status = 'Selesai'${planCountScope}) AS plan_waiting
-       FROM findings f ${whereSql} ORDER BY ${pageOrderSql} LIMIT ? OFFSET ?`,
+       FROM findings f LEFT JOIN users du ON du.id = f.deleted_by ${whereSql} ORDER BY ${pageOrderSql} LIMIT ? OFFSET ?`,
     [...planCountBinds, ...queryBinds, limit, keysetEligible ? 0 : (page - 1) * limit]).all<any>();
   const list = (rows.results ?? []) as any[];
   const nextCursor = keysetEligible && list.length === limit
@@ -543,6 +583,7 @@ app.get("/", async (c) => {
 app.post("/", async (c) => {
   const user = c.get("user");
   if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
+  if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat membuat temuan audit" }, 403);
   const b = await c.req.json<any>().catch(() => ({}));
   const judul = String(b.judul || "").trim();
   const deskripsi = String(b.deskripsi || "").trim();
@@ -589,6 +630,16 @@ app.post("/", async (c) => {
     assignmentId = assignmentIdRaw;
   }
 
+  // Nilai kolom kustom (template + override penugasan) divalidasi per tipe.
+  const customValuesRaw = b.custom_values && typeof b.custom_values === "object" && !Array.isArray(b.custom_values)
+    ? b.custom_values as Record<string, unknown>
+    : {};
+  if (Object.keys(customValuesRaw).length) {
+    const defs = await loadCustomDefs(c.env.DB, assignmentId);
+    const valueErrors = validateCustomValues(customValuesRaw, defs, { requireRequired: true });
+    if (valueErrors.length) return c.json({ message: valueErrors.join("; ") }, 400);
+  }
+
   // Banyak action plan sekaligus: setiap plan memiliki PIC dan targetnya
   // sendiri. Tanpa array ini, perilaku lama dipertahankan (satu plan dari
   // pic_id/target_tanggal/action_plan di level atas).
@@ -623,10 +674,10 @@ app.post("/", async (c) => {
   const nomor = `${isDemoActor(user) ? "DEMO-IA" : "IA"}-${now.slice(0,10).replace(/-/g,"")}-${crypto.randomUUID().slice(0,8).toUpperCase()}`;
   await c.env.DB.batch([
     c.env.DB.prepare(`INSERT INTO findings
-      (id, nomor, no_laporan, periode, nama_pt, judul, deskripsi, action_plan, prioritas, tipe_risiko, nilai_temuan, status, created_by, created_at, updated_at, assignment_id, kriteria, faktor_penyebab, indikasi_risiko, rekomendasi, is_demo, due_date)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      (id, nomor, no_laporan, periode, nama_pt, judul, deskripsi, action_plan, prioritas, tipe_risiko, nilai_temuan, status, created_by, created_at, updated_at, assignment_id, kriteria, faktor_penyebab, indikasi_risiko, rekomendasi, is_demo, due_date, custom_values_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(findingId, nomor, noLaporan, periode, namaPt, judul, deskripsi, actionPlan || planInputs[0].tindakan, priority, risk, amount, user.id, now, now, assignmentId,
-        kriteria || null, faktorPenyebab || null, indikasiRisiko || null, rekomendasi || null, demoFlag(user), target),
+        kriteria || null, faktorPenyebab || null, indikasiRisiko || null, rekomendasi || null, demoFlag(user), target, JSON.stringify(customValuesRaw)),
     ...planInputs.map((p, i) => c.env.DB.prepare(`INSERT INTO action_plans
       (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, 'Belum Jalan', ?, ?)`)
@@ -636,7 +687,7 @@ app.post("/", async (c) => {
       VALUES (?, ?, ?, ?, 'FINDING_CREATE', ?, 'Open', ?)`)
       .bind(crypto.randomUUID(), findingId, user.id, user.role, `Temuan dibuat: ${judul}`, now),
     actionSignatureStatement(c.env.DB, {
-      entityType: "finding", entityId: findingId, user, note: `Temuan dibuat: ${judul}`,
+      entityType: "finding", entityId: findingId, slot: "prepared", user, note: `Temuan dibuat: ${judul}`,
       signatureRef: `finding-create:${findingId}:${now}`,
     }),
     dashboardStatsStatement(c.env.DB, demoFlag(user)),
@@ -659,10 +710,11 @@ app.post("/", async (c) => {
 app.patch("/:id", async (c) => {
   const user = c.get("user");
   if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
+  if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat mengubah temuan audit" }, 403);
   const id = c.req.param("id");
   const existing = await c.env.DB.prepare(
-    "SELECT id, is_demo FROM findings WHERE id = ? AND archived_at IS NULL"
-  ).bind(id).first<{ id: string; is_demo: number }>();
+    "SELECT id, is_demo, assignment_id, custom_values_json FROM findings WHERE id = ? AND archived_at IS NULL"
+  ).bind(id).first<{ id: string; is_demo: number; assignment_id: string | null; custom_values_json: string | null }>();
   if (!existing) return c.json({ message: "Temuan tidak ditemukan" }, 404);
   if (!canCrossDemoWorld(user) && Number(existing.is_demo) !== demoFlag(user)) {
     return c.json({ message: "Temuan tidak ditemukan" }, 404);
@@ -688,6 +740,16 @@ app.patch("/:id", async (c) => {
   if (b.target_tanggal !== undefined) {
     targetDate = String(b.target_tanggal || "");
     if (!isValidDate(targetDate)) return c.json({ message: "Tanggal target tidak valid" }, 400);
+  }
+  if (b.custom_values !== undefined) {
+    if (!b.custom_values || typeof b.custom_values !== "object" || Array.isArray(b.custom_values)) {
+      return c.json({ message: "Nilai kolom kustom harus berupa objek" }, 400);
+    }
+    const defs = await loadCustomDefs(c.env.DB, existing.assignment_id);
+    const mergedValues = { ...parseJsonRecord(existing.custom_values_json), ...(b.custom_values as Record<string, unknown>) };
+    const valueErrors = validateCustomValues(mergedValues, defs, { requireRequired: false });
+    if (valueErrors.length) return c.json({ message: valueErrors.join("; ") }, 400);
+    updates.push("custom_values_json = ?"); values.push(JSON.stringify(mergedValues));
   }
   for (const [key, column] of Object.entries(allowed)) {
     if (b[key] === undefined) continue;
@@ -800,36 +862,43 @@ app.patch("/:id", async (c) => {
 
 app.delete("/:id", async (c) => {
   const user = c.get("user");
-  if (user.role !== "Admin") return c.json({ message: "Hanya Admin yang bisa menghapus" }, 403);
+  // Data audit tidak dihapus oleh Admin Sistem; pengarsipan lunak hanya Manager.
+  if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat menghapus temuan audit" }, 403);
+  if (!isManager(user)) return c.json({ message: "Hanya Manager yang bisa mengarsipkan temuan" }, 403);
   const id = c.req.param("id");
+  const body = await c.req.json<any>().catch(() => ({}));
+  const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0, 500) : "";
   const exists = await c.env.DB.prepare("SELECT id, is_demo FROM findings WHERE id = ? AND archived_at IS NULL").bind(id).first<{ id: string; is_demo: number }>();
   if (!exists) return c.json({ message: "Temuan tidak ditemukan" }, 404);
   const now = new Date().toISOString();
   await c.env.DB.batch([
-    c.env.DB.prepare("UPDATE findings SET archived_at = ?, updated_at = ? WHERE id = ?").bind(now, now, id),
+    c.env.DB.prepare("UPDATE findings SET archived_at = ?, deleted_at = ?, deleted_by = ?, deleted_reason = ?, updated_at = ? WHERE id = ?").bind(now, now, user.id, reason || null, now, id),
     c.env.DB.prepare("UPDATE action_plans SET archived_at = ?, updated_at = ? WHERE finding_id = ? AND archived_at IS NULL").bind(now, now, id),
     dashboardStatsStatement(c.env.DB, exists.is_demo === 1 ? 1 : 0),
   ]);
   const archiveRef = await getFindingRef(c.env.DB, id);
-  await writeLog(c.env.DB, user, "ARCHIVE_FINDING", `Mengarsipkan temuan ${findingAuditLabel(archiveRef)}`, id);
+  await writeLog(c.env.DB, user, "ARCHIVE_FINDING", `Mengarsipkan temuan ${findingAuditLabel(archiveRef)}${reason ? ` — alasan: ${reason}` : ""}`, id);
   return c.json({ message: "Temuan diarsipkan" });
 });
 
 app.patch("/:id/restore", async (c) => {
   const user = c.get("user");
-  if (user.role !== "Admin") return c.json({ message: "Hanya Admin yang bisa memulihkan" }, 403);
+  // Restore hanya Manager atau Supervisor (Admin Sistem tidak berwenang).
+  if (!(isManager(user) || isSupervisor(user))) {
+    return c.json({ message: "Hanya Manager atau Supervisor yang bisa memulihkan temuan" }, 403);
+  }
   const id = c.req.param("id");
   const exists = await c.env.DB.prepare("SELECT id, is_demo FROM findings WHERE id = ? AND archived_at IS NOT NULL")
     .bind(id).first<{ id: string; is_demo: number }>();
   if (!exists) return c.json({ message: "Temuan arsip tidak ditemukan" }, 404);
   const now = new Date().toISOString();
   await c.env.DB.batch([
-    c.env.DB.prepare("UPDATE findings SET archived_at = NULL, updated_at = ? WHERE id = ?").bind(now, id),
+    c.env.DB.prepare("UPDATE findings SET archived_at = NULL, deleted_at = NULL, deleted_by = NULL, deleted_reason = NULL, updated_at = ? WHERE id = ?").bind(now, id),
     c.env.DB.prepare("UPDATE action_plans SET archived_at = NULL, updated_at = ? WHERE finding_id = ? AND archived_at IS NOT NULL").bind(now, id),
     dashboardStatsStatement(c.env.DB, exists.is_demo === 1 ? 1 : 0),
   ]);
   const restoreRef = await getFindingRef(c.env.DB, id);
-  await writeLog(c.env.DB, user, "RESTORE_FINDING", `Memulihkan temuan ${findingAuditLabel(restoreRef)}`, id);
+  await writeLog(c.env.DB, user, "FINDING_RESTORED", `Memulihkan temuan ${findingAuditLabel(restoreRef)}`, id);
   return c.json({ message: "Temuan dipulihkan" });
 });
 
@@ -893,7 +962,7 @@ app.post("/:id/workflow", async (c) => {
       return c.json({ message: `Masih ada ${unfinished} Action Plan yang belum terverifikasi. Verifikasi Action Plan terlebih dahulu.` }, 409);
     await c.env.DB.batch([
       c.env.DB.prepare(
-        `UPDATE findings SET status = 'Closed', verified_by = ?, verified_at = ?, closed_by = ?,
+        `UPDATE findings SET status = 'Closed', workflow_status = 'closed', verified_by = ?, verified_at = ?, closed_by = ?,
          closed_at = ?, review_note = ?, verification_result = 'verified', reviewed_by = ?, reviewed_at = ?,
          revision_note = NULL, updated_at = ? WHERE id = ? AND archived_at IS NULL`
       ).bind(user.id, now, user.id, now, note || null, user.id, now, now, id),
@@ -902,7 +971,7 @@ app.post("/:id/workflow", async (c) => {
          VALUES (?, ?, ?, ?, 'FINDING_VERIFY', ?, 'Closed', ?)`
       ).bind(crypto.randomUUID(), id, user.id, user.role, note || "Temuan diverifikasi dan ditutup", now),
       actionSignatureStatement(c.env.DB, {
-        entityType: "verifikasi", entityId: id, user, note,
+        entityType: "verifikasi", entityId: id, slot: "verified", user, note,
         actingAs, delegationId, signatureRef: `finding-verify:${id}:${now}`,
       }),
       dashboardStatsStatement(c.env.DB, finding.is_demo === 1 ? 1 : 0),
@@ -925,7 +994,7 @@ app.post("/:id/workflow", async (c) => {
     if (finding.status === "Closed") return c.json({ message: "Temuan sudah berstatus Closed" }, 409);
     await c.env.DB.batch([
       c.env.DB.prepare(
-        `UPDATE findings SET status = 'Closed', closed_by = ?, closed_at = ?,
+        `UPDATE findings SET status = 'Closed', workflow_status = 'closed', closed_by = ?, closed_at = ?,
          closure_approved_by = ?, closure_approved_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL`
       ).bind(user.id, now, user.id, now, now, id),
       c.env.DB.prepare(
@@ -933,7 +1002,7 @@ app.post("/:id/workflow", async (c) => {
          VALUES (?, ?, ?, ?, 'FINDING_CLOSE', ?, 'Closed', ?)`
       ).bind(crypto.randomUUID(), id, user.id, user.role, note || "Temuan ditutup oleh Admin", now),
       actionSignatureStatement(c.env.DB, {
-        entityType: "penutupan", entityId: id, user, note,
+        entityType: "penutupan", entityId: id, slot: "approved", user, note,
         actingAs, delegationId, signatureRef: `finding-close:${id}:${now}`,
       }),
       dashboardStatsStatement(c.env.DB, finding.is_demo === 1 ? 1 : 0),
@@ -962,7 +1031,7 @@ app.post("/:id/workflow", async (c) => {
     if (finding.status !== "Closed") return c.json({ message: "Temuan belum berstatus Closed; tidak perlu dibuka kembali" }, 409);
     await c.env.DB.batch([
       c.env.DB.prepare(
-        `UPDATE findings SET status = 'In Progress', verified_by = NULL, verified_at = NULL,
+        `UPDATE findings SET status = 'In Progress', workflow_status = 'in_progress', verified_by = NULL, verified_at = NULL,
          closed_by = NULL, closed_at = NULL, revision_note = NULL, reopened_by = ?, reopened_at = ?,
          updated_at = ? WHERE id = ? AND archived_at IS NULL`
       ).bind(user.id, now, now, id),
@@ -971,7 +1040,7 @@ app.post("/:id/workflow", async (c) => {
          VALUES (?, ?, ?, ?, 'FINDING_REOPEN', ?, 'In Progress', ?)`
       ).bind(crypto.randomUUID(), id, user.id, user.role, note || "Temuan dibuka kembali oleh Manager", now),
       actionSignatureStatement(c.env.DB, {
-        entityType: "finding", entityId: id, user, note,
+        entityType: "finding", entityId: id, slot: "approved", user, note,
         actingAs, delegationId, signatureRef: `finding-reopen:${id}:${now}`,
       }),
       dashboardStatsStatement(c.env.DB, finding.is_demo === 1 ? 1 : 0),
@@ -1133,6 +1202,85 @@ app.patch("/:id/versions/:versionId/restore", async (c) => {
   return c.json({ message: "Versi temuan dipulihkan" });
 });
 
+
+// --- Kolom ad-hoc temuan (staff usul, supervisor/manager setujui) ---
+async function loadFindingForAdhoc(c: Context<Env>, user: Env["Variables"]["user"], findingId: string) {
+  const finding = await c.env.DB.prepare(
+    "SELECT id, is_demo, adhoc_fields_json, created_by FROM findings WHERE id = ? AND archived_at IS NULL"
+  ).bind(findingId).first<{ id: string; is_demo: number; adhoc_fields_json: string | null; created_by: string }>();
+  if (!finding) return null;
+  if (!canCrossDemoWorld(user) && Number(finding.is_demo) !== demoFlag(user)) return null;
+  return finding;
+}
+
+app.post("/:id/adhoc-fields", async (c) => {
+  const user = c.get("user");
+  if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
+  if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat mengusulkan kolom ad-hoc" }, 403);
+  const findingId = c.req.param("id");
+  const finding = await loadFindingForAdhoc(c, user, findingId);
+  if (!finding) return c.json({ message: "Temuan tidak ditemukan" }, 404);
+  const body = await c.req.json<any>().catch(() => ({}));
+  const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 500) : "";
+  if (!reason) return c.json({ message: "Alasan pengusulan kolom ad-hoc wajib diisi" }, 400);
+  const { field, errors } = validateCustomField(body);
+  if (!field || errors.length) return c.json({ message: errors.join("; ") || "Definisi kolom ad-hoc tidak valid" }, 400);
+  const adhoc = parseJsonRecord(finding.adhoc_fields_json);
+  if (adhoc[field.key]) return c.json({ message: `Kolom ad-hoc ${field.key} sudah ada` }, 409);
+  if (Object.keys(adhoc).length >= MAX_ADHOC_FIELDS_PER_FINDING) {
+    return c.json({ message: `Maksimal ${MAX_ADHOC_FIELDS_PER_FINDING} kolom ad-hoc per temuan` }, 400);
+  }
+  adhoc[field.key] = {
+    ...field,
+    value: null,
+    status: "pending",
+    reason,
+    requested_by: user.id,
+    approved_by: null,
+  };
+  const now = new Date().toISOString();
+  await c.env.DB.prepare("UPDATE findings SET adhoc_fields_json = ?, updated_at = ? WHERE id = ?")
+    .bind(JSON.stringify(adhoc), now, findingId).run();
+  await writeLog(c.env.DB, user, "FINDING_ADHOC_REQUESTED",
+    `Mengusulkan kolom ad-hoc ${field.key} (${field.label}): ${reason}`, findingId);
+  return c.json({ data: adhoc[field.key], message: "Kolom ad-hoc diajukan dan menunggu persetujuan" }, 201);
+});
+
+async function decideAdhoc(c: Context<Env>, approved: boolean) {
+  const user = c.get("user");
+  const body = await c.req.json<any>().catch(() => ({}));
+  const acting = await resolveActing(c.env.DB, user, body.acting_as, body.delegation_id);
+  if (!acting.ok) return c.json({ message: acting.message }, 400);
+  if (canonicalRole(user) !== "manager" && acting.actingAs !== "manager" && canonicalRole(user) !== "supervisor") {
+    return c.json({ message: "Hanya Supervisor atau Manager yang dapat menyetujui kolom ad-hoc" }, 403);
+  }
+  const findingId = c.req.param("id") ?? "";
+  const key = c.req.param("key") ?? "";
+  const finding = await loadFindingForAdhoc(c, user, findingId);
+  if (!finding) return c.json({ message: "Temuan tidak ditemukan" }, 404);
+  const adhoc = parseJsonRecord(finding.adhoc_fields_json);
+  const entry = adhoc[key] as Record<string, unknown> | undefined;
+  if (!entry) return c.json({ message: "Kolom ad-hoc tidak ditemukan" }, 404);
+  if (entry.status !== "pending") return c.json({ message: "Kolom ad-hoc sudah diputus" }, 409);
+  const note = typeof body.note === "string" ? body.note.trim().slice(0, 500) : typeof body.reason === "string" ? body.reason.trim().slice(0, 500) : "";
+  if (!approved && !note) return c.json({ message: "Catatan penolakan wajib diisi" }, 400);
+  const now = new Date().toISOString();
+  entry.status = approved ? "approved" : "rejected";
+  entry.approved_by = user.id;
+  entry.approved_at = now;
+  if (!approved) entry.reject_note = note;
+  if (acting.actingAs) entry.acting_as = acting.actingAs;
+  if (acting.delegation) entry.delegation_id = acting.delegation.id;
+  adhoc[key] = entry;
+  await c.env.DB.prepare("UPDATE findings SET adhoc_fields_json = ?, updated_at = ? WHERE id = ?")
+    .bind(JSON.stringify(adhoc), now, findingId).run();
+  await writeLog(c.env.DB, user, approved ? "FINDING_ADHOC_APPROVED" : "FINDING_ADHOC_REJECTED",
+    `${approved ? "Menyetujui" : "Menolak"} kolom ad-hoc ${key}${acting.actingAs ? ` sebagai ${acting.actingAs}` : ""}${!approved ? ` — ${note}` : ""}`, findingId);
+  return c.json({ data: entry, message: approved ? "Kolom ad-hoc disetujui" : "Kolom ad-hoc ditolak" });
+}
+
+app.post("/:id/adhoc-fields/:key/approve", async (c) => decideAdhoc(c, true));
+app.post("/:id/adhoc-fields/:key/reject", async (c) => decideAdhoc(c, false));
 
 // Tambah Action Plan baru pada temuan yang ada (Auditor/Admin).
 // Satu temuan boleh memiliki lebih dari satu Action Plan.
@@ -1307,6 +1455,9 @@ app.patch("/:id/action-plans/:planId", async (c) => {
   if (!canCrossDemoWorld(user) && Number(finding.is_demo) !== demoFlag(user)) {
     return c.json({ message: "Temuan tidak ditemukan atau sudah diarsipkan" }, 404);
   }
+  if (user.role === "Admin" && canonicalRole(user) === "admin") {
+    return c.json({ message: "Admin Sistem tidak dapat mengubah atau memverifikasi action plan" }, 403);
+  }
   // Super Admin (Admin) boleh mengubah Action Plan kapan pun, termasuk pada temuan Closed.
   // Minta Revisi per Action Plan (Auditor/Admin) juga dikecualikan dari kunci Closed:
   // plan yang direvisi dibuka kembali tanpa mengganggu plan lain yang sudah terverifikasi.
@@ -1431,17 +1582,18 @@ app.patch("/:id/action-plans/:planId", async (c) => {
   // Keduanya dijaga `changes()/EXISTS` agar transisi yang kalah balapan tidak
   // pernah meninggalkan jejak atau tanda tangan palsu.
   const planUpdateId = crypto.randomUUID();
+  const planSlot = isPic ? "committed" : nextStatus === "Terverifikasi" ? "approved" : "reviewed";
   transitionStatements.push(
     c.env.DB.prepare(`INSERT INTO action_plan_updates
       (id, finding_id, action_plan_id, updated_by, progress, note, evidence_refs, created_at)
       SELECT ?, ?, ?, ?, ?, ?, NULL, ? WHERE changes() > 0`)
       .bind(planUpdateId, findingId, planId, user.id, nextStatus, note || detail, now),
     c.env.DB.prepare(`INSERT INTO document_signatures
-      (id, entity_type, entity_id, document_version, signer_user_id, signer_name, signer_role,
+      (id, entity_type, entity_id, document_version, sign_order, slot, signer_key, signer_user_id, signer_name, signer_role,
        signer_type, signature_method, signature_ref, acting_as, delegation_id, status, signed_at, note, created_at)
-      SELECT ?, 'action_plan', ?, 1, ?, ?, ?, 'internal', 'digital', ?, NULL, NULL, 'signed', ?, ?, ?
+      SELECT ?, 'action_plan', ?, 1, 1, ?, ?, ?, ?, ?, 'internal', 'digital', ?, NULL, NULL, 'signed', ?, ?, ?
       WHERE EXISTS (SELECT 1 FROM action_plan_updates WHERE id = ?)`)
-      .bind(crypto.randomUUID(), planId, user.id, user.nama, user.role, `action-plan:${planId}:${nextStatus}:${now}`, now, note || detail, now, planUpdateId)
+      .bind(crypto.randomUUID(), planId, planSlot, `u:${user.id}`, user.id, user.nama, user.role, `action-plan:${planId}:${nextStatus}:${now}`, now, note || detail, now, planUpdateId)
   );
   if (isPic && nextStatus === "Selesai") {
     transitionStatements.push(
@@ -1474,14 +1626,14 @@ app.patch("/:id/action-plans/:planId", async (c) => {
   if (finding.status === "Closed" && findingStatus !== "Closed") {
     // Temuan dibuka kembali oleh revisi satu plan: cap verifikasi/penutupan lama dibersihkan.
     await c.env.DB.batch([
-      c.env.DB.prepare("UPDATE findings SET status = ?, verified_by = NULL, verified_at = NULL, closed_by = NULL, closed_at = NULL, updated_at = ? WHERE id = ?")
-        .bind(findingStatus, now, findingId),
+      c.env.DB.prepare("UPDATE findings SET status = ?, workflow_status = CASE ? WHEN 'Closed' THEN 'closed' WHEN 'In Progress' THEN 'in_progress' WHEN 'Menunggu Verifikasi' THEN 'waiting_verification' WHEN 'Perlu Perbaikan' THEN 'needs_revision' ELSE 'open' END, verified_by = NULL, verified_at = NULL, closed_by = NULL, closed_at = NULL, updated_at = ? WHERE id = ?")
+        .bind(findingStatus, findingStatus, now, findingId),
       dashboardStatsStatement(c.env.DB, finding.is_demo === 1 ? 1 : 0),
     ]);
   } else {
     await c.env.DB.batch([
-      c.env.DB.prepare("UPDATE findings SET status = ?, updated_at = ? WHERE id = ?")
-        .bind(findingStatus, now, findingId),
+      c.env.DB.prepare("UPDATE findings SET status = ?, workflow_status = CASE ? WHEN 'Closed' THEN 'closed' WHEN 'In Progress' THEN 'in_progress' WHEN 'Menunggu Verifikasi' THEN 'waiting_verification' WHEN 'Perlu Perbaikan' THEN 'needs_revision' ELSE 'open' END, updated_at = ? WHERE id = ?")
+        .bind(findingStatus, findingStatus, now, findingId),
       dashboardStatsStatement(c.env.DB, finding.is_demo === 1 ? 1 : 0),
     ]);
   }

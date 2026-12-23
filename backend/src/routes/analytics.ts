@@ -10,10 +10,20 @@ import {
 } from "../lib/analytics-templates";
 import { demoCreatorCondition, demoFlag, isDemoActor } from "../lib/demo-scope";
 import { dashboardStatsStatement } from "../lib/dashboard-stats";
+import { canonicalRole } from "../lib/access-control";
 import { isValidDate } from "../lib/validation";
 
 const app = new Hono<Env>();
 const writeRoles = allow("Admin", "Auditor");
+
+// Konten analitik adalah konten audit: Admin Sistem tidak boleh menulisnya.
+app.use("*", async (c, next) => {
+  const user = c.get("user");
+  if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method) && canonicalRole(user) === "admin") {
+    return c.json({ message: "Admin Sistem tidak dapat mengubah analitik audit" }, 403);
+  }
+  await next();
+});
 
 function cellValue(value: unknown): AnalyticsCell {
   if (value instanceof Date) return value.toISOString().slice(0, 10);

@@ -8,7 +8,8 @@ import AppIcon, { type IconName } from "./icons";
 import ErrorBoundary from "./ErrorBoundary";
 import type { User } from "../types";
 import { useBranding } from "../lib/branding";
-import { effectiveRole, isReadOnly } from "../lib/roles";
+import { CANONICAL_ROLE_LABELS, canonicalRole, effectiveRole, isReadOnly } from "../lib/roles";
+import { useUserPreferences } from "../lib/userPreferences";
 import { useMenuPermissions, type MenuKey } from "../lib/menuPermissions";
 import SignatureSetup from "./SignatureSetup";
 import { useTheme } from "../lib/theme";
@@ -56,6 +57,7 @@ const NAV_TREE: NavSection[] = [
   {
     key: "tindak-lanjut", label: "Tindak Lanjut & Verifikasi", icon: "shieldCheck", roles: ALL_ROLES,
     children: [
+      { to: "/tindak-lanjut", label: "Tugas Saya (PIC)", icon: "clock", roles: ["PIC"], menuKey: "findings" },
       { to: "/findings", search: "status=open", label: "Tindak Lanjut (Action Plan)", icon: "check", roles: ALL_ROLES, menuKey: "findings" },
       { to: "/findings", search: "status=Menunggu%20Verifikasi", label: "Menunggu Verifikasi", icon: "eye", roles: ["Admin", "Auditor"], menuKey: "findings" },
       { to: "/tanda-tangan", label: "Tanda Tangan", icon: "penLine", roles: ALL_ROLES, menuKey: "signatures" },
@@ -140,6 +142,7 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
     setSidebarCollapsed((prev) => {
       const next = !prev;
       try { localStorage.setItem("ia_ds_sidebar", next ? "collapsed" : "expanded"); } catch { /* abaikan */ }
+      void updatePreferences({ collapsed_sidebar: next }).catch(() => undefined);
       return next;
     });
   }
@@ -160,6 +163,30 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
     }
   });
   const collapsedRail = sidebarCollapsed && isDesktopLayout;
+  const { preferences, loaded: preferencesLoaded, updatePreferences } = useUserPreferences();
+  const [activeDelegationCount, setActiveDelegationCount] = useState(0);
+  const accordionSyncedRef = useRef(false);
+  const collapsedSyncedRef = useRef(false);
+  useEffect(() => {
+    if (!preferencesLoaded || collapsedSyncedRef.current) return;
+    collapsedSyncedRef.current = true;
+    setSidebarCollapsed(preferences.collapsed_sidebar);
+  }, [preferencesLoaded, preferences.collapsed_sidebar]);
+  useEffect(() => {
+    if (!preferencesLoaded || accordionSyncedRef.current) return;
+    accordionSyncedRef.current = true;
+    const serverState = preferences.sidebar_accordion_state ?? {};
+    if (Object.keys(serverState).length) {
+      setOpenSections((prev) => ({ ...serverState, ...prev }));
+    }
+  }, [preferencesLoaded, preferences.sidebar_accordion_state]);
+  useEffect(() => {
+    let cancelled = false;
+    api<{ data: unknown[] }>("/api/delegations/active")
+      .then((res) => { if (!cancelled) setActiveDelegationCount(Array.isArray(res.data) ? res.data.length : 0); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
 
   const navAllowed = (item: NavLeaf) =>
     item.roles.includes(user.role) &&
@@ -278,7 +305,7 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
   
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-density={preferences.compact_mode ? "compact" : "comfortable"}>
       <a href="#konten-utama" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[130] focus:inline-flex focus:min-h-[44px] focus:items-center focus:rounded-lg focus:bg-teal-700 focus:px-4 focus:text-sm focus:font-semibold focus:text-white">
         Lewati ke konten utama
       </a>
@@ -303,6 +330,11 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
           <div className={`min-w-0 ${sidebarCollapsed ? "lg:hidden" : ""}`}>
             <div className="truncate text-[15px] font-semibold leading-tight text-slate-900 dark:text-white">{branding.app_name}</div>
             <div className="truncate text-[10px] font-medium uppercase tracking-[0.16em] leading-tight text-slate-500 dark:text-white/60">{branding.app_subtitle}</div>
+            {activeDelegationCount > 0 && (
+              <span className="mt-1 inline-flex rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200">
+                Bertindak sebagai Manager · delegasi {activeDelegationCount} aktif
+              </span>
+            )}
           </div>
           <button
             type="button"
@@ -364,6 +396,7 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
                     onClick={() => setOpenSections((prev) => {
                       const next = { ...prev, [section.key]: !expanded };
                       try { localStorage.setItem("ia_ds_sidebar_sections", JSON.stringify(next)); } catch { /* abaikan */ }
+                      void updatePreferences({ sidebar_accordion_state: next }).catch(() => undefined);
                       return next;
                     })}
                     aria-expanded={expanded}
@@ -515,7 +548,7 @@ function ProfileMenu({ user, onEditProfile, onChangePassword, onLogout }: {
   }, [open]);
 
   const initials = user.nama.split(/\s+/).filter(Boolean).map((s) => s[0]).slice(0, 2).join("").toUpperCase();
-  const roleLabel = user.role === "Admin" ? "Super Admin" : effectiveRole(user);
+  const roleLabel = isReadOnly(user) ? "Manajemen" : CANONICAL_ROLE_LABELS[canonicalRole(user)];
   const itemClass = "flex min-h-[44px] w-full items-center gap-2.5 rounded-lg px-3 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-900/[0.06] hover:text-slate-900 dark:text-white dark:hover:bg-white/[0.08] dark:hover:text-white";
 
   return (

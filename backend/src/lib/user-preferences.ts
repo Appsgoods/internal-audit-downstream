@@ -24,6 +24,7 @@ export const SIDEBAR_GROUP_IDS = [
 
 export type UserPreferences = {
   hidden_sections: string[];
+  hidden_columns: string[];
   compact_mode: boolean;
   collapsed_sidebar: boolean;
   default_view_findings: string | null;
@@ -33,6 +34,7 @@ export type UserPreferences = {
 
 export const PREFERENCE_DEFAULTS: UserPreferences = {
   hidden_sections: [],
+  hidden_columns: [],
   compact_mode: false,
   collapsed_sidebar: false,
   default_view_findings: null,
@@ -70,6 +72,9 @@ export function sanitizePreferences(input: unknown): Partial<UserPreferences> {
   if (body.hidden_sections !== undefined) {
     out.hidden_sections = toStringArray(body.hidden_sections, DASHBOARD_SECTION_IDS, DASHBOARD_SECTION_IDS.length);
   }
+  if (body.hidden_columns_json !== undefined || body.hidden_columns !== undefined) {
+    out.hidden_columns = toStringArray(body.hidden_columns_json ?? body.hidden_columns, undefined, 100);
+  }
   if (body.compact_mode !== undefined) out.compact_mode = body.compact_mode === true || body.compact_mode === 1;
   if (body.collapsed_sidebar !== undefined) out.collapsed_sidebar = body.collapsed_sidebar === true || body.collapsed_sidebar === 1;
   if (body.default_view_findings !== undefined) {
@@ -94,6 +99,7 @@ export function sanitizePreferences(input: unknown): Partial<UserPreferences> {
 
 export function rowToPreferences(row: {
   hidden_sections?: string | null;
+  hidden_columns_json?: string | null;
   compact_mode?: number | null;
   collapsed_sidebar?: number | null;
   default_view_findings?: string | null;
@@ -108,6 +114,7 @@ export function rowToPreferences(row: {
   }
   return {
     hidden_sections: toStringArray(parseJson(row.hidden_sections, []), DASHBOARD_SECTION_IDS, DASHBOARD_SECTION_IDS.length),
+    hidden_columns: toStringArray(parseJson(row.hidden_columns_json, [])),
     compact_mode: row.compact_mode === 1,
     collapsed_sidebar: row.collapsed_sidebar === 1,
     default_view_findings: row.default_view_findings || null,
@@ -131,8 +138,8 @@ export async function saveUserPreferences(
   await db.prepare(
     `INSERT INTO user_preferences
       (user_id, hidden_sections, compact_mode, collapsed_sidebar, default_view_findings,
-       show_advanced_filters, sidebar_accordion_state, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       show_advanced_filters, sidebar_accordion_state, hidden_columns_json, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id) DO UPDATE SET
        hidden_sections = excluded.hidden_sections,
        compact_mode = excluded.compact_mode,
@@ -140,6 +147,7 @@ export async function saveUserPreferences(
        default_view_findings = excluded.default_view_findings,
        show_advanced_filters = excluded.show_advanced_filters,
        sidebar_accordion_state = excluded.sidebar_accordion_state,
+       hidden_columns_json = excluded.hidden_columns_json,
        updated_at = excluded.updated_at`
   ).bind(
     userId,
@@ -149,6 +157,7 @@ export async function saveUserPreferences(
     next.default_view_findings,
     next.show_advanced_filters ? 1 : 0,
     JSON.stringify(next.sidebar_accordion_state),
+    JSON.stringify(next.hidden_columns),
     new Date().toISOString()
   ).run();
   return next;

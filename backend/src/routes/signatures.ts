@@ -1,11 +1,13 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { Env } from "../middleware/auth";
 import { allow } from "../middleware/auth";
 import { hashPassword, verifyPassword } from "../lib/password";
 import { writeLog } from "../lib/audit";
 import { createNotification } from "../lib/notifications";
 import { canAccessCreatorWorld, demoFlag } from "../lib/demo-scope";
-import { resolveActing } from "../lib/access-control";
+import { canonicalRole, isAdminSystem, resolveActing } from "../lib/access-control";
+import { getWorkflowRules } from "../lib/workflow-rules";
+import { isSignatureSlot, signerKeyFor, slotForOrder, slotRank } from "../lib/document-signatures";
 import {
   isSignatureEntityType,
   isSignatureMethod,
@@ -29,6 +31,16 @@ import {
 
 const app = new Hono<Env>();
 const writeRoles = allow("Admin", "Auditor");
+
+// Admin Sistem tidak boleh TTD/kelola signer; tanda tangan pribadi di profil tetap boleh.
+app.use("*", async (c, next) => {
+  const user = c.get("user");
+  const mutating = !["GET", "HEAD", "OPTIONS"].includes(c.req.method);
+  if (mutating && isAdminSystem(user) && !c.req.path.startsWith("/api/signatures/me")) {
+    return c.json({ message: "Admin Sistem tidak dapat menandatangani atau mengelola signer" }, 403);
+  }
+  await next();
+});
 
 const PIN_MAX_FAILED = 5;
 const PIN_LOCK_MINUTES = 15;
@@ -764,6 +776,49 @@ async function notifySignatureProgress(
 }
 
 
+function effectiveSlot(row: { entity_type: string; slot?: string | null; sign_order?: number | null; signer_role?: string | null }): string {
+  return isSignatureSlot(row.slot)
+    ? row.slot
+    : slotForOrder(row.entity_type, row.sign_order ?? 1, row.signer_role ?? undefined);
+}
+
+/** Semua baris slot sebelumnya (peringkat lebih kecil) wajib signed penuh. */
+async function slotTurnError(
+  db: D1Database,
+  row: { entity_type: string; entity_id: string; document_version: number; slot?: string | null; sign_order?: number | null; signer_role?: string | null }
+): Promise<string | null> {
+  const currentRank = slotRank(row.entity_type, effectiveSlot(row));
+  if (currentRank <= 1) return null;
+  const rows = await db.prepare(
+    "SELECT slot, sign_order, signer_role, status FROM document_signatures WHERE entity_type = ? AND entity_id = ? AND document_version = ?"
+  ).bind(row.entity_type, row.entity_id, row.document_version).all<any>();
+  for (const prev of rows.results ?? []) {
+    const prevRank = slotRank(row.entity_type, effectiveSlot(prev));
+    if (prevRank < currentRank && prev.status !== "signed") {
+      return "Slot tanda tangan sebelumnya belum selesai (menunggu semua signer slot sebelumnya)";
+    }
+  }
+  return null;
+}
+
+/** Maker ≠ Checker ≠ Approver untuk slot approved. */
+async function selfApprovalError(
+  db: D1Database,
+  userId: string,
+  row: { entity_type: string; entity_id: string; document_version: number; slot?: string | null; sign_order?: number | null; signer_role?: string | null }
+): Promise<string | null> {
+  if (effectiveSlot(row) !== "approved") return null;
+  const creatorId = await entityCreatorId(db, row.entity_type, row.entity_id);
+  if (creatorId && creatorId === userId) return "Self-approval ditolak: Anda adalah pembuat entitas ini";
+  const prepared = await db.prepare(
+    "SELECT signer_user_id, slot, sign_order, signer_role FROM document_signatures WHERE entity_type = ? AND entity_id = ? AND document_version = ? AND signer_user_id = ?"
+  ).bind(row.entity_type, row.entity_id, row.document_version, userId).all<any>();
+  if ((prepared.results ?? []).some((r) => effectiveSlot(r) === "prepared")) {
+    return "Self-approval ditolak: penyusun (slot prepared) tidak dapat menyetujui dokumen yang sama";
+  }
+  return null;
+}
+
 app.get("/inbox", async (c) => {
   const user = c.get("user");
   const rows = await c.env.DB.prepare(
@@ -775,7 +830,12 @@ app.get("/inbox", async (c) => {
            AND s2.document_version = ds.document_version AND s2.status = 'pending')
      ORDER BY ds.created_at DESC LIMIT 100`
   ).bind(user.id).all();
-  return c.json({ data: rows.results ?? [] });
+  const data = await Promise.all((rows.results ?? []).map(async (row: any) => ({
+    ...row,
+    slot: effectiveSlot(row),
+    link: await signatureLink(c.env.DB, row.entity_type, row.entity_id),
+  })));
+  return c.json({ data });
 });
 
 // Riwayat TTD satu entitas (dipakai blok TTD kontekstual di halaman detail).
@@ -797,11 +857,13 @@ app.get("/entity/:entityType/:entityId", async (c) => {
 });
 
 // Ajukan permintaan TTD (internal dan/atau eksternal).
-app.post("/request", writeRoles, async (c) => {
+async function handleSignatureRequest(c: Context<Env>) {
   const user = c.get("user");
   const body = await c.req.json<any>().catch(() => ({}));
-  const entityType = String(body.entity_type || "");
-  const entityId = String(body.entity_id || "").trim().slice(0, 100);
+  const paramType = c.req.param("entityType");
+  const paramId = c.req.param("entityId");
+  const entityType = isSignatureEntityType(paramType) ? paramType : String(body.entity_type || "");
+  const entityId = String(paramId || body.entity_id || "").trim().slice(0, 100);
   const versionRaw = Number(body.document_version ?? 1);
   const documentVersion = Number.isInteger(versionRaw) && versionRaw >= 1 ? versionRaw : 1;
   if (!isSignatureEntityType(entityType)) return c.json({ message: "Jenis entitas TTD tidak valid" }, 400);
@@ -813,8 +875,17 @@ app.post("/request", writeRoles, async (c) => {
 
   const statements: D1PreparedStatement[] = [];
   const seen = new Set<string>();
+  const existingKeys = new Set<string>();
+  const existingRows = await c.env.DB.prepare(
+    "SELECT slot, sign_order, signer_role, signer_key FROM document_signatures WHERE entity_type = ? AND entity_id = ? AND document_version = ?"
+  ).bind(entityType, entityId, documentVersion).all<any>();
+  for (const existing of existingRows.results ?? []) {
+    if (existing.signer_key) existingKeys.add(`${effectiveSlot(existing)}|${existing.signer_key}`);
+  }
   for (const [index, raw] of rawSigners.entries()) {
-    const signOrder = index + 1;
+    const slotRaw = raw?.slot !== undefined ? String(raw.slot) : "";
+    if (slotRaw && !isSignatureSlot(slotRaw)) return c.json({ message: `Slot TTD tidak valid: ${slotRaw}` }, 400);
+    const signOrder = slotRaw ? slotRank(entityType, slotRaw) : index + 1;
     const userId = raw?.user_id ? String(raw.user_id) : "";
     const method = String(raw?.signature_method || "digital");
     if (!isSignatureMethod(method)) return c.json({ message: "Metode TTD tidak valid" }, 400);
@@ -825,9 +896,14 @@ app.post("/request", writeRoles, async (c) => {
         "SELECT id, nama, role FROM users WHERE id = ? AND is_active = 1 AND is_demo = ?"
       ).bind(userId, demoFlag(user)).first<{ id: string; nama: string; role: string }>();
       if (!signer) return c.json({ message: "Salah satu penandatangan tidak ditemukan atau tidak aktif" }, 400);
+      const slotValue = isSignatureSlot(slotRaw) ? slotRaw : undefined;
+      const proposedKey = `${slotValue ?? slotForOrder(entityType, signOrder, String(raw?.signer_role || signer.role))}|${signerKeyFor(signer.nama, signer.id, method)}`;
+      if (existingKeys.has(proposedKey)) return c.json({ message: `Penandatangan ${signer.nama} sudah ada pada slot tersebut` }, 400);
+      existingKeys.add(proposedKey);
       statements.push(signatureStatement(c.env.DB, {
-        entityType, entityId, documentVersion, signOrder,
-        signerUserId: signer.id, signerName: signer.nama, signerRole: signer.role,
+        entityType, entityId, documentVersion, signOrder, slot: slotValue,
+        signerUserId: signer.id, signerName: signer.nama,
+        signerRole: String(raw?.signer_role || signer.role).slice(0, 60),
         signerType: "internal", signatureMethod: method,
       }));
     } else {
@@ -837,8 +913,12 @@ app.post("/request", writeRoles, async (c) => {
       const key = `e:${name.toLowerCase()}`;
       if (seen.has(key)) return c.json({ message: "Penandatangan duplikat" }, 400);
       seen.add(key);
+      const slotValue = isSignatureSlot(slotRaw) ? slotRaw : undefined;
+      const proposedKeyExt = `${slotValue ?? slotForOrder(entityType, signOrder, String(raw?.signer_role || ""))}|${signerKeyFor(name, null, method)}`;
+      if (existingKeys.has(proposedKeyExt)) return c.json({ message: `Penandatangan eksternal ${name} sudah ada pada slot tersebut` }, 400);
+      existingKeys.add(proposedKeyExt);
       statements.push(signatureStatement(c.env.DB, {
-        entityType, entityId, documentVersion, signOrder,
+        entityType, entityId, documentVersion, signOrder, slot: slotValue,
         signerUserId: null, signerName: name,
         signerRole: String(raw?.signer_role || "Eksternal").slice(0, 60),
         signerType: "external", signatureMethod: method,
@@ -851,7 +931,12 @@ app.post("/request", writeRoles, async (c) => {
   await writeLog(c.env.DB, user, "SIGNATURE_REQUESTED",
     `Mengajukan ${statements.length} TTD untuk ${SIGNATURE_ENTITY_LABELS[entityType]} ${entityId} (versi ${documentVersion})`);
   return c.json({ message: `${statements.length} permintaan TTD dibuat`, requested: statements.length }, 201);
-});
+}
+
+app.post("/request", writeRoles, handleSignatureRequest);
+// Alias kanonis master-rilis (path aman dari konflik /:id/sign):
+// POST /api/signatures/entity/:entity_type/:entity_id
+app.post("/entity/:entityType/:entityId", writeRoles, handleSignatureRequest);
 
 // Tanda tangani giliran saya (internal, digital).
 app.post("/:id/sign", async (c) => {
@@ -871,17 +956,44 @@ app.post("/:id/sign", async (c) => {
   const acting = await resolveActing(c.env.DB, user, body.acting_as, body.delegation_id);
   if (!acting.ok) return c.json({ message: acting.message }, 400);
   const note = typeof body.note === "string" ? body.note.trim().slice(0, 2000) : "";
+  const slotError = await slotTurnError(c.env.DB, row);
+  if (slotError) return c.json({ message: slotError }, 409);
+  const selfError = await selfApprovalError(c.env.DB, user.id, row);
+  if (selfError) return c.json({ message: selfError }, 403);
+
+  // Approve final LHA/penutupan/executive/format: hanya Manager, atau
+  // Supervisor acting sebagai Manager dengan delegasi aktif (atau flag
+  // allow_supervisor_acting_final_approval + catatan wajib).
+  let finalActingAs: string | null = acting.actingAs;
+  let finalDelegationId: string | null = acting.delegation?.id ?? null;
+  const effectiveRowSlot = effectiveSlot(row);
+  const isFinalApprovalEntity = ["laporan", "penutupan", "executive_summary", "format_laporan"].includes(row.entity_type);
+  if (effectiveRowSlot === "approved" && isFinalApprovalEntity && canonicalRole(user) !== "manager") {
+    const rules = await getWorkflowRules(c.env.DB);
+    if (acting.actingAs !== "manager") {
+      if (rules.allow_supervisor_acting_final_approval && canonicalRole(user) === "supervisor" && note) {
+        finalActingAs = "manager";
+        finalDelegationId = null;
+      } else {
+        return c.json({
+          message: rules.allow_supervisor_acting_final_approval
+            ? "Approve final oleh Supervisor wajib catatan acting Manager"
+            : "Approve final hanya untuk Manager atau Supervisor dengan delegasi aktif sebagai Manager",
+        }, 403);
+      }
+    }
+  }
   const now = new Date().toISOString();
   const updated = await c.env.DB.prepare(
     `UPDATE document_signatures
      SET status = 'signed', signature_method = 'digital', signed_at = ?, note = ?,
          acting_as = ?, delegation_id = ?
      WHERE id = ? AND status = 'pending'`
-  ).bind(now, note || null, acting.actingAs, acting.delegation?.id ?? null, id).run();
+  ).bind(now, note || null, finalActingAs, finalDelegationId, id).run();
   if ((updated.meta?.changes ?? 0) < 1) return c.json({ message: "TTD berubah oleh pengguna lain. Muat ulang." }, 409);
   await writeLog(c.env.DB, user, "SIGNATURE_SIGNED",
     `Menandatangani ${SIGNATURE_ENTITY_LABELS[row.entity_type as keyof typeof SIGNATURE_ENTITY_LABELS] || row.entity_type} ${row.entity_id}` +
-    `${acting.actingAs ? ` sebagai ${acting.actingAs} (delegasi ${acting.delegation?.id})` : ""}${note ? ` — catatan: ${note}` : ""}`);
+    `${finalActingAs ? ` sebagai ${finalActingAs} (delegasi ${finalDelegationId})` : ""}${note ? ` — catatan: ${note}` : ""}`);
   // Arahkan otomatis ke penandatangan berikutnya + kabari pembuat entitas.
   await notifySignatureTurn(c.env.DB, row.entity_type, row.entity_id, row.document_version);
   await notifySignatureProgress(c.env.DB, {
@@ -904,6 +1016,8 @@ app.post("/:id/reject", async (c) => {
   if (!row.signer_user_id || row.signer_user_id !== user.id) return c.json({ message: "Bukan giliran TTD Anda" }, 403);
   const next = await nextPendingSignature(c.env.DB, row.entity_type, row.entity_id, row.document_version);
   if (!next || next.sign_order !== row.sign_order) return c.json({ message: "Menunggu penandatangan sebelumnya" }, 409);
+  const slotError = await slotTurnError(c.env.DB, row);
+  if (slotError) return c.json({ message: slotError }, 409);
   const now = new Date().toISOString();
   await c.env.DB.prepare(
     "UPDATE document_signatures SET status = 'rejected', signed_at = ?, note = ? WHERE id = ? AND status = 'pending'"
@@ -935,6 +1049,8 @@ app.post("/:id/external", writeRoles, async (c) => {
   if (row.signer_user_id) return c.json({ message: "TTD ini milik pengguna internal, bukan eksternal" }, 400);
   const next = await nextPendingSignature(c.env.DB, row.entity_type, row.entity_id, row.document_version);
   if (!next || next.sign_order !== row.sign_order) return c.json({ message: "Menunggu penandatangan sebelumnya" }, 409);
+  const slotError = await slotTurnError(c.env.DB, row);
+  if (slotError) return c.json({ message: slotError }, 409);
   const now = new Date().toISOString();
   await c.env.DB.prepare(
     `UPDATE document_signatures

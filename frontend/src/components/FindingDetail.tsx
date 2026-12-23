@@ -5,7 +5,7 @@ import { waktuRelatif } from "../lib/format";
 import { useFocusTrap } from "../lib/focusTrap";
 import { usePicPresence } from "../lib/presence";
 import { emitNotificationsChanged, notify } from "../lib/toast";
-import { isReadOnly } from "../lib/roles";
+import { canAuditContent, isManagerUser, isReadOnly, isSupervisorUser } from "../lib/roles";
 import { compressImageFile } from "../lib/imageCompress";
 import type { ActionPlan, Comment, Finding, FindingVersion, User, VersionChange } from "../types";
 import ConfirmDialog from "./ConfirmDialog";
@@ -119,6 +119,14 @@ const REVISION_TEMPLATES = [
   "Sesuaikan dengan catatan diskusi, lalu kirim ulang untuk verifikasi.",
 ];
 
+function parseJsonObj(value: string | null | undefined): Record<string, unknown> {
+  if (!value) return {};
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+  } catch { return {}; }
+}
+
 function fmtDate(value?: string | null) {
   return value ? new Date(value).toLocaleString("id-ID") : "-";
 }
@@ -128,6 +136,10 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   const [comments, setComments] = useState<Comment[]>([]);
   const [versions, setVersions] = useState<FindingVersion[]>([]);
   const [signatures, setSignatures] = useState<SignatureRecord[]>([]);
+  const [showTtd, setShowTtd] = useState(true);
+  const [adhocForm, setAdhocForm] = useState({ key: "", label: "", type: "text", unit: "", options: "", reason: "" });
+  const [adhocBusy, setAdhocBusy] = useState(false);
+  const [adhocRejectNotes, setAdhocRejectNotes] = useState<Record<string, string>>({});
   const { onlineById, loaded: presenceLoaded } = usePicPresence(user.role !== "PIC");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -213,6 +225,59 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
   }, []);
 
   const loadSeqRef = useRef(0);
+
+  const customValues = parseJsonObj(finding?.custom_values_json);
+  const adhocFields = parseJsonObj(finding?.adhoc_fields_json);
+  const canProposeAdhoc = canAuditContent(user) && !readOnly;
+  const canDecideAdhoc = isSupervisorUser(user) || isManagerUser(user);
+
+  async function submitAdhoc() {
+    if (adhocBusy) return;
+    if (!adhocForm.key.trim() || !adhocForm.label.trim() || !adhocForm.reason.trim()) {
+      notify.error("Kunci, label, dan alasan ad-hoc wajib diisi");
+      return;
+    }
+    setAdhocBusy(true);
+    try {
+      await api(`/api/findings/${findingId}/adhoc-fields`, {
+        method: "POST",
+        body: JSON.stringify({
+          key: adhocForm.key.trim().toLowerCase(),
+          label: adhocForm.label.trim(),
+          type: adhocForm.type,
+          unit: adhocForm.unit.trim() || undefined,
+          options: adhocForm.options.split(",").map((o) => o.trim()).filter(Boolean),
+          reason: adhocForm.reason.trim(),
+        }),
+      });
+      notify.success("Kolom ad-hoc diajukan, menunggu persetujuan Supervisor/Manager");
+      setAdhocForm({ key: "", label: "", type: "text", unit: "", options: "", reason: "" });
+      await loadData();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal mengajukan kolom ad-hoc");
+    } finally {
+      setAdhocBusy(false);
+    }
+  }
+
+  async function decideAdhoc(key: string, approved: boolean) {
+    if (adhocBusy) return;
+    const note = (adhocRejectNotes[key] ?? "").trim();
+    if (!approved && !note) { notify.error("Catatan penolakan wajib diisi"); return; }
+    setAdhocBusy(true);
+    try {
+      await api(`/api/findings/${findingId}/adhoc-fields/${encodeURIComponent(key)}/${approved ? "approve" : "reject"}`, {
+        method: "POST",
+        body: JSON.stringify({ note }),
+      });
+      notify.success(approved ? "Kolom ad-hoc disetujui" : "Kolom ad-hoc ditolak");
+      await loadData();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal memutuskan kolom ad-hoc");
+    } finally {
+      setAdhocBusy(false);
+    }
+  }
 
   async function loadData() {
     const seq = ++loadSeqRef.current;
@@ -1174,12 +1239,99 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                     </section>
                   )}
 
+                  {/* Data kustom & kolom ad-hoc */}
+                  {(Object.keys(customValues).length > 0 || Object.keys(adhocFields).length > 0 || canProposeAdhoc) && (
+                    <section id="detail-kustom" className="scroll-mt-4 p-5 glass-panel">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">Data Kustom &amp; Kolom Ad-hoc</h3>
+                      {Object.keys(customValues).length > 0 && (
+                        <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+                          {Object.entries(customValues).map(([key, value]) => (
+                            <div key={key} className="rounded-lg border border-slate-900/10 px-3 py-2">
+                              <dt className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{key}</dt>
+                              <dd className="text-sm font-semibold text-slate-800 dark:text-white">{String(value)}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      )}
+                      {Object.keys(adhocFields).length > 0 && (
+                        <ul className="mt-3 space-y-2">
+                          {Object.entries(adhocFields).map(([key, raw]) => {
+                            const entry = (raw ?? {}) as { label?: string; type?: string; status?: string; reason?: string };
+                            return (
+                              <li key={key} className="rounded-lg border border-slate-900/10 px-3 py-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-sm font-semibold text-slate-800 dark:text-white">{entry.label ?? key}</span>
+                                  <span className="rounded-full border border-slate-900/10 bg-slate-900/[0.04] px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
+                                    {entry.status === "approved" ? "Disetujui" : entry.status === "rejected" ? "Ditolak" : "Menunggu persetujuan"}
+                                  </span>
+                                  <span className="text-xs text-slate-400">{entry.type ?? "text"}</span>
+                                </div>
+                                {entry.reason && <p className="mt-1 text-xs text-slate-500">Alasan: {entry.reason}</p>}
+                                {canDecideAdhoc && entry.status === "pending" && (
+                                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                                    <input
+                                      aria-label={`Catatan penolakan ${key}`}
+                                      className="field max-w-[260px]"
+                                      placeholder="Catatan penolakan (wajib untuk menolak)"
+                                      value={adhocRejectNotes[key] ?? ""}
+                                      onChange={(e) => setAdhocRejectNotes((prev) => ({ ...prev, [key]: e.target.value }))}
+                                    />
+                                    <button type="button" className="btn-primary px-3" disabled={adhocBusy} onClick={() => void decideAdhoc(key, true)}>Setujui</button>
+                                    <button type="button" className="btn-secondary px-3 text-red-700" disabled={adhocBusy} onClick={() => void decideAdhoc(key, false)}>Tolak</button>
+                                  </div>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                      {canProposeAdhoc && (
+                        <div className="mt-4 rounded-xl border border-teal-700/20 bg-teal-50/40 p-3">
+                          <p className="text-xs font-bold text-slate-700">+ Usulkan Kolom Ad-hoc</p>
+                          <div className="mt-2 grid gap-2 sm:grid-cols-[160px_minmax(0,1fr)_140px_minmax(0,1fr)]">
+                            <input aria-label="Kunci kolom ad-hoc" className="field" placeholder="kunci_kolom" value={adhocForm.key} onChange={(e) => setAdhocForm({ ...adhocForm, key: e.target.value })} />
+                            <input aria-label="Label kolom ad-hoc" className="field" placeholder="Label kolom" value={adhocForm.label} onChange={(e) => setAdhocForm({ ...adhocForm, label: e.target.value })} />
+                            <select aria-label="Tipe kolom ad-hoc" className="field select-chevron" value={adhocForm.type} onChange={(e) => setAdhocForm({ ...adhocForm, type: e.target.value })}>
+                              <option value="text">Teks</option>
+                              <option value="number">Angka</option>
+                              <option value="percent">Persen</option>
+                              <option value="currency">Mata uang</option>
+                              <option value="date">Tanggal</option>
+                              <option value="dropdown">Dropdown</option>
+                              <option value="boolean">Ya/Tidak</option>
+                            </select>
+                            <input aria-label="Satuan kolom ad-hoc" className="field" placeholder="Satuan (numerik)" value={adhocForm.unit} onChange={(e) => setAdhocForm({ ...adhocForm, unit: e.target.value })} />
+                          </div>
+                          <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+                            <input aria-label="Opsi dropdown ad-hoc" className="field" placeholder="Opsi dropdown, pisah koma (bila dropdown)" value={adhocForm.options} onChange={(e) => setAdhocForm({ ...adhocForm, options: e.target.value })} />
+                            <input aria-label="Alasan kolom ad-hoc" className="field" placeholder="Alasan pengusulan *" value={adhocForm.reason} onChange={(e) => setAdhocForm({ ...adhocForm, reason: e.target.value })} />
+                            <button type="button" className="btn-primary px-3" disabled={adhocBusy} onClick={() => void submitAdhoc()}>
+                              {adhocBusy ? "Mengajukan…" : "Ajukan"}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </section>
+                  )}
+
                   {/* TTD & persetujuan */}
                   <section id="detail-ttd" className="scroll-mt-4 p-5 glass-panel">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-sm font-bold text-slate-900">TTD &amp; Persetujuan</h3>
-                      <span className="text-xs font-semibold text-slate-500">{signatures.length} catatan</span>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">TTD &amp; Persetujuan</h3>
+                      <span className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-slate-500">{signatures.length} catatan</span>
+                        <button
+                          type="button"
+                          className="btn-secondary px-3"
+                          aria-expanded={showTtd}
+                          aria-controls="detail-ttd-body"
+                          onClick={() => setShowTtd((v) => !v)}
+                        >
+                          {showTtd ? "Sembunyikan" : "Tampilkan"}
+                        </button>
+                      </span>
                     </div>
+                    <div id="detail-ttd-body" hidden={!showTtd} aria-hidden={!showTtd}>
                     <p className="mb-3 text-xs text-slate-500">
                       Jejak tanda tangan digital dari transisi temuan. Nama, metode, dan waktu dicatat sistem — tidak dapat diketik manual.
                     </p>
@@ -1211,6 +1363,7 @@ export default function FindingDetail({ findingId, user, onClose }: { findingId:
                         ))}
                       </ul>
                     )}
+                    </div>
                   </section>
                 </>
               )}

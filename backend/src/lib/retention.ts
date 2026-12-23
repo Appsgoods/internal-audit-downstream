@@ -30,7 +30,7 @@ export async function archiveAuditLogs(
   opts: { retentionDays?: number; batchSize?: number } = {}
 ): Promise<{ archived: number; key?: string }> {
   const retentionDays = opts.retentionDays ?? 180;
-  const batchSize = Math.min(500, Math.max(1, opts.batchSize ?? 200));
+  const batchSize = Math.min(500, Math.max(1, opts.batchSize ?? 500));
   const cutoff = new Date(Date.now() - retentionDays * DAY_MS).toISOString();
   const rows = await db.prepare(
     "SELECT * FROM audit_logs WHERE created_at < ? ORDER BY created_at ASC LIMIT ?"

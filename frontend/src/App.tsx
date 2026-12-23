@@ -27,6 +27,8 @@ const Templates = lazy(() => import("./pages/Templates"));
 const Perencanaan = lazy(() => import("./pages/Perencanaan"));
 const Penugasan = lazy(() => import("./pages/Penugasan"));
 const Laporan = lazy(() => import("./pages/Laporan"));
+const LaporanDetail = lazy(() => import("./pages/LaporanDetail"));
+const PicWorklist = lazy(() => import("./pages/PicWorklist"));
 const Analytics = lazy(() => import("./pages/Analytics"));
 const TandaTangan = lazy(() => import("./pages/TandaTangan"));
 const VerifyDocument = lazy(() => import("./pages/VerifyDocument"));
@@ -248,6 +250,8 @@ function AppShell() {
           <Route path="/perencanaan" element={<Perencanaan user={user} />} />
           <Route path="/penugasan" element={<Penugasan user={user} />} />
           <Route path="/laporan" element={<Laporan user={user} />} />
+          <Route path="/laporan/:id" element={<LaporanDetail user={user} />} />
+          <Route path="/tindak-lanjut" element={user.role === "PIC" ? <PicWorklist user={user} /> : <Navigate to="/" replace />} />
           <Route path="/report-format" element={<ReportFormat user={user} />} />
           <Route path="/analytics" element={<Analytics user={user} />} />
           <Route path="/tanda-tangan" element={<TandaTangan user={user} />} />

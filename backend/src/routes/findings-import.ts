@@ -4,6 +4,7 @@ import { writeLog } from "../lib/audit";
 import { createNotification } from "../lib/notifications";
 import { hashPassword } from "../lib/password";
 import { isDemoActor } from "../lib/demo-scope";
+import { canonicalRole } from "../lib/access-control";
 import { dashboardStatsStatement } from "../lib/dashboard-stats";
 import {
   buildColumnMap,
@@ -138,6 +139,9 @@ app.post("/", async (c) => {
   }
   if (isDemoActor(user)) {
     return c.json({ message: "Akun demo tidak dapat mengimpor temuan. Data demo sudah disiapkan otomatis." }, 403);
+  }
+  if (canonicalRole(user) === "admin") {
+    return c.json({ message: "Admin Sistem tidak dapat mengimpor temuan audit" }, 403);
   }
 
   // Parsing Excel/CSV dilakukan di browser; Worker hanya menerima baris JSON
@@ -550,9 +554,9 @@ app.post("/", async (c) => {
       `INSERT INTO findings
          (id, nomor, no_laporan, urutan, periode, nama_pt, judul, deskripsi, faktor_penyebab,
           indikasi_risiko, rekomendasi, action_plan, prioritas, risk_level, tipe_risiko, nilai_temuan,
-          status, follow_up_status, management_response, department, pic_name, done_date, tanggal_audit,
+          status, workflow_status, follow_up_status, management_response, department, pic_name, done_date, tanggal_audit,
           created_by, created_at, updated_at, verified_by, verified_at, closed_by, closed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).bind(
       findingId,
       nomor,
@@ -571,6 +575,7 @@ app.post("/", async (c) => {
       first.riskType,
       first.amount,
       findingStatus,
+      anyDone ? 'closed' : 'open',
       last.followUpStatus,
       last.managementResponse || null,
       last.department || null,

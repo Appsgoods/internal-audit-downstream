@@ -76,7 +76,7 @@ app.post("/login", async (c) => {
   }
 
   const user = await c.env.DB.prepare(
-    "SELECT id, nama, email, password_hash, role, departemen, jabatan, is_active, access_mode, job_level, is_demo, session_version FROM users WHERE email = ?"
+    "SELECT id, nama, email, password_hash, role, departemen, jabatan, is_active, access_mode, job_level, canonical_role, is_demo, session_version FROM users WHERE email = ?"
   ).bind(email).first<any>();
   if (user && await verifyPassword(password, user.password_hash)) {
     if (user.is_active !== 1) {
@@ -89,7 +89,7 @@ app.post("/login", async (c) => {
     await c.env.DB.prepare("DELETE FROM login_attempts_v2 WHERE key = ?").bind(attemptKey).run();
     const token = await createToken(user.id, c.env.JWT_SECRET, Number(user.session_version ?? 1));
     return c.json({ token, user: {
-      id: user.id, nama: user.nama, email: user.email, role: user.role, departemen: user.departemen, jabatan: user.jabatan ?? null, access_mode: user.access_mode ?? "normal", job_level: user.job_level ?? null, is_demo: user.is_demo === 1 ? 1 : 0,
+      id: user.id, nama: user.nama, email: user.email, role: user.role, departemen: user.departemen, jabatan: user.jabatan ?? null, access_mode: user.access_mode ?? "normal", job_level: user.job_level ?? null, canonical_role: user.canonical_role ?? null, is_demo: user.is_demo === 1 ? 1 : 0,
     } });
   }
 
@@ -211,7 +211,7 @@ app.patch("/me", auth, async (c) => {
   await c.env.DB.prepare(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`).bind(...binds, user.id).run();
   await writeLog(c.env.DB, user, "PROFILE_UPDATED", "Memperbarui profil sendiri (nama/departemen/jabatan)");
   const fresh = await c.env.DB.prepare(
-    "SELECT id, nama, email, role, departemen, jabatan, access_mode, job_level, is_demo FROM users WHERE id = ?"
+    "SELECT id, nama, email, role, departemen, jabatan, access_mode, job_level, canonical_role, is_demo FROM users WHERE id = ?"
   ).bind(user.id).first<Env["Variables"]["user"]>();
   return c.json({ data: fresh, message: "Profil berhasil diperbarui" });
 });

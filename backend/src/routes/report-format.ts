@@ -17,6 +17,9 @@ import { sha256Hex } from "../lib/signatures";
 import { getSafeUploadExtension, isValidDate, validateUploadFileName, validateUploadSignature } from "../lib/validation";
 import { createNotification } from "../lib/notifications";
 import { canAccessCreatorWorld, demoColumnCondition, demoCreatorCondition, isDemoActor } from "../lib/demo-scope";
+import { canonicalRole, isManager, isSupervisor, resolveActing } from "../lib/access-control";
+import { getWorkflowRules } from "../lib/workflow-rules";
+import { actionSignatureStatement } from "../lib/document-signatures";
 import { dashboardStatsStatement } from "../lib/dashboard-stats";
 
 const app = new Hono<Env>();
@@ -24,8 +27,13 @@ const app = new Hono<Env>();
 // Report resmi bersifat global: akun demo hanya membaca dunianya dan tidak
 // boleh membuat/mengubah/memfinalisasi report.
 app.use("*", async (c, next) => {
-  if (isDemoActor(c.get("user")) && !["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+  const user = c.get("user");
+  const mutating = !["GET", "HEAD", "OPTIONS"].includes(c.req.method);
+  if (mutating && isDemoActor(user)) {
     return c.json({ message: "Akun demo tidak dapat mengubah report audit" }, 403);
+  }
+  if (mutating && canonicalRole(user) === "admin") {
+    return c.json({ message: "Admin Sistem tidak dapat mengubah report audit" }, 403);
   }
   await next();
 });
@@ -37,12 +45,56 @@ app.get("/template", async (c) => {
 
 app.put("/template", async (c) => {
   const user = c.get("user");
-  if (user.role !== "Admin") return c.json({ message: "Hanya Super Admin yang dapat mengubah template report" }, 403);
+  const role = canonicalRole(user);
+  if (role !== "supervisor" && role !== "manager") {
+    return c.json({ message: "Hanya Supervisor atau Manager yang dapat menyusun format laporan" }, 403);
+  }
   const body = await c.req.json<any>().catch(() => ({}));
   const config = sanitizeReportTemplate(body);
+  const previous = await getReportTemplate(c.env.DB);
+  const now = new Date().toISOString();
+  config.meta = {
+    drafted_by: user.id,
+    drafted_at: now,
+    approved_by: null,
+    approved_at: null,
+    version: (previous.meta?.version ?? 1) + 1,
+  };
   await saveReportTemplate(c.env.DB, config, user.id);
-  await writeLog(c.env.DB, user, "REPORT_TEMPLATE_UPDATED", "Super Admin mengubah template format report");
-  return c.json({ data: config, message: "Template report berhasil disimpan" });
+  await writeLog(c.env.DB, user, "REPORT_TEMPLATE_UPDATED",
+    `Menyusun format laporan (draf v${config.meta.version})`);
+  return c.json({ data: config, message: "Format laporan disimpan sebagai draf" });
+});
+
+app.post("/template/approve", async (c) => {
+  const user = c.get("user");
+  const body = await c.req.json<any>().catch(() => ({}));
+  const acting = await resolveActing(c.env.DB, user, body.acting_as, body.delegation_id);
+  if (!acting.ok) return c.json({ message: acting.message }, 400);
+  if (canonicalRole(user) !== "manager" && acting.actingAs !== "manager") {
+    return c.json({ message: "Hanya Manager (atau Supervisor acting berdelegasi) yang dapat menyetujui format laporan" }, 403);
+  }
+  const config = await getReportTemplate(c.env.DB);
+  const rules = await getWorkflowRules(c.env.DB);
+  if (rules.block_self_approval_if_edited && config.meta?.drafted_by === user.id) {
+    return c.json({ message: "Self-approval ditolak: penyusun format tidak dapat menyetujuinya sendiri" }, 403);
+  }
+  const now = new Date().toISOString();
+  config.meta = {
+    ...(config.meta ?? { version: 1 }),
+    approved_by: user.id,
+    approved_at: now,
+    version: config.meta?.version ?? 1,
+  };
+  await saveReportTemplate(c.env.DB, config, user.id);
+  await actionSignatureStatement(c.env.DB, {
+    entityType: "format_laporan", entityId: "default", slot: "approved", user,
+    actingAs: acting.actingAs, delegationId: acting.delegation?.id ?? null,
+    signatureRef: `format-laporan-approve:default:v${config.meta.version}:${now}`,
+  }).run().catch(() => undefined);
+  await writeLog(c.env.DB, user, "REPORT_TEMPLATE_APPROVED",
+    `Menyetujui format laporan v${config.meta.version}${acting.actingAs ? ` sebagai ${acting.actingAs} (delegasi ${acting.delegation?.id})` : ""}`);
+  return c.json({ data: config, message: "Format laporan disetujui" });
 });
 
 // --- Konteks penyusunan report dari satu penugasan ---
@@ -206,6 +258,14 @@ type ReportRow = {
   updated_at: string;
   locked_at: string | null;
   creator_is_demo?: number | null;
+  recipients_json?: string | null;
+  distributed_at?: string | null;
+  prepared_by?: string | null;
+  reviewed_by?: string | null;
+  approved_by?: string | null;
+  approved_at?: string | null;
+  lead_author_id?: string | null;
+  author_id?: string | null;
 };
 
 function parseReportPayload(row: ReportRow): ReportPayload {
@@ -266,6 +326,18 @@ app.get("/reports", async (c) => {
   return c.json({ data: (rows.results ?? []).map(summarizeReport) });
 });
 
+// Counter nomor laporan unik (satu nomor untuk satu laporan).
+async function nextReportNumber(db: D1Database): Promise<string> {
+  const year = new Date().getFullYear();
+  const prefix = `IA-${year}`;
+  const now = new Date().toISOString();
+  await db.prepare("INSERT OR IGNORE INTO report_number_counters (prefix, last_number, updated_at) VALUES (?, 0, ?)")
+    .bind(prefix, now).run();
+  const row = await db.prepare("UPDATE report_number_counters SET last_number = last_number + 1, updated_at = ? WHERE prefix = ? RETURNING last_number")
+    .bind(now, prefix).first<{ last_number: number }>();
+  return `IA/${year}/${String(row?.last_number ?? 1).padStart(4, "0")}`;
+}
+
 app.post("/reports", allow("Admin", "Auditor"), async (c) => {
   const user = c.get("user");
   const body = await c.req.json<any>().catch(() => ({}));
@@ -275,6 +347,8 @@ app.post("/reports", allow("Admin", "Auditor"), async (c) => {
     if (!exists) return c.json({ message: "Penugasan audit tidak ditemukan" }, 400);
   }
   const payload = sanitizeReportPayload(body);
+  // Nomor laporan selalu dari counter unik bila belum diisi.
+  if (!payload.header.nomor_laporan) payload.header.nomor_laporan = await nextReportNumber(c.env.DB);
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   await c.env.DB.prepare(
@@ -299,7 +373,20 @@ app.get("/reports/:id", async (c) => {
      JOIN users u ON u.id = ap.pic_id
      WHERE fo.report_id = ? ORDER BY fo.created_at ASC`
   ).bind(row.id).all();
-  return c.json({ data: { ...summarizeReport(row), header: parseReportPayload(row).header, findings: parseReportPayload(row).findings, followups: followups.results ?? [] } });
+  let recipients: unknown = null;
+  try { recipients = row.recipients_json ? JSON.parse(row.recipients_json) : null; } catch { recipients = null; }
+  return c.json({ data: {
+    ...summarizeReport(row),
+    header: parseReportPayload(row).header,
+    findings: parseReportPayload(row).findings,
+    followups: followups.results ?? [],
+    recipients,
+    distributed_at: row.distributed_at ?? null,
+    prepared_by: row.prepared_by ?? null,
+    reviewed_by: row.reviewed_by ?? null,
+    approved_by: row.approved_by ?? null,
+    approved_at: row.approved_at ?? null,
+  } });
 });
 
 app.put("/reports/:id", allow("Admin", "Auditor"), async (c) => {
@@ -451,7 +538,9 @@ app.post("/reports/:id/revise", allow("Admin", "Auditor"), async (c) => {
   const user = c.get("user");
   const row = await loadReportRowFor(c.env.DB, c.req.param("id") ?? "", user);
   if (!row) return c.json({ message: "Report tidak ditemukan" }, 404);
-  if (row.status !== "final") return c.json({ message: "Revisi hanya untuk report final" }, 409);
+  if (!["final", "approved", "distributed", "archived"].includes(row.status)) {
+    return c.json({ message: "Revisi hanya untuk report yang sudah disetujui/final" }, 409);
+  }
   const payload = parseReportPayload(row);
   const newId = crypto.randomUUID();
   const now = new Date().toISOString();
@@ -461,6 +550,103 @@ app.post("/reports/:id/revise", allow("Admin", "Auditor"), async (c) => {
   ).bind(newId, row.assignment_id, row.id, row.version + 1, JSON.stringify(payload.header), JSON.stringify(payload.findings), user.id, now, now).run();
   await writeLog(c.env.DB, user, "REPORT_REVISED", `Membuat revisi versi ${row.version + 1} dari report ${row.id}`);
   return c.json({ id: newId, message: `Revisi versi ${row.version + 1} dibuat sebagai draft baru` }, 201);
+});
+
+// Alur status LHA: draft → in_review → approved → distributed → archived
+// (status lama 'final' diperlakukan sebagai approved).
+const REPORT_FLOW_STATUSES = ["draft", "in_review", "approved", "distributed", "archived"] as const;
+
+app.post("/reports/:id/status", async (c) => {
+  const user = c.get("user");
+  if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
+  if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat mengubah status laporan" }, 403);
+  const row = await loadReportRowFor(c.env.DB, c.req.param("id") ?? "", user);
+  if (!row) return c.json({ message: "Report tidak ditemukan" }, 404);
+  const body = await c.req.json<any>().catch(() => ({}));
+  const next = String(body.status || "");
+  const note = typeof body.note === "string" ? body.note.trim().slice(0, 2000) : "";
+  if (!(REPORT_FLOW_STATUSES as readonly string[]).includes(next)) {
+    return c.json({ message: "Status laporan tidak valid" }, 400);
+  }
+  const current = row.status === "final" ? "approved" : row.status;
+  const allowed: Record<string, string[]> = {
+    draft: ["in_review"],
+    in_review: ["approved", "draft"],
+    approved: ["distributed", "archived"],
+    distributed: ["archived"],
+    archived: [],
+  };
+  if (!allowed[current]?.includes(next)) {
+    return c.json({ message: `Transisi status ${current} → ${next} tidak diizinkan` }, 409);
+  }
+  const acting = await resolveActing(c.env.DB, user, body.acting_as, body.delegation_id);
+  if (!acting.ok) return c.json({ message: acting.message }, 400);
+  if ((next === "approved" || next === "archived") && canonicalRole(user) !== "manager" && acting.actingAs !== "manager") {
+    return c.json({ message: "Hanya Manager (atau Supervisor acting berdelegasi) yang dapat menyetujui/mengarsipkan laporan" }, 403);
+  }
+  if (next === "approved") {
+    if (row.created_by === user.id || row.lead_author_id === user.id || row.prepared_by === user.id) {
+      return c.json({ message: "Self-approval ditolak: Anda pembuat/penyusun laporan ini" }, 403);
+    }
+    const rules = await getWorkflowRules(c.env.DB);
+    if (rules.block_self_approval_if_edited && row.reviewed_by === user.id) {
+      return c.json({ message: "Self-approval ditolak: Anda pengedit terakhir laporan ini" }, 403);
+    }
+  }
+
+  const now = new Date().toISOString();
+  const updates = ["status = ?", "updated_at = ?"];
+  const values: unknown[] = [next, now];
+  if (next === "in_review") {
+    updates.push("prepared_by = COALESCE(prepared_by, ?)", "prepared_at = COALESCE(prepared_at, ?)");
+    values.push(user.id, now);
+  } else if (next === "draft") {
+    updates.push("reviewed_by = ?", "reviewed_at = ?");
+    values.push(user.id, now);
+  } else if (next === "approved") {
+    updates.push("approved_by = ?", "approved_at = ?", "acting_as = ?", "delegation_id = ?", "locked_at = COALESCE(locked_at, ?)");
+    values.push(user.id, now, acting.actingAs, acting.delegation?.id ?? null, now);
+  } else if (next === "distributed") {
+    const recipients = (Array.isArray(body.recipients) ? body.recipients : []).slice(0, 50).map((item: any) => ({
+      nama: String(item?.nama ?? item ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 200),
+      metode: item?.metode ? String(item.metode).slice(0, 80) : "email",
+      tanggal: item?.tanggal ? String(item.tanggal).slice(0, 40) : now,
+    })).filter((item: { nama: string }) => item.nama);
+    if (!recipients.length) return c.json({ message: "Daftar penerima distribusi wajib diisi" }, 400);
+    updates.push("recipients_json = ?", "distributed_at = ?");
+    values.push(JSON.stringify(recipients), now);
+  } else if (next === "archived") {
+    updates.push("locked_at = COALESCE(locked_at, ?)");
+    values.push(now);
+  }
+
+  const statements: D1PreparedStatement[] = [
+    c.env.DB.prepare(`UPDATE audit_reports SET ${updates.join(", ")} WHERE id = ?`).bind(...values, row.id),
+  ];
+  if (next === "approved") {
+    // Bila signer sudah punya baris pending pada slot approved, tandatangani
+    // baris itu (jangan membuat duplikat signer_key yang sama).
+    const signerKey = `u:${user.id}`;
+    const existingSig = await c.env.DB.prepare(
+      "SELECT id, status FROM document_signatures WHERE entity_type = 'laporan' AND entity_id = ? AND document_version = ? AND slot = 'approved' AND signer_key = ?"
+    ).bind(row.id, row.version, signerKey).first<{ id: string; status: string }>();
+    if (existingSig && existingSig.status === "pending") {
+      statements.push(c.env.DB.prepare(
+        `UPDATE document_signatures SET status = 'signed', signature_method = 'digital', signed_at = ?,
+           acting_as = ?, delegation_id = ?, note = ? WHERE id = ? AND status = 'pending'`
+      ).bind(now, acting.actingAs, acting.delegation?.id ?? null, note || null, existingSig.id));
+    } else if (!existingSig) {
+      statements.push(actionSignatureStatement(c.env.DB, {
+        entityType: "laporan", entityId: row.id, version: row.version, slot: "approved", user,
+        actingAs: acting.actingAs, delegationId: acting.delegation?.id ?? null, note,
+        signatureRef: `laporan-approve:${row.id}:v${row.version}:${now}`,
+      }));
+    }
+  }
+  await c.env.DB.batch(statements);
+  await writeLog(c.env.DB, user, `REPORT_STATUS_${next.toUpperCase()}`,
+    `Status laporan ${row.id} → ${next}${acting.actingAs ? ` sebagai ${acting.actingAs} (delegasi ${acting.delegation?.id})` : ""}${note ? ` — ${note}` : ""}`);
+  return c.json({ message: `Status laporan menjadi ${next}`, status: next });
 });
 
 export default app;

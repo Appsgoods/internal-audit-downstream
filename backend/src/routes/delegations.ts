@@ -6,7 +6,7 @@ import { demoFlag } from "../lib/demo-scope";
 
 const app = new Hono<Env>();
 
-const SCOPES = ["final_approval", "all"];
+const SCOPES = ["final_approval", "all", "approve_findings", "approve_closure", "sign_lha"];
 
 function parseDate(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;

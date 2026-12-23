@@ -39,8 +39,8 @@ app.get("/:findingId", async (c) => {
   const findingId = c.req.param("findingId");
   const access = await canAccessFinding(c.env.DB, findingId, user);
   if (!access.ok) return c.json({ message: access.message }, access.status);
-  const rows = await c.env.DB.prepare(`SELECT c.id, c.finding_id, c.action_plan_id, c.user_id, c.content,
-    c.created_at, c.edited_at, u.nama, u.role, ap.tindakan AS action_plan_name
+  const rows = await c.env.DB.prepare(`SELECT c.id, c.finding_id, c.action_plan_id, c.parent_id, c.visibility, c.user_id, c.content,
+    c.created_at, c.edited_at, u.nama, u.role, u.job_level, u.canonical_role, ap.tindakan AS action_plan_name
     FROM comments c JOIN users u ON u.id = c.user_id
     LEFT JOIN action_plans ap ON ap.id = c.action_plan_id
     WHERE c.finding_id = ? AND c.deleted_at IS NULL
@@ -69,10 +69,18 @@ app.post("/:findingId", async (c) => {
     if (user.role === "PIC" && plan.pic_id !== user.id) return c.json({ message: "Anda bukan PIC untuk Action Plan ini" }, 403);
     planPicId = plan.pic_id;
   }
+  let parentId: string | null = null;
+  if (body.parent_id) {
+    const parent = await c.env.DB.prepare(
+      "SELECT id FROM comments WHERE id = ? AND finding_id = ? AND deleted_at IS NULL"
+    ).bind(String(body.parent_id), findingId).first();
+    if (!parent) return c.json({ message: "Komentar induk tidak ditemukan pada temuan ini" }, 400);
+    parentId = String(body.parent_id);
+  }
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
-  await c.env.DB.prepare("INSERT INTO comments (id, finding_id, action_plan_id, user_id, content, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .bind(id, findingId, planId, user.id, content, now, now).run();
+  await c.env.DB.prepare("INSERT INTO comments (id, finding_id, action_plan_id, parent_id, visibility, user_id, content, created_at, updated_at) VALUES (?, ?, ?, ?, 'internal', ?, ?, ?, ?)")
+    .bind(id, findingId, planId, parentId, user.id, content, now, now).run();
   const createRef = await getFindingRef(c.env.DB, findingId);
   await writeLog(c.env.DB, user, "CREATE_COMMENT", `Menambahkan komentar pada temuan ${findingAuditLabel(createRef)}`, findingId);
   const owner = await c.env.DB.prepare("SELECT created_by FROM findings WHERE id = ?")
@@ -135,8 +143,8 @@ app.delete("/:findingId/:commentId", async (c) => {
   if (row.user_id !== user.id && user.role !== "Admin" && user.role !== "Auditor")
     return c.json({ message: "Anda tidak memiliki izin menghapus komentar ini" }, 403);
   const now = new Date().toISOString();
-  await c.env.DB.prepare("UPDATE comments SET deleted_at = ?, deleted_by = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL")
-    .bind(now, user.id, now, commentId).run();
+  await c.env.DB.prepare("UPDATE comments SET deleted_at = ?, deleted_by = ?, hidden_at = ?, hidden_by = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL")
+    .bind(now, user.id, now, user.id, now, commentId).run();
   const archiveRef = await getFindingRef(c.env.DB, findingId);
   await writeLog(c.env.DB, user, "ARCHIVE_COMMENT", `Mengarsipkan komentar pada temuan ${findingAuditLabel(archiveRef)}`, findingId);
   return c.json({ message: "Komentar dihapus dari diskusi. Riwayat tetap tersimpan." });

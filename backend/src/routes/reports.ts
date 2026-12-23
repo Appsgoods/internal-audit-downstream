@@ -3,6 +3,7 @@ import type { Env } from "../middleware/auth";
 import { allow } from "../middleware/auth";
 import { writeLog } from "../lib/audit";
 import { canAccessCreatorWorld, demoCreatorCondition, isDemoActor } from "../lib/demo-scope";
+import { canonicalRole } from "../lib/access-control";
 
 const app = new Hono<Env>();
 
@@ -12,8 +13,13 @@ const DOC_TYPES = ["berita_acara", "lha"];
 // Arsip dokumen bersifat global; akun demo hanya membaca dunianya dan tidak
 // boleh menulis ke arsip bersama.
 app.use("*", async (c, next) => {
-  if (isDemoActor(c.get("user")) && !["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+  const user = c.get("user");
+  const mutating = !["GET", "HEAD", "OPTIONS"].includes(c.req.method);
+  if (mutating && isDemoActor(user)) {
     return c.json({ message: "Akun demo tidak dapat mengubah arsip dokumen" }, 403);
+  }
+  if (mutating && canonicalRole(user) === "admin") {
+    return c.json({ message: "Admin Sistem tidak dapat mengubah arsip dokumen audit" }, 403);
   }
   await next();
 });

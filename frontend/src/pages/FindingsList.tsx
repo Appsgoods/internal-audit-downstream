@@ -8,6 +8,9 @@ import StatusPill from "../components/StatusPill";
 import AppIcon, { Spinner } from "../components/icons";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { useDisplaySettings, type FindingsColumnKey } from "../lib/displaySettings";
+import { useUserPreferences } from "../lib/userPreferences";
+import { isManagerUser, isSupervisorUser } from "../lib/roles";
+import { fmtDateTime } from "../lib/format";
 import { usePicPresence } from "../lib/presence";
 
 type ListResponse = { data: Finding[]; page: number; total_pages: number; next_cursor?: string | null };
@@ -75,15 +78,43 @@ export default function FindingsList({ user }: { user: User }) {
   const [showColPanel, setShowColPanel] = useState(false);
   const { settings: displaySettings, updateFindingsColumns } = useDisplaySettings();
   const { onlineById, loaded: presenceLoaded } = usePicPresence();
-  const visibleCols = displaySettings.findings_columns;
+  const globalCols = displaySettings.findings_columns;
+  const { preferences, loaded: preferencesLoaded, updatePreferences } = useUserPreferences();
+  const hiddenCols = preferences.hidden_columns ?? [];
+  const visibleCols: Record<FindingsColumnKey, boolean> = {
+    prioritas: globalCols.prioritas && !hiddenCols.includes("prioritas"),
+    nilai: globalCols.nilai && !hiddenCols.includes("nilai"),
+    diskusi: globalCols.diskusi && !hiddenCols.includes("diskusi"),
+  };
+  const canViewArchived = isManagerUser(user) || isSupervisorUser(user);
   function toggleCol(key: FindingsColumnKey, value: boolean) {
-    void updateFindingsColumns({ ...visibleCols, [key]: value })
+    void updateFindingsColumns({ ...globalCols, [key]: value })
       .catch((err) => notify.error(err instanceof Error ? err.message : "Gagal menyimpan pengaturan kolom"));
+  }
+  function toggleMyCol(key: FindingsColumnKey, value: boolean) {
+    const next = value ? hiddenCols.filter((c) => c !== key) : [...new Set([...hiddenCols, key])];
+    void updatePreferences({ hidden_columns: next })
+      .catch((err) => notify.error(err instanceof Error ? err.message : "Gagal menyimpan preferensi kolom"));
   }
   function resetCols() {
-    void updateFindingsColumns({ prioritas: true, nilai: true, diskusi: true })
-      .catch((err) => notify.error(err instanceof Error ? err.message : "Gagal menyimpan pengaturan kolom"));
+    void updateFindingsColumns({ prioritas: true, nilai: true, diskusi: true }).catch(() => undefined);
+    void updatePreferences({ hidden_columns: [] })
+      .catch((err) => notify.error(err instanceof Error ? err.message : "Gagal menyimpan preferensi kolom"));
   }
+
+  const prefsSyncedRef = useRef(false);
+  useEffect(() => {
+    if (!preferencesLoaded || prefsSyncedRef.current) return;
+    prefsSyncedRef.current = true;
+    const hasUrlAdvanced = Boolean(urlPrioritas || urlPlanStatus || urlDue || urlPicId || urlTipeRisiko || urlNamaPt || urlRiskLevel);
+    if (!hasUrlAdvanced && preferences.show_advanced_filters) setShowFilters(true);
+    let hasLocalView = false;
+    try { hasLocalView = Boolean(localStorage.getItem("ia_ds_findings_view")); } catch { /* abaikan */ }
+    const preferred = preferences.default_view_findings;
+    if (!hasLocalView && (preferred === "table" || preferred === "kanban" || preferred === "compact")) {
+      setViewMode(preferred);
+    }
+  }, [preferencesLoaded, preferences.show_advanced_filters, preferences.default_view_findings]);
 
   // Checklist massal khusus Super Admin (Admin): arsipkan/pulihkan terpilih per halaman.
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -143,6 +174,7 @@ export default function FindingsList({ user }: { user: User }) {
     if (next === "kanban" && showArchived) return;
     setViewMode(next);
     try { localStorage.setItem("ia_ds_findings_view", next); } catch { /* abaikan */ }
+    void updatePreferences({ default_view_findings: next }).catch(() => undefined);
   }
   const [exporting, setExporting] = useState(false);
   const [apExportBusy, setApExportBusy] = useState(false);
@@ -593,18 +625,16 @@ export default function FindingsList({ user }: { user: User }) {
               </button>
             ))}
           </div>
-          {isSuperAdmin && (
-            <button type="button" onClick={() => setShowColPanel((v) => !v)} aria-expanded={showColPanel} className="btn-secondary">
-              <AppIcon name="sliders" className="h-4 w-4" /> Atur Kolom
-            </button>
-          )}
+          <button type="button" onClick={() => setShowColPanel((v) => !v)} aria-expanded={showColPanel} aria-controls="findings-col-panel" className="btn-secondary">
+            <AppIcon name="sliders" className="h-4 w-4" /> Atur Kolom
+          </button>
           {isSuperAdmin && !showArchived && (
             <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border border-slate-900/10 bg-surface px-3 text-sm font-semibold text-slate-700">
               <input type="checkbox" className="h-4 w-4 accent-teal-700" checked={showDemo} onChange={(e) => { setShowDemo(e.target.checked); setPage(1); }} />
               Tampilkan Data Demo
             </label>
           )}
-          {canDelete && (
+          {canViewArchived && (
             <button
               onClick={() => {
                 const nextArchived = !showArchived;
@@ -644,7 +674,7 @@ export default function FindingsList({ user }: { user: User }) {
         </div>
       </div>
 
-      {canDelete && selectedIds.size > 0 && (
+      {(canDelete || (showArchived && canViewArchived)) && selectedIds.size > 0 && (
         <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-xl border-teal-200 p-4" role="region" aria-label="Aksi temuan terpilih">
           <p className="text-sm font-bold text-slate-900">
             {selectedIds.size} temuan terpilih <span className="font-normal text-slate-500">(halaman ini, Super Admin)</span>
@@ -666,8 +696,8 @@ export default function FindingsList({ user }: { user: User }) {
         </div>
       )}
 
-      {isSuperAdmin && showColPanel && (
-        <section className="glass-panel rounded-xl p-4" aria-label="Atur kolom tabel temuan">
+      {showColPanel && (
+        <section id="findings-col-panel" className="glass-panel rounded-xl p-4" aria-label="Atur kolom tabel temuan">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900">Atur Kolom Tabel (Super Admin)</h3>
             <button
@@ -678,15 +708,27 @@ export default function FindingsList({ user }: { user: User }) {
               Tampilkan Semua
             </button>
           </div>
-          <p className="mt-1 text-xs leading-relaxed text-slate-500">Pilihan Super Admin tersimpan di server dan langsung diikuti semua pengguna (Auditor &amp; PIC). Berlaku untuk tampilan tabel desktop; kartu mobile tetap lengkap.</p>
+          <p className="mt-1 text-xs leading-relaxed text-slate-500">Kolom global oleh Super Admin berlaku untuk semua pengguna. "Kolom saya" tersimpan per akun Anda. Berlaku untuk tampilan tabel desktop; kartu mobile tetap lengkap.</p>
+          <h4 className="mt-3 text-xs font-bold uppercase tracking-wide text-slate-500">Kolom saya</h4>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {([["prioritas", "Prioritas"], ["nilai", "Nilai Temuan"], ["diskusi", "Diskusi"]] as const).map(([key, label]) => (
+              <label key={`mine-${key}`} className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-slate-900/10 bg-slate-900/[0.04] px-3 text-sm font-semibold text-slate-700">
+                <input type="checkbox" className="h-4 w-4 accent-teal-700" checked={!hiddenCols.includes(key)} onChange={(e) => toggleMyCol(key, e.target.checked)} />
+                {label} (saya)
+              </label>
+            ))}
+          </div>
+          {isSuperAdmin && <h4 className="mt-4 text-xs font-bold uppercase tracking-wide text-slate-500">Kolom global (Super Admin)</h4>}
+          {isSuperAdmin && (
           <div className="mt-3 flex flex-wrap gap-2">
             {([["prioritas", "Prioritas"], ["nilai", "Nilai Temuan"], ["diskusi", "Diskusi"]] as const).map(([key, label]) => (
               <label key={key} className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-slate-900/10 bg-slate-900/[0.04] px-3 text-sm font-semibold text-slate-700">
-                <input type="checkbox" className="h-4 w-4 accent-teal-700" checked={visibleCols[key]} onChange={(e) => toggleCol(key, e.target.checked)} />
+                <input type="checkbox" className="h-4 w-4 accent-teal-700" checked={globalCols[key]} onChange={(e) => toggleCol(key, e.target.checked)} />
                 {label}
               </label>
             ))}
           </div>
+          )}
         </section>
       )}
 
@@ -745,8 +787,8 @@ export default function FindingsList({ user }: { user: User }) {
         <button type="submit" className="btn-primary px-8">
           Cari
         </button>
-        <button type="button" onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters} className="btn-secondary px-4">
-          Filter
+        <button type="button" onClick={() => setShowFilters((v) => { const next = !v; void updatePreferences({ show_advanced_filters: next }).catch(() => undefined); return next; })} aria-expanded={showFilters} aria-controls="findings-advanced-filters" className="btn-secondary px-4">
+          Filter lanjutan
           {activeFilterCount > 0 && (
             <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-teal-700 px-1 text-xs font-bold text-white">{activeFilterCount}</span>
           )}
@@ -754,7 +796,7 @@ export default function FindingsList({ user }: { user: User }) {
         </button>
        </div>
        {showFilters && (
-       <div className="grid grid-cols-2 gap-3 border-t border-slate-900/[0.08] pt-3 lg:grid-cols-3 xl:grid-cols-6">
+       <div id="findings-advanced-filters" className="grid grid-cols-2 gap-3 border-t border-slate-900/[0.08] pt-3 lg:grid-cols-3 xl:grid-cols-6">
         <div>
           <label htmlFor="findings-prioritas" className="field-label">Prioritas</label>
           <select id="findings-prioritas" className="field select-chevron" value={prioritas} onChange={(e) => { setPrioritas(e.target.value); setPage(1); updateParam("prioritas", e.target.value); }}>
@@ -1123,6 +1165,11 @@ export default function FindingsList({ user }: { user: User }) {
                         </span>
                       )}
                       <PlanProgress total={f.plan_total} verified={f.plan_verified} />
+                      {showArchived && f.deleted_at && (
+                        <span className="mt-1 block text-xs font-semibold text-red-600">
+                          Terhapus{f.deleted_by_nama ? ` oleh ${f.deleted_by_nama}` : ""} · {fmtDateTime(f.deleted_at)}{f.deleted_reason ? ` · ${f.deleted_reason}` : ""}
+                        </span>
+                      )}
                       <span className="mt-0.5 block text-xs text-slate-500">{f.nama_pt}</span>
                       {typeof f.plan_total === "number" && f.plan_total > 0 && (
                         <span className="mt-0.5 block text-xs text-teal-700">Action Plan: {f.plan_verified ?? 0}/{f.plan_total} terverifikasi</span>
@@ -1154,7 +1201,7 @@ export default function FindingsList({ user }: { user: User }) {
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap items-center justify-end gap-1">
                         {showArchived ? (
-                          canDelete && (
+                          canViewArchived && (
                             <button
                               onClick={() => handleRestore(f.id)}
                               className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-emerald-700 transition-colors hover:bg-emerald-50 lg:min-h-[32px]"
@@ -1305,6 +1352,15 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
     prioritas: initialData?.prioritas || "Sedang",
     pic_id: initialData?.action_plans?.[0]?.pic_id || "",
     target_tanggal: initialData?.action_plans?.[0]?.target_tanggal || "",
+    assignment_id: initialData?.assignment_id || "",
+  });
+  const [assignments, setAssignments] = useState<Array<{ id: string; nomor_surat: string; judul: string; template_id?: string | null }>>([]);
+  const [customDefs, setCustomDefs] = useState<Array<{ key: string; label: string; type: string; unit?: string | null; options?: string[]; required?: boolean }>>([]);
+  const [customValues, setCustomValues] = useState<Record<string, unknown>>(() => {
+    try {
+      const parsed = initialData?.custom_values_json ? JSON.parse(initialData.custom_values_json) : {};
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+    } catch { return {}; }
   });
   
   const [newPt, setNewPt] = useState("");
@@ -1321,7 +1377,9 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
       api<{ data: PT[] }>("/api/master/pt"),
       api<{ data: MasterItem[] }>("/api/master/items?kind=cabang").catch(() => ({ data: [] as MasterItem[] })),
       api<{ data: MasterItem[] }>("/api/master/items?kind=kategori_temuan").catch(() => ({ data: [] as MasterItem[] })),
-    ]).then(([picRes, ptRes, cabangRes, kategoriRes]) => {
+      api<{ data: typeof assignments }>("/api/planning/assignments").catch(() => ({ data: [] as typeof assignments })),
+    ]).then(([picRes, ptRes, cabangRes, kategoriRes, assignmentRes]) => {
+      if (active) setAssignments(assignmentRes.data || []);
       if (!active) return;
       setPics(picRes.data || []);
       // PT lama (master_pt) dan Cabang baru (master_items) digabung tanpa duplikat
@@ -1346,6 +1404,43 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
     });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (!form.assignment_id) { setCustomDefs([]); return; }
+    let active = true;
+    const assignment = assignments.find((a) => a.id === form.assignment_id);
+    const templateId = assignment?.template_id ?? null;
+    Promise.all([
+      api<{ data: Array<Record<string, unknown>> }>(`/api/planning/assignments/${form.assignment_id}/custom-fields`).catch(() => ({ data: [] })),
+      templateId
+        ? api<{ data: Array<Record<string, unknown>> }>(`/api/templates/${templateId}/custom-fields`).catch(() => ({ data: [] }))
+        : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+    ]).then(([overrideRes, templateRes]) => {
+      if (!active) return;
+      const byKey = new Map<string, { key: string; label: string; type: string; unit?: string | null; options?: string[]; required?: boolean }>();
+      for (const raw of templateRes.data ?? []) {
+        if (raw && typeof raw === "object" && typeof raw.key === "string" && raw.is_active !== false) {
+          byKey.set(raw.key as string, raw as never);
+        }
+      }
+      for (const raw of overrideRes.data ?? []) {
+        const key = String(raw.field_key ?? "");
+        if (!key) continue;
+        let options: string[] | undefined;
+        try { options = typeof raw.options_json === "string" ? JSON.parse(raw.options_json) as string[] : undefined; } catch { options = undefined; }
+        byKey.set(key, {
+          key,
+          label: String(raw.label ?? key),
+          type: String(raw.data_type ?? "text"),
+          unit: (raw.unit as string | null) ?? null,
+          options,
+          required: raw.required === 1 || raw.required === true,
+        });
+      }
+      setCustomDefs([...byKey.values()]);
+    }).catch(() => { if (active) setCustomDefs([]); });
+    return () => { active = false; };
+  }, [form.assignment_id, assignments]);
 
   async function handleAddPt() {
     const trimmedPt = newPt.trim();
@@ -1385,7 +1480,7 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
       notify.error("Lengkapi tindakan, PIC, dan target untuk setiap action plan tambahan.");
       return;
     }
-    const planPayload: Record<string, unknown> = { ...form };
+    const planPayload: Record<string, unknown> = { ...form, custom_values: customValues };
     if (initialData) {
       const oldPlan = initialData.action_plans?.[0];
       if (!oldPlan || form.pic_id === oldPlan.pic_id) delete planPayload.pic_id;
@@ -1400,12 +1495,13 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
         const payload = extraPlans.length > 0
           ? {
               ...form,
+              custom_values: customValues,
               action_plans: [
                 { tindakan: form.action_plan, pic_id: form.pic_id, target_tanggal: form.target_tanggal },
                 ...extraPlans,
               ],
             }
-          : form;
+          : { ...form, custom_values: customValues };
         await api("/api/findings", { method: "POST", body: JSON.stringify(payload) });
       }
       onSaved();
@@ -1606,6 +1702,43 @@ function FindingForm({ initialData, onSaved, onCancel }: { initialData: Finding 
         </div>
       )}
       
+      <div className="md:col-span-2">
+        <label htmlFor="f-assignment" className={labelClass}>Penugasan Audit (opsional, untuk kolom kustom)</label>
+        <select id="f-assignment" className={`${inputClass} select-chevron`} value={form.assignment_id} disabled={Boolean(initialData)} onChange={(e) => setForm({ ...form, assignment_id: e.target.value })}>
+          <option value="">— Tanpa penugasan —</option>
+          {assignments.map((a) => <option key={a.id} value={a.id}>{a.nomor_surat} — {a.judul}</option>)}
+        </select>
+      </div>
+
+      {customDefs.length > 0 && (
+        <div className="space-y-3 rounded-xl border border-teal-700/20 bg-teal-50/40 p-4 md:col-span-2">
+          <h4 className="text-sm font-bold text-slate-800">Data Kustom</h4>
+          <div className="grid gap-3 md:grid-cols-2">
+            {customDefs.map((def) => (
+              <div key={def.key}>
+                <label htmlFor={`cf-${def.key}`} className={labelClass}>
+                  {def.label}{def.required ? " *" : ""}{def.unit ? ` (${def.unit})` : ""}
+                </label>
+                {def.type === "boolean" ? (
+                  <input id={`cf-${def.key}`} type="checkbox" className="h-5 w-5 accent-teal-700" checked={customValues[def.key] === true} onChange={(e) => setCustomValues((prev) => ({ ...prev, [def.key]: e.target.checked }))} />
+                ) : def.type === "dropdown" ? (
+                  <select id={`cf-${def.key}`} className={`${inputClass} select-chevron`} value={String(customValues[def.key] ?? "")} onChange={(e) => setCustomValues((prev) => ({ ...prev, [def.key]: e.target.value }))}>
+                    <option value="">— Pilih —</option>
+                    {(def.options ?? []).map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                  </select>
+                ) : def.type === "date" ? (
+                  <input id={`cf-${def.key}`} type="date" className={inputClass} value={String(customValues[def.key] ?? "")} onChange={(e) => setCustomValues((prev) => ({ ...prev, [def.key]: e.target.value }))} />
+                ) : def.type === "number" || def.type === "percent" || def.type === "currency" ? (
+                  <input id={`cf-${def.key}`} type="number" step="any" className={inputClass} value={customValues[def.key] === undefined || customValues[def.key] === "" ? "" : Number(customValues[def.key])} onChange={(e) => setCustomValues((prev) => ({ ...prev, [def.key]: e.target.value === "" ? "" : Number(e.target.value) }))} />
+                ) : (
+                  <input id={`cf-${def.key}`} className={inputClass} value={String(customValues[def.key] ?? "")} onChange={(e) => setCustomValues((prev) => ({ ...prev, [def.key]: e.target.value }))} />
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="sticky bottom-4 z-10 flex gap-3 rounded-2xl border border-slate-200 bg-surface/95 p-3 shadow-pop backdrop-blur md:col-span-2">
         <button type="submit" disabled={saving || !!masterError} className="btn-primary flex-1">
           {saving ? "Menyimpan…" : "Simpan Data"}

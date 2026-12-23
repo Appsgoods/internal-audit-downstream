@@ -10,6 +10,7 @@ export type User = {
   is_demo?: number;
   access_mode?: string;
   job_level?: string | null;
+  canonical_role?: string | null;
 };
 
 export type AuditTemplate = {
@@ -290,6 +291,13 @@ export type Finding = {
   assignment_nomor_surat?: string | null;
   assignment_judul?: string | null;
   assignment_area_audit?: string | null;
+  custom_values_json?: string | null;
+  adhoc_fields_json?: string | null;
+  deleted_at?: string | null;
+  deleted_by?: string | null;
+  deleted_by_nama?: string | null;
+  deleted_reason?: string | null;
+  workflow_status?: string | null;
   action_plans?: ActionPlan[];
   evidence_files?: EvidenceFile[];
   activities?: ActionPlanActivity[];

@@ -46,7 +46,30 @@ export type ReportTemplateConfig = {
     action_label: string;
   };
   signers: Array<{ jabatan: string }>;
+  blocks?: Array<{ id: string; visible: boolean }>;
+  meta?: {
+    drafted_by?: string | null;
+    drafted_at?: string | null;
+    approved_by?: string | null;
+    approved_at?: string | null;
+    version?: number;
+  };
 };
+
+export const REPORT_BLOCK_IDS = ["cover", "executive_summary", "audit_report", "findings", "signature", "distribution"] as const;
+export type ReportBlockId = (typeof REPORT_BLOCK_IDS)[number];
+export const REPORT_BLOCK_LABELS: Record<ReportBlockId, string> = {
+  cover: "Cover (tanpa TTD)",
+  executive_summary: "Executive Summary (memo)",
+  audit_report: "Metadata & Audit Report",
+  findings: "Uraian Temuan",
+  signature: "Lembar Tanda Tangan",
+  distribution: "Lembar Distribusi",
+};
+export const DEFAULT_REPORT_BLOCKS: Array<{ id: ReportBlockId; visible: boolean }> = REPORT_BLOCK_IDS.map((id) => ({
+  id,
+  visible: id !== "distribution",
+}));
 
 export const DEFAULT_REPORT_TEMPLATE: ReportTemplateConfig = {
   executive: {
@@ -108,6 +131,7 @@ export const DEFAULT_REPORT_TEMPLATE: ReportTemplateConfig = {
     action_label: "Action Plan Management :",
   },
   signers: [{ jabatan: "Penanggung Jawab" }, { jabatan: "Team Leader" }, { jabatan: "Auditor" }],
+  blocks: DEFAULT_REPORT_BLOCKS.map((b) => ({ ...b })),
 };
 
 const MAX_TEXT = 5000;
@@ -190,6 +214,38 @@ export function sanitizeReportTemplate(input: unknown): ReportTemplateConfig {
       action_label: text(finding.action_label, d.finding.action_label, 80),
     },
     signers: signers.length ? signers : [...d.signers],
+    blocks: sanitizeBlocks(src.blocks),
+    meta: sanitizeMeta(src.meta),
+  };
+}
+
+function sanitizeBlocks(input: unknown): Array<{ id: string; visible: boolean }> {
+  const raw = Array.isArray(input) ? input : [];
+  const seen = new Set<string>();
+  const out: Array<{ id: string; visible: boolean }> = [];
+  for (const item of raw) {
+    const id = typeof item === "string" ? item : (item as { id?: unknown })?.id;
+    if (typeof id !== "string" || !(REPORT_BLOCK_IDS as readonly string[]).includes(id) || seen.has(id)) continue;
+    seen.add(id);
+    const visible = typeof item === "object" && item !== null ? (item as { visible?: unknown }).visible !== false : true;
+    out.push({ id, visible });
+  }
+  if (!out.length) return DEFAULT_REPORT_BLOCKS.map((b) => ({ ...b }));
+  if (!out.some((b) => b.visible)) out[0].visible = true;
+  return out;
+}
+
+function sanitizeMeta(input: unknown): ReportTemplateConfig["meta"] {
+  if (!input || typeof input !== "object") return undefined;
+  const m = input as Record<string, unknown>;
+  const str = (value: unknown, max = 64): string | null => typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null;
+  const versionRaw = Number(m.version);
+  return {
+    drafted_by: str(m.drafted_by),
+    drafted_at: str(m.drafted_at, 40),
+    approved_by: str(m.approved_by),
+    approved_at: str(m.approved_at, 40),
+    version: Number.isInteger(versionRaw) && versionRaw > 0 ? Math.min(versionRaw, 999999) : 1,
   };
 }
 

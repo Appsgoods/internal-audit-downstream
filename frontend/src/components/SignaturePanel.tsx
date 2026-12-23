@@ -143,11 +143,11 @@ export default function SignaturePanel({
   if (!entityId) return null;
 
   return (
-    <div className="rounded-xl border border-teal-700/20 bg-teal-50/40 p-4" aria-label={title}>
+    <div className="rounded-xl border border-teal-700/20 dark:border-teal-500/30 bg-teal-50/40 dark:bg-teal-500/10 p-4" aria-label={title}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h3 className="text-sm font-bold text-slate-800">{title}</h3>
-          <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-slate-600">{description}</p>
+          <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">{title}</h3>
+          <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-slate-600 dark:text-slate-300">{description}</p>
         </div>
         {canRequest && (
           <button
@@ -161,24 +161,24 @@ export default function SignaturePanel({
         )}
       </div>
       {signatures.length === 0 ? (
-        <p className="mt-2 text-xs italic text-slate-500">Belum ada permintaan TTD.</p>
+        <p className="mt-2 text-xs italic text-slate-500 dark:text-slate-400">Belum ada permintaan TTD.</p>
       ) : (
-        <ul className="mt-2 divide-y divide-slate-900/10">
+        <ul className="mt-2 divide-y divide-slate-900/10 dark:divide-white/[0.08]">
           {signatures.map((sig) => {
             const isTurn = sig.status === "pending" && (sig.sign_order ?? 1) === nextPendingOrder;
             return (
               <li key={sig.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-slate-800">
+                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
                     {sig.sign_order ?? 1}. {sig.signer_role} — {sig.signer_name}
                   </p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     {sig.status === "signed" ? "✓ Ditandatangani" : sig.status === "rejected" ? "✕ Ditolak" : "… Menunggu"}
                     {sig.signed_at ? ` · ${fmtDateTime(sig.signed_at)}` : ""}
                     {sig.acting_as ? ` · Acting ${sig.acting_as}` : ""}
                     {sig.signature_method ? ` · ${sig.signature_method}` : ""}
                   </p>
-                  {sig.note && <p className="text-xs text-slate-600">{sig.note}</p>}
+                  {sig.note && <p className="text-xs text-slate-600 dark:text-slate-300">{sig.note}</p>}
                 </div>
                 {isTurn && sig.signer_user_id === user.id && (
                   <button type="button" className="btn-primary px-3" disabled={busy !== null} onClick={() => void sign(sig.id)}>
@@ -186,7 +186,7 @@ export default function SignaturePanel({
                   </button>
                 )}
                 {isTurn && sig.signer_user_id !== user.id && (
-                  <span className="text-xs italic text-slate-500">Menunggu {sig.signer_name}</span>
+                  <span className="text-xs italic text-slate-500 dark:text-slate-400">Menunggu {sig.signer_name}</span>
                 )}
               </li>
             );
