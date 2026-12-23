@@ -35,7 +35,6 @@ app.post("/upload", async (c) => {
   if (!canCrossDemoWorld(user) && Number(plan.finding_is_demo) !== demoFlag(user)) {
     return c.json({ message: "Action plan atau temuan tidak ditemukan" }, 404);
   }
-  if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat mengunggah bukti audit" }, 403);
   if (user.role === "PIC" && plan.pic_id !== user.id) return c.json({ message: "Akses ditolak" }, 403);
   // Super Admin (Admin) boleh menambah bukti kapan pun, termasuk pada plan Terverifikasi/temuan Closed.
   if (user.role !== "Admin" && isFindingLockedForPlanMutation(plan.finding_status)) {
@@ -122,7 +121,6 @@ app.get("/:id", async (c) => {
 app.delete("/:id", async (c) => {
   const user = c.get("user");
   if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
-  if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat menghapus bukti audit" }, 403);
   const id = c.req.param("id");
   if (!/^[0-9a-fA-F-]{20,64}$/.test(id)) return c.json({ message: "ID file tidak valid" }, 400);
   const ev = await c.env.DB.prepare(`SELECT ef.*, ap.pic_id, ap.status AS plan_status, ap.archived_at AS plan_archived_at,

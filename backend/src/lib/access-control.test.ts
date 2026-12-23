@@ -17,9 +17,9 @@ test("isJobLevel hanya menerima level dikenal", () => {
   assert.equal(isJobLevel(null), false);
 });
 
-test("isManager/isAdminSystem membedakan Manager dari Admin Sistem", () => {
+test("isManager/isAdminSystem: Admin Sistem berwenang penuh (akun dewa)", () => {
   assert.equal(isManager({ role: "Admin", job_level: "manager" }), true);
-  assert.equal(isManager({ role: "Admin", job_level: "admin" }), false);
+  assert.equal(isManager({ role: "Admin", job_level: "admin" }), true);
   assert.equal(isAdminSystem({ role: "Admin", job_level: "admin" }), true);
 });
 
@@ -41,9 +41,9 @@ test("canonicalRole memetakan kolom baru dan fallback lama", () => {
   assert.equal(canonicalRole({ id: "1", role: "Admin", job_level: "manager" }), "manager");
 });
 
-test("canAuditContent hanya untuk staff/supervisor/manager", () => {
+test("canAuditContent untuk staff/supervisor/manager/admin", () => {
   assert.equal(canAuditContent({ id: "1", role: "Auditor", job_level: "staff" }), true);
-  assert.equal(canAuditContent({ id: "1", role: "Admin", job_level: "admin" }), false);
+  assert.equal(canAuditContent({ id: "1", role: "Admin", job_level: "admin" }), true);
   assert.equal(canAuditContent({ id: "1", role: "PIC", job_level: "pic" }), false);
   assert.equal(canAuditContent(null), false);
 });

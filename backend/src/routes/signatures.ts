@@ -36,9 +36,6 @@ const writeRoles = allow("Admin", "Auditor");
 app.use("*", async (c, next) => {
   const user = c.get("user");
   const mutating = !["GET", "HEAD", "OPTIONS"].includes(c.req.method);
-  if (mutating && isAdminSystem(user) && !c.req.path.startsWith("/api/signatures/me")) {
-    return c.json({ message: "Admin Sistem tidak dapat menandatangani atau mengelola signer" }, 403);
-  }
   await next();
 });
 

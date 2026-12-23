@@ -19,9 +19,6 @@ const writeRoles = allow("Admin", "Auditor");
 // Konten analitik adalah konten audit: Admin Sistem tidak boleh menulisnya.
 app.use("*", async (c, next) => {
   const user = c.get("user");
-  if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method) && canonicalRole(user) === "admin") {
-    return c.json({ message: "Admin Sistem tidak dapat mengubah analitik audit" }, 403);
-  }
   await next();
 });
 

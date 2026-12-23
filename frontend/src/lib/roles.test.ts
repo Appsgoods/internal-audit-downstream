@@ -21,7 +21,7 @@ test("canonicalRole memetakan kolom baru dan fallback lama", () => {
   assert.equal(canonicalRole({ role: "Admin", job_level: "admin" }), "admin");
   assert.equal(canonicalRole({ role: "Admin" }), "manager");
   assert.equal(canAuditContent({ role: "Auditor", job_level: "staff" }), true);
-  assert.equal(canAuditContent({ role: "Admin", job_level: "admin" }), false);
+  assert.equal(canAuditContent({ role: "Admin", job_level: "admin" }), true);
   assert.equal(canAuditContent({ role: "PIC", job_level: "pic" }), false);
   assert.equal(isAdminSystem({ role: "Admin", job_level: "admin" }), true);
 });

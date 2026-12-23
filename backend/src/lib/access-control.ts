@@ -70,19 +70,19 @@ export function canonicalRole(user: AccessActor | null | undefined): CanonicalRo
 export function canAuditContent(user: AccessActor | null | undefined): boolean {
   if (!user) return false;
   const role = canonicalRole(user);
-  return role === "staff_auditor" || role === "supervisor" || role === "manager";
+  return role === "staff_auditor" || role === "supervisor" || role === "manager" || role === "admin";
 }
 
 /** Pesan 403 bila aktor tidak boleh menangani konten audit; null bila boleh. */
 export function auditContentBlock(user: AccessActor | null | undefined): string | null {
   if (!user) return "Sesi tidak valid";
-  if (canonicalRole(user) === "admin") return "Admin Sistem tidak dapat menangani konten audit, template, signer, atau TTD";
   if (canonicalRole(user) === "auditee_pic") return "PIC Auditee hanya dapat menangani action plan, progress, bukti, dan penerimaan";
   return null;
 }
 
 export function isManager(user: AccessActor | null | undefined): boolean {
-  return canonicalRole(user) === "manager";
+  // Admin Sistem adalah akun dewa: wewenang Manager ikut berlaku.
+  return canonicalRole(user) === "manager" || canonicalRole(user) === "admin";
 }
 
 export function isAdminSystem(user: AccessActor | null | undefined): boolean {

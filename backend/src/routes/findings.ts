@@ -592,7 +592,6 @@ app.get("/", async (c) => {
 app.post("/", async (c) => {
   const user = c.get("user");
   if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
-  if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat membuat temuan audit" }, 403);
   const b = await c.req.json<any>().catch(() => ({}));
   const judul = String(b.judul || "").trim();
   const deskripsi = String(b.deskripsi || "").trim();
@@ -719,7 +718,6 @@ app.post("/", async (c) => {
 app.patch("/:id", async (c) => {
   const user = c.get("user");
   if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
-  if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat mengubah temuan audit" }, 403);
   const id = c.req.param("id");
   const existing = await c.env.DB.prepare(
     "SELECT id, is_demo, assignment_id, custom_values_json FROM findings WHERE id = ? AND archived_at IS NULL"
@@ -873,7 +871,6 @@ app.patch("/:id", async (c) => {
 app.delete("/:id", async (c) => {
   const user = c.get("user");
   // Data audit tidak dihapus oleh Admin Sistem; pengarsipan lunak hanya Manager.
-  if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat menghapus temuan audit" }, 403);
   if (!isManager(user)) return c.json({ message: "Hanya Manager yang bisa mengarsipkan temuan" }, 403);
   const id = c.req.param("id");
   const body = await c.req.json<any>().catch(() => ({}));
@@ -1162,7 +1159,6 @@ app.get("/:id/versions/:versionId", async (c) => {
 
 app.patch("/:id/versions/:versionId/restore", async (c) => {
   const user = c.get("user");
-if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat mengubah konten temuan" }, 403);
     if (user.role !== "Admin") return c.json({ message: "Hanya Admin yang dapat memulihkan versi" }, 403);
   const id = c.req.param("id");
   const versionId = c.req.param("versionId");
@@ -1232,7 +1228,6 @@ async function loadFindingForAdhoc(c: Context<Env>, user: Env["Variables"]["user
 app.post("/:id/adhoc-fields", async (c) => {
   const user = c.get("user");
   if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
-  if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat mengusulkan kolom ad-hoc" }, 403);
   const findingId = c.req.param("id");
   const finding = await loadFindingForAdhoc(c, user, findingId);
   if (!finding) return c.json({ message: "Temuan tidak ditemukan" }, 404);
@@ -1302,7 +1297,6 @@ app.post("/:id/adhoc-fields/:key/reject", async (c) => decideAdhoc(c, false));
 // Satu temuan boleh memiliki lebih dari satu Action Plan.
 app.post("/:id/action-plans", async (c) => {
   const user = c.get("user");
-if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat mengubah konten temuan" }, 403);
     if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
   const findingId = c.req.param("id");
   const finding = await c.env.DB.prepare("SELECT id, status, archived_at, judul, nomor, is_demo FROM findings WHERE id = ?")
@@ -1354,7 +1348,6 @@ if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tida
 // tanpa bukti, plan asal diarsipkan dalam batch yang sama (mengikuti perilaku lama).
 app.post("/:id/action-plans/split", async (c) => {
   const user = c.get("user");
-if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat mengubah konten temuan" }, 403);
     if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
   const findingId = c.req.param("id");
   const finding = await c.env.DB.prepare("SELECT id, status, archived_at, judul, nomor, is_demo FROM findings WHERE id = ?")
@@ -1442,7 +1435,6 @@ if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tida
 // agar rekam bukti verifikasi tetap utuh; pengarsipan bersifat lunak (archived_at).
 app.delete("/:id/action-plans/:planId", async (c) => {
   const user = c.get("user");
-if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat mengubah konten temuan" }, 403);
     if (user.role !== "Admin") return c.json({ message: "Akses ditolak" }, 403);
   const findingId = c.req.param("id");
   const planId = c.req.param("planId");
@@ -1468,7 +1460,6 @@ if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tida
 
 app.patch("/:id/action-plans/:planId", async (c) => {
   const user = c.get("user");
-if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat mengubah konten temuan" }, 403);
     const findingId = c.req.param("id");
   const planId = c.req.param("planId");
   const body = await c.req.json<any>().catch(() => ({}));
@@ -1477,9 +1468,6 @@ if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tida
   if (!finding || finding.archived_at) return c.json({ message: "Temuan tidak ditemukan atau sudah diarsipkan" }, 404);
   if (!canCrossDemoWorld(user) && Number(finding.is_demo) !== demoFlag(user)) {
     return c.json({ message: "Temuan tidak ditemukan atau sudah diarsipkan" }, 404);
-  }
-  if (user.role === "Admin" && canonicalRole(user) === "admin") {
-    return c.json({ message: "Admin Sistem tidak dapat mengubah atau memverifikasi action plan" }, 403);
   }
   // Super Admin (Admin) boleh mengubah Action Plan kapan pun, termasuk pada temuan Closed.
   // Minta Revisi per Action Plan (Auditor/Admin) juga dikecualikan dari kunci Closed:
@@ -1616,7 +1604,11 @@ if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tida
       (id, entity_type, entity_id, document_version, sign_order, slot, signer_key, signer_user_id, signer_name, signer_role,
        signer_type, signature_method, signature_ref, acting_as, delegation_id, status, signed_at, note, created_at)
       SELECT ?, 'action_plan', ?, 1, ?, ?, ?, ?, ?, ?, 'internal', 'digital', ?, NULL, NULL, 'signed', ?, ?, ?
-      WHERE EXISTS (SELECT 1 FROM action_plan_updates WHERE id = ?)`)
+      WHERE EXISTS (SELECT 1 FROM action_plan_updates WHERE id = ?)
+      ON CONFLICT(entity_type, entity_id, document_version, slot, signer_key) DO UPDATE SET
+        status = 'signed', signed_at = excluded.signed_at, note = excluded.note,
+        signature_ref = excluded.signature_ref, signer_name = excluded.signer_name,
+        signer_role = excluded.signer_role`)
       .bind(crypto.randomUUID(), planId, slotRank('action_plan', planSlot), planSlot, `u:${user.id}`, user.id, user.nama, user.role, `action-plan:${planId}:${nextStatus}:${now}`, now, note || detail, now, planUpdateId)
   );
   if (isPic && nextStatus === "Selesai") {

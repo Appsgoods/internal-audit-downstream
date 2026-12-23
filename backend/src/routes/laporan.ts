@@ -402,7 +402,7 @@ app.post("/:id/sections/:key/lock/takeover", async (c) => {
   const gate = requireAuditContent(c);
   if (gate instanceof Response) return gate;
   const { user, role } = gate;
-  if (role !== "supervisor" && role !== "manager") {
+  if (role !== "supervisor" && role !== "manager" && role !== "admin") {
     return c.json({ message: "Hanya Supervisor atau Manager yang dapat mengambil alih kunci" }, 403);
   }
   const body = await c.req.json<any>().catch(() => ({}));
@@ -456,10 +456,10 @@ async function sectionTransitionError(
   if (next === "ready_for_review" && !(actor.id === ownerId || actor.id === leadId || role === "supervisor" || role === "manager")) {
     return { code: 403, message: "Hanya pemilik section, lead author, Supervisor, atau Manager yang dapat mengajukan review" };
   }
-  if (next === "in_review" && role !== "supervisor" && role !== "manager") {
+  if (next === "in_review" && role !== "supervisor" && role !== "manager" && role !== "admin") {
     return { code: 403, message: "Hanya Supervisor atau Manager yang dapat memulai review section" };
   }
-  if ((next === "approved" || next === "needs_revision") && role !== "supervisor" && role !== "manager") {
+  if ((next === "approved" || next === "needs_revision") && role !== "supervisor" && role !== "manager" && role !== "admin") {
     return { code: 403, message: "Hanya Supervisor atau Manager yang dapat memutuskan hasil review" };
   }
   if (next === "needs_revision" && !note) {
@@ -552,7 +552,7 @@ app.post("/:id/sections/:key/unlock", async (c) => {
   if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
   const section = await loadSection(c.env.DB, report.id, key);
   if (!section) return c.json({ message: "Section tidak ditemukan" }, 404);
-  if (section.lock_user_id !== user.id && role !== "supervisor" && role !== "manager") {
+  if (section.lock_user_id !== user.id && role !== "supervisor" && role !== "manager" && role !== "admin") {
     return c.json({ message: "Hanya pemilik kunci, Supervisor, atau Manager yang dapat membuka kunci" }, 403);
   }
   await c.env.DB.prepare("UPDATE report_sections SET lock_user_id = NULL, lock_expires_at = NULL, updated_at = ? WHERE id = ?")
@@ -667,7 +667,7 @@ app.post("/:id/review/notes", async (c) => {
     parentId = String(body.parent_id);
   }
   // Catatan baru hanya Supervisor/Manager; balasan (parent_id) boleh Staff.
-  if (!parentId && role !== "supervisor" && role !== "manager") {
+  if (!parentId && role !== "supervisor" && role !== "manager" && role !== "admin") {
     return c.json({ message: "Hanya Supervisor atau Manager yang dapat membuat catatan review baru" }, 403);
   }
   const finalSeverity = parentId && role === "staff_auditor" ? "info" : severity;
@@ -743,7 +743,7 @@ app.post("/:id/review/notes/:noteId/reopen", async (c) => {
   const gate = requireAuditContent(c);
   if (gate instanceof Response) return gate;
   const { user, role } = gate;
-  if (role !== "supervisor" && role !== "manager") {
+  if (role !== "supervisor" && role !== "manager" && role !== "admin") {
     return c.json({ message: "Hanya Supervisor atau Manager yang dapat membuka kembali catatan" }, 403);
   }
   const report = await loadReport(c.env.DB, user, c.req.param("id") ?? "");
@@ -761,7 +761,7 @@ async function setReviewLock(c: Context<Env>, mode: "start" | "return" | "comple
   const gate = requireAuditContent(c);
   if (gate instanceof Response) return gate;
   const { user, role } = gate;
-  if (role !== "supervisor" && role !== "manager") {
+  if (role !== "supervisor" && role !== "manager" && role !== "admin") {
     return c.json({ message: "Hanya Supervisor atau Manager yang dapat mengelola sesi review" }, 403);
   }
   const report = await loadReport(c.env.DB, user, c.req.param("id") ?? "");
@@ -976,7 +976,7 @@ app.put("/signature-slots", async (c) => {
   const gate = requireAuditContent(c);
   if (gate instanceof Response) return gate;
   const { user, role } = gate;
-  if (role !== "supervisor" && role !== "manager") {
+  if (role !== "supervisor" && role !== "manager" && role !== "admin") {
     return c.json({ message: "Hanya Supervisor atau Manager yang dapat menyusun slot tanda tangan" }, 403);
   }
   const body = await c.req.json<any>().catch(() => ({}));
@@ -1018,7 +1018,7 @@ app.post("/signature-slots/approve", async (c) => {
   const body = await c.req.json<any>().catch(() => ({}));
   const acting = await resolveActing(c.env.DB, user, body.acting_as, body.delegation_id);
   if (!acting.ok) return c.json({ message: acting.message }, 400);
-  if (role !== "manager" && acting.actingAs !== "manager") {
+  if (role !== "manager" && role !== "admin" && acting.actingAs !== "manager") {
     return c.json({ message: "Hanya Manager (atau Supervisor acting berdelegasi) yang dapat menyetujui slot TTD" }, 403);
   }
   const meta = await getSlotsMeta(c.env.DB);

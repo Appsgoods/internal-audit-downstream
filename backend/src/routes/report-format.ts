@@ -32,9 +32,6 @@ app.use("*", async (c, next) => {
   if (mutating && isDemoActor(user)) {
     return c.json({ message: "Akun demo tidak dapat mengubah report audit" }, 403);
   }
-  if (mutating && canonicalRole(user) === "admin") {
-    return c.json({ message: "Admin Sistem tidak dapat mengubah report audit" }, 403);
-  }
   await next();
 });
 
@@ -46,7 +43,7 @@ app.get("/template", async (c) => {
 app.put("/template", async (c) => {
   const user = c.get("user");
   const role = canonicalRole(user);
-  if (role !== "supervisor" && role !== "manager") {
+  if (role !== "supervisor" && role !== "manager" && role !== "admin") {
     return c.json({ message: "Hanya Supervisor atau Manager yang dapat menyusun format laporan" }, 403);
   }
   const body = await c.req.json<any>().catch(() => ({}));
@@ -577,7 +574,6 @@ const REPORT_FLOW_STATUSES = ["draft", "in_review", "approved", "distributed", "
 app.post("/reports/:id/status", async (c) => {
   const user = c.get("user");
   if (user.role === "PIC") return c.json({ message: "Akses ditolak" }, 403);
-  if (canonicalRole(user) === "admin") return c.json({ message: "Admin Sistem tidak dapat mengubah status laporan" }, 403);
   const row = await loadReportRowFor(c.env.DB, c.req.param("id") ?? "", user);
   if (!row) return c.json({ message: "Report tidak ditemukan" }, 404);
   const body = await c.req.json<any>().catch(() => ({}));

@@ -25,9 +25,6 @@ app.use("*", async (c, next) => {
   if (mutating && isDemoActor(user)) {
     return c.json({ message: "Akun demo tidak dapat mengubah data perencanaan audit" }, 403);
   }
-  if (mutating && canonicalRole(user) === "admin") {
-    return c.json({ message: "Admin Sistem tidak dapat mengubah data perencanaan audit" }, 403);
-  }
   await next();
 });
 
@@ -508,7 +505,7 @@ app.delete("/programs/:id", writeRoles, async (c) => {
 async function saveAssignmentCustomFields(c: Context<Env>) {
   const user = c.get("user");
   const role = canonicalRole(user);
-  if (role !== "supervisor" && role !== "manager") {
+  if (role !== "supervisor" && role !== "manager" && role !== "admin") {
     return c.json({ message: "Hanya Supervisor atau Manager yang dapat mengatur kolom kustom penugasan" }, 403);
   }
   const assignmentId = c.req.param("id");

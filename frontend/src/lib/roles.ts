@@ -46,7 +46,8 @@ export function isAdminSystem(user: Pick<User, "role" | "job_level" | "canonical
 }
 
 export function isManagerUser(user: Pick<User, "role" | "job_level" | "canonical_role"> | null | undefined): boolean {
-  return canonicalRole(user) === "manager";
+  const role = canonicalRole(user);
+  return role === "manager" || role === "admin";
 }
 
 export function isSupervisorUser(user: Pick<User, "role" | "job_level" | "canonical_role"> | null | undefined): boolean {
@@ -56,5 +57,5 @@ export function isSupervisorUser(user: Pick<User, "role" | "job_level" | "canoni
 /** Akun audit yang boleh menangani konten audit (bukan Admin Sistem/PIC). */
 export function canAuditContent(user: Pick<User, "role" | "job_level" | "canonical_role"> | null | undefined): boolean {
   const role = canonicalRole(user);
-  return role === "staff_auditor" || role === "supervisor" || role === "manager";
+  return role === "staff_auditor" || role === "supervisor" || role === "manager" || role === "admin";
 }

@@ -18,9 +18,6 @@ app.use("*", async (c, next) => {
   if (mutating && isDemoActor(user)) {
     return c.json({ message: "Akun demo tidak dapat mengubah arsip dokumen" }, 403);
   }
-  if (mutating && canonicalRole(user) === "admin") {
-    return c.json({ message: "Admin Sistem tidak dapat mengubah arsip dokumen audit" }, 403);
-  }
   await next();
 });
 

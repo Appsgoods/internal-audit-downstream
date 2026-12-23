@@ -25,9 +25,6 @@ app.use("*", async (c, next) => {
   if (mutating && isDemoActor(user)) {
     return c.json({ message: "Akun demo tidak dapat mengubah template global" }, 403);
   }
-  if (mutating && canonicalRole(user) === "admin") {
-    return c.json({ message: "Admin Sistem tidak dapat mengubah template audit" }, 403);
-  }
   await next();
 });
 
@@ -133,7 +130,7 @@ app.get("/:id/custom-fields", async (c) => {
 async function saveTemplateCustomFields(c: Context<Env>) {
   const user = c.get("user");
   const role = canonicalRole(user);
-  if (role !== "supervisor" && role !== "manager") {
+  if (role !== "supervisor" && role !== "manager" && role !== "admin") {
     return c.json({ message: "Hanya Supervisor atau Manager yang dapat menyusun kolom kustom template" }, 403);
   }
   const id = c.req.param("id");
