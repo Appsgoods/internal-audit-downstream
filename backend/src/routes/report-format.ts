@@ -477,6 +477,8 @@ app.post("/reports/:id/finalize", allow("Admin", "Auditor"), async (c) => {
   const now = new Date().toISOString();
   let createdFindings = 0;
   let createdPlans = 0;
+  const statements: D1PreparedStatement[] = [];
+  const pendingNotifications: Array<Parameters<typeof createNotification>[1]> = [];
 
   for (const finding of payload.findings) {
     let findingId = finding.finding_id;
@@ -488,7 +490,7 @@ app.post("/reports/:id/finalize", allow("Admin", "Auditor"), async (c) => {
       findingId = crypto.randomUUID();
       const nomor = `IA-${now.slice(0, 10).replace(/-/g, "")}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
       const prioritas = finding.indikasi === "Tinggi" ? "Tinggi" : finding.indikasi === "Rendah" ? "Rendah" : "Sedang";
-      await c.env.DB.batch([
+      statements.push(
         c.env.DB.prepare(
           `INSERT INTO findings (id, nomor, no_laporan, periode, nama_pt, judul, deskripsi, kriteria, faktor_penyebab,
              indikasi_risiko, rekomendasi, action_plan, prioritas, tipe_risiko, nilai_temuan, status, created_by, created_at, updated_at, assignment_id, is_demo, source_report_id, source_finding_key)
@@ -503,15 +505,15 @@ app.post("/reports/:id/finalize", allow("Admin", "Auditor"), async (c) => {
         c.env.DB.prepare(
           `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
            VALUES (?, ?, ?, ?, 'FINDING_CREATE', ?, 'Open', ?)`
-        ).bind(crypto.randomUUID(), findingId, user.id, user.role, `Temuan dibuat dari finalisasi report: ${finding.judul}`, now),
-      ]);
+        ).bind(crypto.randomUUID(), findingId, user.id, user.role, `Temuan dibuat dari finalisasi report: ${finding.judul}`, now)
+      );
       finding.finding_id = findingId;
       createdFindings++;
     }
     for (const plan of finding.action_plans) {
       if (plan.created_action_plan_id || !plan.pic_id) continue;
       const planId = crypto.randomUUID();
-      await c.env.DB.batch([
+      statements.push(
         c.env.DB.prepare(
           `INSERT INTO action_plans (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, created_at, updated_at)
            VALUES (?, ?, ?, 'Korektif', ?, ?, 'Belum Jalan', ?, ?)`
@@ -519,11 +521,11 @@ app.post("/reports/:id/finalize", allow("Admin", "Auditor"), async (c) => {
         c.env.DB.prepare(
           `INSERT INTO audit_report_followups (id, report_id, report_finding_key, finding_id, action_plan_id, created_at)
            VALUES (?, ?, ?, ?, ?, ?)`
-        ).bind(crypto.randomUUID(), row.id, finding.id, findingId, planId, now),
-      ]);
+        ).bind(crypto.randomUUID(), row.id, finding.id, findingId, planId, now)
+      );
       plan.created_action_plan_id = planId;
       createdPlans++;
-      await createNotification(c.env.DB, {
+      pendingNotifications.push({
         userId: plan.pic_id,
         findingId,
         actionPlanId: planId,
@@ -535,10 +537,17 @@ app.post("/reports/:id/finalize", allow("Admin", "Auditor"), async (c) => {
   }
 
   const documentHash = await sha256Hex(reportPayloadHashInput(payload));
-  await c.env.DB.prepare(
-    "UPDATE audit_reports SET findings_json = ?, status = 'final', document_hash = ?, locked_at = ?, updated_at = ? WHERE id = ?"
-  ).bind(JSON.stringify(payload.findings), documentHash, now, now, row.id).run();
-  await dashboardStatsStatement(c.env.DB, reportDemo).run();
+  statements.push(
+    c.env.DB.prepare(
+      "UPDATE audit_reports SET findings_json = ?, status = 'final', document_hash = ?, locked_at = ?, updated_at = ? WHERE id = ?"
+    ).bind(JSON.stringify(payload.findings), documentHash, now, now, row.id),
+    dashboardStatsStatement(c.env.DB, reportDemo)
+  );
+  // Satu transaksi D1: findings, followup, status final, dan stats commit bersama.
+  await c.env.DB.batch(statements);
+  for (const notif of pendingNotifications) {
+    await createNotification(c.env.DB, notif);
+  }
   await writeLog(c.env.DB, user, "REPORT_FINALIZED",
     `Finalisasi report ${payload.header.nomor_laporan || row.id}: ${payload.findings.length} temuan, ${createdFindings} temuan baru, ${createdPlans} action plan followup. Hash ${documentHash.slice(0, 16)}…`);
   return c.json({
