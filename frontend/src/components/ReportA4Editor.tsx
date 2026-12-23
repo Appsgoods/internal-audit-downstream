@@ -9,6 +9,8 @@ import TableRow from "@tiptap/extension-table-row";
 import TableHeader from "@tiptap/extension-table-header";
 import TableCell from "@tiptap/extension-table-cell";
 import Placeholder from "@tiptap/extension-placeholder";
+import { api } from "../lib/api";
+import { notify } from "../lib/toast";
 
 // Langkah 1: editor A4 satu pengguna. Draft disimpan di localStorage sebagai
 // TipTap JSON ({ version, contentJson, updatedAt }) dan belum menyentuh D1.
@@ -132,7 +134,15 @@ export default function ReportA4Editor({ reportId }: { reportId: string }) {
   const [savedAt, setSavedAt] = useState<string | null>(initial?.updatedAt ?? null);
   const [savingStatus, setSavingStatus] = useState<"idle" | "saving" | "saved">(initial ? "saved" : "idle");
   const [wordCount, setWordCount] = useState(0);
+  const [serverVersion, setServerVersion] = useState<number | null>(null);
+  const [syncState, setSyncState] = useState<"local" | "saving" | "saved" | "conflict">("local");
   const timerRef = useRef<number | undefined>(undefined);
+  const timerServerRef = useRef<number | undefined>(undefined);
+  const serverVersionRef = useRef<number | null>(null);
+  const updateServerVersion = (value: number | null) => {
+    serverVersionRef.current = value;
+    setServerVersion(value);
+  };
 
   const persist = useCallback((contentJson: unknown) => {
     const updatedAt = new Date().toISOString();
@@ -165,18 +175,76 @@ export default function ReportA4Editor({ reportId }: { reportId: string }) {
       setSavingStatus("saving");
       if (timerRef.current) window.clearTimeout(timerRef.current);
       timerRef.current = window.setTimeout(() => persist(current.getJSON()), 800);
+      if (timerServerRef.current) window.clearTimeout(timerServerRef.current);
+      timerServerRef.current = window.setTimeout(() => { void saveToServer(current.getJSON()); }, 1500);
     },
   });
 
   useEffect(() => {
     if (editor) setWordCount(countWords(editor.getText()));
-    return () => { if (timerRef.current) window.clearTimeout(timerRef.current); };
+    return () => {
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+      if (timerServerRef.current) window.clearTimeout(timerServerRef.current);
+    };
   }, [editor]);
+
+  // Langkah 2: D1 adalah sumber utama; localStorage hanya cadangan darurat.
+  useEffect(() => {
+    if (!editor) return;
+    let active = true;
+    api<{ data: { content_json: unknown; version: number } | null; report_status: string }>(`/api/laporan/${reportId}/a4-content`)
+      .then((res) => {
+        if (!active) return;
+        if (res.data?.content_json) {
+          editor.commands.setContent(res.data.content_json as never, false);
+          updateServerVersion(res.data.version);
+          setSyncState("saved");
+        } else {
+          updateServerVersion(0);
+        }
+      })
+      .catch(() => { if (active) updateServerVersion(null); });
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, reportId]);
+
+  async function saveToServer(contentJson: unknown) {
+    const version = serverVersionRef.current;
+    if (version === null) return;
+    setSyncState("saving");
+    try {
+      const res = await api<{ data: { version: number } }>(`/api/laporan/${reportId}/a4-content`, {
+        method: "PUT",
+        body: JSON.stringify({ content_json: contentJson, expected_version: version }),
+      });
+      updateServerVersion(res.data.version);
+      setSyncState("saved");
+    } catch (e) {
+      setSyncState("conflict");
+      notify.error(e instanceof Error ? e.message : "Gagal menyimpan ke server");
+    }
+  }
+
+  async function reloadServer() {
+    try {
+      const res = await api<{ data: { content_json: unknown; version: number } | null }>(`/api/laporan/${reportId}/a4-content`);
+      if (res.data?.content_json && editor) {
+        editor.commands.setContent(res.data.content_json as never, false);
+        updateServerVersion(res.data.version);
+        setSyncState("saved");
+      }
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal memuat versi server");
+    }
+  }
 
   function saveNow() {
     if (!editor) return;
     if (timerRef.current) window.clearTimeout(timerRef.current);
-    persist(editor.getJSON());
+    if (timerServerRef.current) window.clearTimeout(timerServerRef.current);
+    const json = editor.getJSON();
+    persist(json);
+    void saveToServer(json);
   }
 
   function resetTemplate() {
@@ -184,6 +252,7 @@ export default function ReportA4Editor({ reportId }: { reportId: string }) {
     if (!window.confirm("Reset ke template awal? Draft lokal saat ini akan ditimpa.")) return;
     editor.commands.setContent(TEMPLATE_HTML);
     persist(editor.getJSON());
+    void saveToServer(editor.getJSON());
   }
 
   if (!editor) {
@@ -208,9 +277,19 @@ export default function ReportA4Editor({ reportId }: { reportId: string }) {
         </div>
         <TableControls editor={editor} />
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400" aria-live="polite">
-          {savingStatus === "saving" ? "Menyimpan…" : savedAt ? `Tersimpan ${new Date(savedAt).toLocaleString("id-ID")}` : "Belum tersimpan"}
+          {syncState === "saved" ? `Tersimpan ke server${serverVersion ? ` (v${serverVersion})` : ""}`
+            : syncState === "saving" ? "Menyimpan ke server…"
+            : syncState === "conflict" ? "Konflik versi — muat versi server"
+            : savingStatus === "saving" ? "Menyimpan lokal…"
+            : savedAt ? `Draft lokal ${new Date(savedAt).toLocaleString("id-ID")}` : "Belum tersimpan"}
           {" · "}{wordCount} kata
         </p>
+        {syncState === "conflict" && (
+          <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+            Versi server berubah. Muat versi server sebelum melanjutkan.
+            <button type="button" className="btn-secondary px-2" onClick={() => void reloadServer()}>Muat Versi Server</button>
+          </div>
+        )}
       </div>
 
       <div className="overflow-x-auto rounded-xl bg-slate-100 p-2 dark:bg-white/[0.03] sm:p-4">

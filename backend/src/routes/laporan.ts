@@ -340,6 +340,65 @@ app.post("/:id/signers/lock", async (c) => {
 });
 
 // ---------------------------------------------------------------------------
+// Autosave editor A4 (Langkah 2): TipTap JSON di D1 + optimistic locking.
+// ---------------------------------------------------------------------------
+const A4_SECTION_KEY = "a4_content";
+
+app.get("/:id/a4-content", async (c) => {
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const report = await loadReport(c.env.DB, gate.user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  const section = await c.env.DB.prepare(
+    "SELECT content_json, version, status, updated_by, updated_at FROM report_sections WHERE report_id = ? AND section_key = ?"
+  ).bind(report.id, A4_SECTION_KEY).first<any>();
+  let content: unknown = null;
+  if (section?.content_json) { try { content = JSON.parse(section.content_json); } catch { content = null; } }
+  return c.json({
+    data: section ? { content_json: content, version: section.version, status: section.status, updated_by: section.updated_by, updated_at: section.updated_at } : null,
+    report_status: report.status,
+  });
+});
+
+app.put("/:id/a4-content", async (c) => {
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const { user } = gate;
+  const report = await loadReport(c.env.DB, user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  if (report.status !== "draft") return c.json({ message: "Laporan terkunci; buat revisi untuk mengubah" }, 409);
+  const body = await c.req.json<any>().catch(() => ({}));
+  if (body.content_json === undefined) return c.json({ message: "content_json wajib diisi" }, 400);
+  const contentText = typeof body.content_json === "string" ? body.content_json : JSON.stringify(body.content_json);
+  if (contentText.length > 2 * 1024 * 1024) return c.json({ message: "Konten editor terlalu besar" }, 413);
+  const expected = Number(body.expected_version);
+  if (!Number.isInteger(expected) || expected < 0) return c.json({ message: "expected_version tidak valid" }, 400);
+
+  const existing = await c.env.DB.prepare(
+    "SELECT id, version FROM report_sections WHERE report_id = ? AND section_key = ?"
+  ).bind(report.id, A4_SECTION_KEY).first<{ id: string; version: number }>();
+  const now = new Date().toISOString();
+  if (existing) {
+    if (existing.version !== expected) {
+      return c.json({ message: "Versi konten berubah. Muat ulang versi server.", current_version: existing.version }, 409);
+    }
+    const updated = await c.env.DB.prepare(
+      "UPDATE report_sections SET content_json = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ? AND version = ?"
+    ).bind(contentText, user.id, now, existing.id, expected).run();
+    if ((updated.meta?.changes ?? 0) < 1) return c.json({ message: "Versi konten berubah. Muat ulang versi server." }, 409);
+  } else {
+    if (expected !== 0) return c.json({ message: "Konten server belum ada; expected_version harus 0", current_version: 0 }, 409);
+    await c.env.DB.prepare(
+      `INSERT INTO report_sections (id, report_id, section_key, section_type, owner_user_id, content_json, status, version, updated_by, updated_at)
+       VALUES (?, ?, ?, 'editor', ?, ?, 'draft', 1, ?, ?)`
+    ).bind(crypto.randomUUID(), report.id, A4_SECTION_KEY, user.id, contentText, user.id, now).run();
+  }
+  await c.env.DB.prepare("UPDATE audit_reports SET content_version = content_version + 1, updated_at = ? WHERE id = ?")
+    .bind(now, report.id).run();
+  return c.json({ data: { version: expected + 1, updated_at: now }, message: "Konten editor tersimpan" });
+});
+
+// ---------------------------------------------------------------------------
 // Kolaborasi section (soft lock ala OneDrive, asinkron)
 // ---------------------------------------------------------------------------
 

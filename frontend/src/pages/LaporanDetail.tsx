@@ -1110,7 +1110,7 @@ export default function LaporanDetail({ user }: { user: User }) {
             </button>
           </div>
           <div className="mt-4">
-            <ReportA4Editor reportId={reportId} />
+            <ReportA4Editor key={reportId} reportId={reportId} />
           </div>
           {!reportHeader ? (
             <p className="mt-2 text-sm italic text-slate-500 dark:text-slate-400">Konten laporan belum termuat.</p>
