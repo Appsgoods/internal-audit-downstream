@@ -1294,7 +1294,7 @@ export default function LaporanDetail({ user }: { user: User }) {
             </button>
           </div>
           <div className="mt-4">
-            <ReportA4Editor key={reportId} reportId={reportId} onCreateComment={(input) => void createReportComment(input)} />
+            <ReportA4Editor key={reportId} reportId={reportId} status={reportStatus} onCreateComment={(input) => void createReportComment(input)} />
           </div>
 
           <div className="mt-3 rounded-xl border border-slate-900/10 p-3 dark:border-white/[0.1]">

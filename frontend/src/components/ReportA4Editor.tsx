@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
@@ -301,7 +302,7 @@ function FindingDraftPanel({ reportId, editor }: { reportId: string; editor: Edi
   );
 }
 
-export default function ReportA4Editor({ reportId, onCreateComment }: { reportId: string; onCreateComment?: (input: { anchorId: string; quotedText: string; body: string }) => void }) {
+export default function ReportA4Editor({ reportId, status, onCreateComment }: { reportId: string; status?: string; onCreateComment?: (input: { anchorId: string; quotedText: string; body: string }) => void }) {
   const storageKey = `ia_report_editor_${reportId}`;
   const initial = useMemo(() => readStored(storageKey), [storageKey]);
   const [initialContent] = useState<unknown>(() => initial?.contentJson ?? TEMPLATE_HTML);
@@ -436,6 +437,27 @@ export default function ReportA4Editor({ reportId, onCreateComment }: { reportId
 
   return (
     <div className="space-y-3" aria-label="Editor A4">
+      <header className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-900/10 bg-surface p-3 shadow-sm dark:border-white/[0.1]">
+        <div className="flex min-w-0 items-center gap-2">
+          <Link to="/laporan" className="btn-secondary px-2" aria-label="Kembali ke daftar laporan">←</Link>
+          <div className="min-w-0">
+            <h3 className="truncate text-sm font-bold text-slate-800 dark:text-white">Buat Report</h3>
+            <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+              {reportId} · {savedAt ? `tersimpan ${new Date(savedAt).toLocaleString("id-ID")}` : "belum tersimpan"}
+            </p>
+          </div>
+          <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${status === "draft" || !status ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200" : "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-200"}`}>
+            {status === "draft" || !status ? "Draft" : status}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+          <span className="rounded-md border border-slate-900/10 px-2 py-1 dark:border-white/[0.1]">A4</span>
+          <span>{wordCount} kata</span>
+          <span className={`rounded-md px-2 py-1 ${syncState === "saved" ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-200" : syncState === "conflict" ? "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200" : "bg-slate-900/[0.05] text-slate-600 dark:bg-white/[0.08] dark:text-slate-300"}`}>
+            {syncState === "saved" ? "Tersimpan otomatis" : syncState === "saving" ? "Menyimpan…" : syncState === "conflict" ? "Konflik versi" : "Draft lokal"}
+          </span>
+        </div>
+      </header>
       <div className="rounded-xl border border-slate-900/10 bg-surface p-3 shadow-sm dark:border-white/[0.1]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -456,14 +478,6 @@ export default function ReportA4Editor({ reportId, onCreateComment }: { reportId
           <Toolbar editor={editor} onCreateComment={onCreateComment} />
         </div>
         <TableControls editor={editor} />
-        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400" aria-live="polite">
-          {syncState === "saved" ? `Tersimpan ke server${serverVersion ? ` (v${serverVersion})` : ""}`
-            : syncState === "saving" ? "Menyimpan ke server…"
-            : syncState === "conflict" ? "Konflik versi — muat versi server"
-            : savingStatus === "saving" ? "Menyimpan lokal…"
-            : savedAt ? `Draft lokal ${new Date(savedAt).toLocaleString("id-ID")}` : "Belum tersimpan"}
-          {" · "}{wordCount} kata
-        </p>
         {syncState === "conflict" && (
           <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
             Versi server berubah. Muat versi server sebelum melanjutkan.
