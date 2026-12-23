@@ -1361,7 +1361,7 @@ export default function LaporanDetail({ user }: { user: User }) {
       {(
         <section className="glass-panel rounded-xl p-5" aria-label="Konten laporan">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">Konten Laporan</h3>
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">Editor Laporan A4</h3>
             <button type="button" className="btn-primary px-3" disabled={!reportHeader || busyKey === "save-content"} onClick={() => void saveContent()}>
               {busyKey === "save-content" ? "Menyimpan…" : "Simpan Konten"}
             </button>
@@ -1412,6 +1412,9 @@ export default function LaporanDetail({ user }: { user: User }) {
             <p className="mt-2 text-sm italic text-slate-500 dark:text-slate-400">Konten laporan belum termuat.</p>
           ) : (
             <>
+            <details hidden={tab !== "info"} aria-hidden={tab !== "info"} className="mt-3 rounded-xl border border-slate-900/10 p-3 dark:border-white/[0.1]">
+              <summary className="cursor-pointer text-sm font-bold text-slate-700 dark:text-slate-200">Metadata laporan &amp; narasi (klik untuk buka)</summary>
+
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 {REPORT_META_FIELDS.map((field) => (
                   <div key={field.key}>
@@ -1428,13 +1431,14 @@ export default function LaporanDetail({ user }: { user: User }) {
                   </div>
                 ))}
               </div>
+            </details>
             </>
           )}
         </section>
       )}
 
       {(
-      <section className="grid gap-5 lg:grid-cols-2 print:hidden">
+      <section hidden={tab !== "info"} aria-hidden={tab !== "info"} className="grid gap-5 lg:grid-cols-2 print:hidden">
         <div className="glass-panel rounded-xl p-5">
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">Pilih Kolom Ringkasan Temuan</h3>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Kolom yang tampil pada ringkasan laporan. Kolom ad-hoc yang masih pending tidak dapat dipilih (validasi server).</p>
@@ -1663,7 +1667,7 @@ export default function LaporanDetail({ user }: { user: User }) {
         </div>
       )}
 
-      <section className="space-y-3" aria-label="Section laporan">
+      <section hidden={tab !== "info"} aria-hidden={tab !== "info"} className="space-y-3" aria-label="Section laporan">
         {displaySectionKeys.map((key) => {
           const meta = sectionByKey.get(key);
           const lockedByOther = Boolean(meta?.lock_user_id && meta.lock_user_id !== user.id && meta.lock_expires_at && Date.parse(meta.lock_expires_at) > nowMs);
