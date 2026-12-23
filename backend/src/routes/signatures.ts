@@ -992,8 +992,30 @@ app.post("/:id/sign", async (c) => {
   let signatureKey: string | null = null;
   let signatureContentType: string | null = null;
   const personal = await c.env.DB.prepare(
-    "SELECT r2_key, content_type FROM user_signatures WHERE user_id = ?"
-  ).bind(user.id).first<{ r2_key: string; content_type: string }>();
+    "SELECT r2_key, content_type, pin_hash, pin_failed, pin_locked_until FROM user_signatures WHERE user_id = ?"
+  ).bind(user.id).first<{ r2_key: string; content_type: string; pin_hash: string | null; pin_failed: number; pin_locked_until: string | null }>();
+
+  // Wajib sudah membuat TTD digital + PIN sendiri sebelum menandatangani.
+  if (!personal || !personal.pin_hash) {
+    return c.json({ message: "Buat tanda tangan digital dan PIN terlebih dahulu di profil sebelum menandatangani." }, 409);
+  }
+  const pin = typeof body.pin === "string" ? body.pin : "";
+  const pinError = validatePin(pin);
+  if (pinError) return c.json({ message: pinError }, 400);
+  const nowPin = new Date();
+  if (personal.pin_locked_until && personal.pin_locked_until > nowPin.toISOString()) {
+    const minutes = Math.ceil((new Date(personal.pin_locked_until).getTime() - nowPin.getTime()) / 60000);
+    return c.json({ message: `PIN terkunci sementara. Coba lagi dalam ${minutes} menit.` }, 429);
+  }
+  if (!(await verifyPassword(pin, personal.pin_hash))) {
+    const failed = (personal.pin_locked_until && personal.pin_locked_until <= nowPin.toISOString() ? 0 : personal.pin_failed) + 1;
+    const lockedUntil = failed >= PIN_MAX_FAILED ? new Date(nowPin.getTime() + PIN_LOCK_MINUTES * 60000).toISOString() : null;
+    await c.env.DB.prepare("UPDATE user_signatures SET pin_failed = ?, pin_locked_until = ? WHERE user_id = ?")
+      .bind(failed, lockedUntil, user.id).run();
+    return c.json({ message: lockedUntil ? `PIN salah ${failed}x. PIN terkunci ${PIN_LOCK_MINUTES} menit.` : "PIN tanda tangan salah" }, 401);
+  }
+  await c.env.DB.prepare("UPDATE user_signatures SET pin_failed = 0, pin_locked_until = NULL WHERE user_id = ?")
+    .bind(user.id).run();
   if (personal) {
     try {
       const source = await c.env.EVIDENCE_BUCKET.get(personal.r2_key);

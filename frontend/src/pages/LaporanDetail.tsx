@@ -579,7 +579,9 @@ export default function LaporanDetail({ user }: { user: User }) {
 
   async function signRow(row: SignatureRow) {
     try {
-      await api(`/api/signatures/${row.id}/sign`, { method: "POST", body: JSON.stringify({}) });
+      const pin = window.prompt("Masukkan PIN tanda tangan Anda (6–12 digit):");
+      if (pin === null) return;
+      await api(`/api/signatures/${row.id}/sign`, { method: "POST", body: JSON.stringify({ pin }) });
       notify.success("TTD tercatat");
       await Promise.all([loadSignatures(), loadCollab()]);
     } catch (e) {

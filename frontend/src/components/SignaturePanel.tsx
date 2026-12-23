@@ -130,7 +130,9 @@ export default function SignaturePanel({
     if (busy) return;
     setBusy(id);
     try {
-      const res = await api<{ message?: string }>(`/api/signatures/${id}/sign`, { method: "POST", body: JSON.stringify({}) });
+      const pin = window.prompt("Masukkan PIN tanda tangan Anda (6–12 digit):");
+      if (pin === null) return;
+      const res = await api<{ message?: string }>(`/api/signatures/${id}/sign`, { method: "POST", body: JSON.stringify({ pin }) });
       notify.success(res.message || "TTD tercatat");
       await loadSignatures();
     } catch (e) {
