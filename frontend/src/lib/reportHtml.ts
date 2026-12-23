@@ -33,7 +33,7 @@ export type ReportFinding = {
   tipe_risiko: string; nama_pt: string | null; periode: string | null; management_response: string | null;
   created_at: string; indikasi_label: string; plans: ReportPlan[];
   sub_temuan?: Array<{ judul: string; isi: string }>;
-  data_table?: { headers: string[]; rows: string[][] };
+  data_table?: { headers: string[]; rows: string[][]; merges?: Array<{ r: number; c: number; rowspan: number; colspan: number }> };
   sumber_data?: string | null;
   sumber_foto?: string | null;
   foto?: string[];
@@ -63,7 +63,7 @@ export type ReportSignature = {
 
 export type ReportContext = {
   template: ReportTemplateConfig;
-  branding: { company_name: string; company_city: string; app_name: string; app_subtitle: string };
+  branding: { company_name: string; company_city: string; app_name: string; app_subtitle: string; logo_url?: string };
   assignment: { id: string; nomor_surat: string; judul: string; area_audit: string; tanggal_mulai: string | null; tanggal_selesai: string | null; created_at: string; status: string };
   team: {
     penanggung_jawab: { nama: string; jabatan: string | null };
@@ -245,20 +245,38 @@ export function sanitizeDataTable(
   };
 }
 
-function dataTableHtml(table: { headers: string[]; rows: string[][] } | undefined, sumberData: string | null | undefined): string {
+function dataTableHtml(table: { headers: string[]; rows: string[][]; merges?: Array<{ r: number; c: number; rowspan: number; colspan: number }> } | undefined, sumberData: string | null | undefined): string {
   const safe = sanitizeDataTable(table);
   if (!safe) return "";
-  const body = safe.rows.map((row) => {
-    const isTotal = /^(total|jumlah|grand total)/i.test(String(row[0] ?? "").trim());
-    return `<tr class="${isTotal ? "row-total" : ""}">${row.map((cell) => `<td class="${looksNumeric(cell) ? "num-right" : ""}">${esc(cell)}</td>`).join("")}</tr>`;
+  const width = Math.max(safe.headers.length, ...safe.rows.map((row) => row.length), 1);
+  const headers = [...safe.headers, ...Array(Math.max(0, width - safe.headers.length)).fill("")];
+  const rows = safe.rows.map((row) => [...row, ...Array(Math.max(0, width - row.length)).fill("")]);
+  const merges = (table?.merges ?? []).filter((m) =>
+    m && Number.isInteger(m.r) && m.r >= -1 && Number.isInteger(m.c) && m.c >= 0 &&
+    m.c < width && m.r < rows.length && m.rowspan >= 1 && m.colspan >= 1 && m.c + m.colspan <= width
+  );
+  const origin = (r: number, c: number) => merges.find((m) => m.r === r && m.c === c);
+  const covered = (r: number, c: number) => merges.some((m) =>
+    !(m.r === r && m.c === c) && r >= m.r && r < m.r + m.rowspan && c >= m.c && c < m.c + m.colspan
+  );
+  const headHtml = headers.map((header, c) => {
+    if (covered(-1, c)) return "";
+    const m = origin(-1, c);
+    return `<th${m ? ` colspan="${m.colspan}" rowspan="${m.rowspan}"` : ""}>${esc(header)}</th>`;
   }).join("");
+  const body = rows.map((row, r) => `<tr class="${/^(total|jumlah|grand total)/i.test(String(row[0] ?? "").trim()) ? "row-total" : ""}">${
+    row.map((cell, c) => {
+      if (covered(r, c)) return "";
+      const m = origin(r, c);
+      return `<td${m ? ` colspan="${m.colspan}" rowspan="${m.rowspan}"` : ""} class="${looksNumeric(cell) ? "num-right" : ""}">${esc(cell)}</td>`;
+    }).join("")
+  }</tr>`).join("");
   return `<table class="report-table data-table">
-    ${safe.headers.length ? `<thead><tr>${safe.headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead>` : ""}
+    ${headers.some((h) => h) ? `<thead><tr>${headHtml}</tr></thead>` : ""}
     <tbody>${body}</tbody>
   </table>
   <p class="source-note">Sumber Data : ${esc(sumberData || "-")}</p>`;
 }
-
 function photoGridHtml(photos: string[] | undefined, sumberFoto: string | null | undefined): string {
   const list = (photos ?? []).filter(Boolean).slice(0, 4);
   if (!list.length) return "";
@@ -273,6 +291,13 @@ function photoGridHtml(photos: string[] | undefined, sumberFoto: string | null |
 function coverPage(ctx: ReportContext, opts: ReportOptions, page: number, total: number): string {
   const body = `
     <div class="cover">
+      <svg class="cover-art" viewBox="0 0 240 70" role="img" aria-label="Ilustrasi cover audit">
+        <rect width="240" height="70" rx="4" fill="#0f766e"></rect>
+        <path d="M20 55 L60 15 L100 55" fill="none" stroke="#99f6e4" stroke-width="3"></path>
+        <circle cx="150" cy="30" r="14" fill="none" stroke="#ccfbf1" stroke-width="3"></circle>
+        <path d="M170 55 L200 15 L230 55" fill="none" stroke="#5eead4" stroke-width="3"></path>
+      </svg>
+      ${ctx.branding.logo_url ? `<img class="cover-logo" src="${esc(ctx.branding.logo_url)}" alt="Logo" />` : ""}
       <p class="cover-company">${esc(ctx.branding.company_name)}</p>
       ${ctx.branding.company_city ? `<p class="cover-city">${esc(ctx.branding.company_city)}</p>` : ""}
       <p class="cover-kind">${esc(opts.audit_title || ctx.template.audit.audit_title_prefix)}</p>
@@ -461,7 +486,7 @@ function findingBlock(ctx: ReportContext, finding: ReportFinding, index: number)
     ${subHtml}
     ${dataTableHtml(finding.data_table, finding.sumber_data)}
     ${photoGridHtml(finding.foto, finding.sumber_foto)}
-    ${confirmationHtml}
+    ${confirmationHtml || `<p class="label-line">Hasil Konfirmasi :</p><p>Belum ada hasil konfirmasi.</p>`}
     <p class="label-line">${esc(t.faktor_label)}</p>
     ${penyebab.length ? bulleted(penyebab) : "<p>-</p>"}
     <p class="label-line">${esc(t.indikasi_label)}</p>
@@ -520,8 +545,21 @@ function signaturePage(ctx: ReportContext, opts: ReportOptions, page: number, to
     }
     slots = slots.map((slot) => ({ ...slot, status: "pending" }));
   }
+  // Susun baris TTD menghormati column_span (maks 4 kolom per baris).
   const rows: Slot[][] = [];
-  for (let i = 0; i < slots.length; i += 4) rows.push(slots.slice(i, i + 4));
+  let currentRow: Slot[] = [];
+  let usedColumns = 0;
+  for (const slot of slots) {
+    const span = Math.min(4, Math.max(1, Number(ctx.signature_layout?.[slot.slot ?? ""]?.column_span) || 4));
+    if (currentRow.length && usedColumns + span > 4) {
+      rows.push(currentRow);
+      currentRow = [];
+      usedColumns = 0;
+    }
+    currentRow.push(slot);
+    usedColumns += span;
+  }
+  if (currentRow.length) rows.push(currentRow);
   const cells = rows.map((row) => `<tr>${row.map((slot) => {
     const status = signatureStatusLabel(slot.status);
     const layout = ctx.signature_layout?.[slot.slot ?? ""] ?? {};
@@ -639,22 +677,24 @@ export const REPORT_CSS = `
 .meta-colon, .info-colon { width: 4mm; }
 .info-label { width: 38mm; }
 .team-indent { margin-left: 6mm; }
-.report-table { width: 100%; border-collapse: collapse; margin: 2mm 0; font-size: 8.5pt; }
-.report-table th, .report-table td { border: 0.5pt solid #000; padding: 1.2mm 1.5mm; vertical-align: top; }
+.report-table { width: 100%; border-collapse: collapse; margin: 2mm 0; font-size: 8.5pt; table-layout: fixed; }
+.report-table th, .report-table td { border: 0.5pt solid #000; padding: 1.2mm 1.5mm; vertical-align: top; overflow-wrap: anywhere; word-break: break-word; }
 .report-table th { text-align: center; font-weight: bold; background: #F2F2F2; }
 .cell-no { width: 8%; text-align: center; }
 .cell-center { text-align: center; }
 .num-right { text-align: right; }
 .finding-summary-title { margin-bottom: 1.2mm !important; }
 .risk-chip { font-weight: bold; color: #111; }
-.risk-tinggi, .risk-menengah, .risk-rendah { color: #111; }
+.risk-tinggi { color: #b91c1c; }
+.risk-menengah { color: #1d4ed8; }
+.risk-rendah { color: #15803d; }
 .source-note { margin-top: 1mm !important; font-size: 8pt; text-align: left !important; }
 .finding-block { margin-top: 5mm; page-break-inside: auto; }
 .finding-title { margin: 0 0 2mm; font-size: 9.5pt; font-weight: bold; }
 .action-plan-table { page-break-inside: auto; }
 .row-total td { font-weight: bold; }
 .data-table td { word-break: normal; }
-.data-table .num-right { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.data-table .num-right { white-space: normal; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .sub-finding { margin: 1.5mm 0; }
 .sub-title { font-weight: bold; margin: 0 0 0.8mm !important; text-align: left !important; }
 .photo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; margin: 3mm 0 1mm; }
@@ -670,7 +710,9 @@ export const REPORT_CSS = `
 .sig-name { font-weight: bold; text-decoration: underline; }
 .sig-title { margin-top: 0.5mm; }
 .signature-note { margin-top: 6mm !important; font-size: 7.5pt; color: #374151; }
-.cover { text-align: center; padding-top: 55mm; }
+.cover { text-align: center; padding-top: 38mm; }
+.cover-logo { width: 24mm; height: 24mm; object-fit: contain; margin: 0 auto 6mm; display: block; }
+.cover-art { width: 100%; height: 32mm; margin-bottom: 8mm; display: block; }
 .cover-company { font-size: 22pt; font-weight: bold; margin: 0; }
 .cover-city { font-size: 12pt; margin: 1mm 0 0; }
 .cover-kind { font-size: 14pt; font-weight: bold; margin-top: 18mm; letter-spacing: 1mm; }

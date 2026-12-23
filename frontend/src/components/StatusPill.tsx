@@ -15,8 +15,12 @@ const STYLES: Record<string, PillStyle> = {
 
 const PRIORITY_COLOR: Record<string, string> = {
   Tinggi: "red",
-  Sedang: "amber",
-  Rendah: "slate",
+  Menengah: "blue",
+  Sedang: "blue",
+  Rendah: "emerald",
+  High: "red",
+  Medium: "blue",
+  Low: "emerald",
 };
 
 // Semantik status mengikuti alur kerja: netral (belum jalan) → steel/sky

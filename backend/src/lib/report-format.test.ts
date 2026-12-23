@@ -5,6 +5,7 @@ import {
   fillTemplate,
   formatTanggalId,
   riskLabel,
+  sanitizeReportFinding,
   sanitizeReportTemplate,
 } from "./report-format.ts";
 
@@ -44,4 +45,26 @@ test("formatTanggalId menghasilkan format Indonesia", () => {
   assert.equal(formatTanggalId("2026-11-14"), "14 November 2026");
   assert.equal(formatTanggalId("2026-01-05T10:00:00Z"), "5 Januari 2026");
   assert.equal(formatTanggalId(null), "-");
+});
+
+test("sanitize data_table merges: header horizontal, clamp batas, anti-overlap", () => {
+  const finding = sanitizeReportFinding({
+    judul: "Uji merge",
+    kondisi: "Kondisi",
+    data_table: {
+      headers: ["A", "B"],
+      rows: [["1", "2"], ["3", "4"]],
+      merges: [
+        { r: -1, c: 0, rowspan: 1, colspan: 2 },
+        { r: -1, c: 1, rowspan: 1, colspan: 1 },
+        { r: 0, c: 0, rowspan: 3, colspan: 1 },
+        { r: 0, c: 1, rowspan: 1, colspan: 2 },
+        { r: 1, c: 1, rowspan: 1, colspan: 1 },
+      ],
+    },
+  });
+  assert.deepEqual(finding.data_table.merges, [
+    { r: -1, c: 0, rowspan: 1, colspan: 2 },
+    { r: 1, c: 1, rowspan: 1, colspan: 1 },
+  ]);
 });

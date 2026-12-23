@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { arrowHeadPoints, normalizeRect } from "../lib/photoAnnotation";
 
 // Editor penandaan foto ala Word (kotak, panah, teks) di atas canvas.
 // Hasil anotasi diekspor PNG lalu diunggah sebagai foto baru.
@@ -36,8 +37,10 @@ export default function PhotoAnnotator({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !image) return;
-    canvas.width = image.naturalWidth;
-    canvas.height = image.naturalHeight;
+    // Batasi resolusi agar tidak kehabisan memori di HP untuk foto besar.
+    const cap = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * cap));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * cap));
     draw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [image, shapes, drag]);
@@ -47,7 +50,7 @@ export default function PhotoAnnotator({
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx || !image) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(image, 0, 0);
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
     const scale = canvas.width / Math.max(1, canvas.getBoundingClientRect().width || canvas.width);
     ctx.lineWidth = 3 * scale;
     ctx.font = `${16 * scale}px Inter, Arial, sans-serif`;
@@ -62,18 +65,18 @@ export default function PhotoAnnotator({
       ctx.strokeStyle = shape.color;
       ctx.fillStyle = shape.color;
       if (shape.kind === "rect") {
-        ctx.strokeRect(shape.x, shape.y, shape.w, shape.h);
+        const rect = normalizeRect({ x: shape.x, y: shape.y }, { x: shape.x + shape.w, y: shape.y + shape.h });
+        ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
       } else if (shape.kind === "arrow") {
         ctx.beginPath();
         ctx.moveTo(shape.x1, shape.y1);
         ctx.lineTo(shape.x2, shape.y2);
         ctx.stroke();
-        const angle = Math.atan2(shape.y2 - shape.y1, shape.x2 - shape.x1);
-        const head = 12 * scale;
+        const head = arrowHeadPoints(shape.x1, shape.y1, shape.x2, shape.y2, 12 * scale);
         ctx.beginPath();
-        ctx.moveTo(shape.x2, shape.y2);
-        ctx.lineTo(shape.x2 - head * Math.cos(angle - Math.PI / 6), shape.y2 - head * Math.sin(angle - Math.PI / 6));
-        ctx.lineTo(shape.x2 - head * Math.cos(angle + Math.PI / 6), shape.y2 - head * Math.sin(angle + Math.PI / 6));
+        ctx.moveTo(head[0].x, head[0].y);
+        ctx.lineTo(head[1].x, head[1].y);
+        ctx.lineTo(head[2].x, head[2].y);
         ctx.closePath();
         ctx.fill();
       } else {
@@ -143,6 +146,7 @@ export default function PhotoAnnotator({
               style={{ touchAction: "none" }}
               onPointerDown={onDown}
               onPointerMove={(e) => { if (start) setDrag(point(e)); }}
+              onPointerCancel={() => { setStart(null); setDrag(null); }}
               onPointerUp={(event) => {
                 const end = point(event);
                 if (!start) { setStart(null); setDrag(null); return; }

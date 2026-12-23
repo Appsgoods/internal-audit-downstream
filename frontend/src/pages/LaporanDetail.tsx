@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, apiFetchBlob, apiUpload, saveBlob } from "../lib/api";
+import { useBranding } from "../lib/branding";
 import { fmtDateTime } from "../lib/format";
 import { notify } from "../lib/toast";
 import { CANONICAL_ROLE_LABELS, canAuditContent, canonicalRole, isAdminSystem, isManagerUser, isReadOnly, isSupervisorUser, type CanonicalRole } from "../lib/roles";
@@ -210,31 +211,70 @@ function ReportPhoto({ photoKey, onRemove, onAnnotate }: { photoKey: string; onR
   );
 }
 
+type TableMerge = { r: number; c: number; rowspan: number; colspan: number };
+
 function TableEditor({ table, onChange }: {
-  table: { headers: string[]; rows: string[][] };
-  onChange: (next: { headers: string[]; rows: string[][] }) => void;
+  table: { headers: string[]; rows: string[][]; merges?: TableMerge[] };
+  onChange: (next: { headers: string[]; rows: string[][]; merges: TableMerge[] }) => void;
 }) {
   const [pasteText, setPasteText] = useState("");
+  const [anchor, setAnchor] = useState<{ r: number; c: number } | null>(null);
+  const [focus, setFocus] = useState<{ r: number; c: number } | null>(null);
   const width = Math.max(table.headers.length, ...table.rows.map((r) => r.length), 1);
   const headers = [...table.headers, ...Array(Math.max(0, width - table.headers.length)).fill("")];
   const rows = table.rows.map((row) => [...row, ...Array(Math.max(0, width - row.length)).fill("")]);
-
+  const merges = table.merges ?? [];
+  const origin = (r: number, c: number) => merges.find((m) => m.r === r && m.c === c);
+  const covered = (r: number, c: number) => merges.some((m) =>
+    !(m.r === r && m.c === c) && r >= m.r && r < m.r + m.rowspan && c >= m.c && c < m.c + m.colspan);
+  const selected = (r: number, c: number) => {
+    if (!anchor || !focus) return false;
+    return r >= Math.min(anchor.r, focus.r) && r <= Math.max(anchor.r, focus.r)
+      && c >= Math.min(anchor.c, focus.c) && c <= Math.max(anchor.c, focus.c);
+  };
+  function pick(r: number, c: number, shift: boolean) {
+    if (shift && anchor) setFocus({ r, c });
+    else { setAnchor({ r, c }); setFocus({ r, c }); }
+  }
+  function cellProps(r: number, c: number) {
+    const merge = origin(r, c);
+    return merge ? { rowSpan: merge.rowspan, colSpan: merge.colspan } : {};
+  }
   function setCell(rowIndex: number, colIndex: number, value: string) {
     if (rowIndex < 0) {
-      onChange({ ...table, headers: headers.map((h, i) => (i === colIndex ? value : h)) });
+      onChange({ headers: headers.map((h, i) => (i === colIndex ? value : h)), rows, merges });
       return;
     }
-    onChange({ ...table, rows: rows.map((row, r) => (r === rowIndex ? row.map((cell, ci) => (ci === colIndex ? value : cell)) : row)) });
+    onChange({ headers, rows: rows.map((row, r) => (r === rowIndex ? row.map((cell, ci) => (ci === colIndex ? value : cell)) : row)), merges });
   }
   function applyPaste() {
     const lines = pasteText.split(/\r?\n/).filter((line) => line.trim() !== "");
     if (!lines.length) return;
-    // Dukung tempel Excel (TSV) maupun CSV (koma/titik koma).
-    const first = lines[0];
-    const delimiter = first.includes("\t") ? "\t" : first.includes(";") ? ";" : ",";
+    const delimiter = lines[0].includes("\t") ? "\t" : lines[0].includes(";") ? ";" : ",";
     const parsed = lines.map((line) => line.split(delimiter));
-    onChange({ headers: parsed[0].map((h) => h.trim()), rows: parsed.slice(1) });
+    onChange({ headers: parsed[0].map((h) => h.trim()), rows: parsed.slice(1), merges: [] });
     setPasteText("");
+  }
+  function selectionRect() {
+    if (!anchor || !focus) return null;
+    return {
+      r1: Math.min(anchor.r, focus.r), r2: Math.max(anchor.r, focus.r),
+      c1: Math.min(anchor.c, focus.c), c2: Math.max(anchor.c, focus.c),
+    };
+  }
+  function mergeSelection() {
+    const rect = selectionRect();
+    if (!rect) return;
+    // Header hanya boleh digabung horizontal (tidak melintasi ke body).
+    const r1 = rect.r1;
+    const r2 = rect.r1 === -1 ? -1 : rect.r2;
+    const kept = merges.filter((m) => !(m.r <= r2 && m.r + m.rowspan - 1 >= r1 && m.c <= rect.c2 && m.c + m.colspan - 1 >= rect.c1));
+    onChange({ headers, rows, merges: [...kept, { r: r1, c: rect.c1, rowspan: r2 - r1 + 1, colspan: rect.c2 - rect.c1 + 1 }] });
+  }
+  function unmergeSelection() {
+    const rect = selectionRect();
+    if (!rect) return;
+    onChange({ headers, rows, merges: merges.filter((m) => !(m.r <= rect.r2 && m.r + m.rowspan - 1 >= rect.r1 && m.c <= rect.c2 && m.c + m.colspan - 1 >= rect.c1)) });
   }
 
   return (
@@ -242,18 +282,33 @@ function TableEditor({ table, onChange }: {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Tabel Data (ala Excel)</p>
         <div className="flex flex-wrap gap-1">
-          <button type="button" className="btn-secondary px-2 text-xs" onClick={() => onChange({ headers: [...headers, ""], rows: rows.map((row) => [...row, ""]) })}>+ Kolom</button>
-          <button type="button" className="btn-secondary px-2 text-xs" onClick={() => onChange({ headers, rows: [...rows, Array(width).fill("")] })}>+ Baris</button>
-          <button type="button" className="btn-secondary px-2 text-xs" disabled={width <= 1} onClick={() => onChange({ headers: headers.slice(0, -1), rows: rows.map((row) => row.slice(0, -1)) })}>− Kolom</button>
-          <button type="button" className="btn-secondary px-2 text-xs" disabled={!rows.length} onClick={() => onChange({ headers, rows: rows.slice(0, -1) })}>− Baris</button>
+          <button type="button" className="btn-secondary px-2 text-xs" onClick={() => onChange({ headers: [...headers, ""], rows: rows.map((row) => [...row, ""]), merges })}>+ Kolom</button>
+          <button type="button" className="btn-secondary px-2 text-xs" onClick={() => onChange({ headers, rows: [...rows, Array(width).fill("")], merges })}>+ Baris</button>
+          <button type="button" className="btn-secondary px-2 text-xs" disabled={width <= 1} onClick={() => {
+            const nextWidth = Math.max(1, width - 1);
+            const nextMerges = merges
+              .filter((m) => m.c < nextWidth)
+              .map((m) => ({ ...m, colspan: Math.max(1, Math.min(m.colspan, nextWidth - m.c)) }));
+            onChange({ headers: headers.slice(0, -1), rows: rows.map((row) => row.slice(0, -1)), merges: nextMerges });
+          }}>− Kolom</button>
+          <button type="button" className="btn-secondary px-2 text-xs" disabled={!rows.length} onClick={() => {
+            const nextRowCount = Math.max(0, rows.length - 1);
+            const nextMerges = merges
+              .filter((m) => m.r === -1 || m.r < nextRowCount)
+              .map((m) => (m.r === -1 ? m : { ...m, rowspan: Math.max(1, Math.min(m.rowspan, nextRowCount - m.r)) }));
+            onChange({ headers, rows: rows.slice(0, -1), merges: nextMerges });
+          }}>− Baris</button>
+          <button type="button" className="btn-primary px-2 text-xs" disabled={!anchor || !focus} onClick={mergeSelection}>Gabung</button>
+          <button type="button" className="btn-secondary px-2 text-xs" disabled={!anchor || !focus} onClick={unmergeSelection}>Pisah</button>
         </div>
       </div>
+      <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Klik sel lalu Shift+klik sel lain untuk memilih area, lalu Gabung.</p>
       <div className="mt-2 overflow-x-auto">
         <table className="w-full min-w-[420px] border-collapse text-xs">
           <thead>
             <tr>
-              {headers.map((header, colIndex) => (
-                <th key={colIndex} className="border border-slate-900/10 p-1 dark:border-white/[0.1]">
+              {headers.map((header, colIndex) => covered(-1, colIndex) ? null : (
+                <th key={colIndex} {...cellProps(-1, colIndex)} className={`border border-slate-900/10 p-1 dark:border-white/[0.1] ${selected(-1, colIndex) ? "bg-teal-100 dark:bg-teal-500/20" : ""}`} onClick={(e) => pick(-1, colIndex, e.shiftKey)}>
                   <input aria-label={`Header kolom ${colIndex + 1}`} className="w-full bg-transparent px-1 font-bold outline-none" value={header} onChange={(e) => setCell(-1, colIndex, e.target.value)} />
                 </th>
               ))}
@@ -262,8 +317,8 @@ function TableEditor({ table, onChange }: {
           <tbody>
             {rows.map((row, rowIndex) => (
               <tr key={rowIndex}>
-                {row.map((cell, colIndex) => (
-                  <td key={colIndex} className="border border-slate-900/10 p-1 dark:border-white/[0.1]">
+                {row.map((cell, colIndex) => covered(rowIndex, colIndex) ? null : (
+                  <td key={colIndex} {...cellProps(rowIndex, colIndex)} className={`border border-slate-900/10 p-1 dark:border-white/[0.1] ${selected(rowIndex, colIndex) ? "bg-teal-100 dark:bg-teal-500/20" : ""}`} onClick={(e) => pick(rowIndex, colIndex, e.shiftKey)}>
                     <input aria-label={`Baris ${rowIndex + 1} kolom ${colIndex + 1}`} className="w-full bg-transparent px-1 outline-none" value={cell} onChange={(e) => setCell(rowIndex, colIndex, e.target.value)} />
                   </td>
                 ))}
@@ -274,8 +329,8 @@ function TableEditor({ table, onChange }: {
       </div>
       <div className="mt-2 flex flex-wrap items-end gap-2">
         <div className="min-w-[220px] flex-1">
-          <label className="field-label" htmlFor="paste-excel">Tempel dari Excel (TSV)</label>
-          <textarea id="paste-excel" rows={2} className="field font-mono text-xs" placeholder="Salin sel Excel lalu tempel di sini…" value={pasteText} onChange={(e) => setPasteText(e.target.value)} />
+          <label className="field-label" htmlFor="paste-excel">Tempel dari Excel / CSV</label>
+          <textarea id="paste-excel" rows={2} className="field font-mono text-xs" placeholder="Salin sel Excel/CSV lalu tempel di sini…" value={pasteText} onChange={(e) => setPasteText(e.target.value)} />
         </div>
         <button type="button" className="btn-secondary px-3" disabled={!pasteText.trim()} onClick={applyPaste}>Terapkan</button>
       </div>
@@ -283,10 +338,20 @@ function TableEditor({ table, onChange }: {
   );
 }
 
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
 export default function LaporanDetail({ user }: { user: User }) {
   const { id } = useParams<{ id: string }>();
   const reportId = id ?? "";
   const myCanonical = canonicalRole(user);
+  const { logoUrl } = useBranding();
   const canCollab = canAuditContent(user) && !isReadOnly(user);
   const isSupervisorOrManager = isSupervisorUser(user) || isManagerUser(user);
 
@@ -300,6 +365,7 @@ export default function LaporanDetail({ user }: { user: User }) {
   const [sourceMeta, setSourceMeta] = useState<{ id: string; file_name: string; size_bytes: number; created_at: string; uploaded_by_nama?: string | null; sha256?: string } | null>(null);
   const [finalizeBusy, setFinalizeBusy] = useState(false);
   const [annotateTarget, setAnnotateTarget] = useState<{ findingId: string; photoKey: string; src: string } | null>(null);
+  const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get("tab") || "konten";
@@ -386,6 +452,19 @@ export default function LaporanDetail({ user }: { user: User }) {
       });
     } catch { /* polling diam */ }
   }, [reportId]);
+
+  useEffect(() => {
+    const keys = [...new Set(reportFindings.flatMap((finding) => finding.foto))];
+    for (const key of keys) {
+      if (photoUrls[key]) continue;
+      apiFetchBlob(`/api/report-format/photos/${encodeURIComponent(key)}`)
+        .then(async (blob) => {
+          const dataUrl = await blobToDataUrl(blob);
+          setPhotoUrls((prev) => ({ ...prev, [key]: dataUrl }));
+        })
+        .catch(() => undefined);
+    }
+  }, [reportFindings, photoUrls]);
 
   useEffect(() => {
     if (!canCollab || !reportId) { setLoading(false); return; }
@@ -850,10 +929,14 @@ export default function LaporanDetail({ user }: { user: User }) {
 
   const previewHtml = useMemo(() => {
     if (!contextData || !reportHeader) return "";
-    const ctx = draftToContext(contextData, { header: reportHeader, findings: reportFindings }, () => undefined);
+    const ctx = draftToContext(contextData, { header: reportHeader, findings: reportFindings }, (key) => photoUrls[key]);
     return buildReportPages(
       {
         ...ctx,
+        branding: {
+          ...ctx.branding,
+          logo_url: logoUrl ? (logoUrl.startsWith("http") ? logoUrl : `${typeof window !== "undefined" ? window.location.origin : ""}${logoUrl}`) : undefined,
+        },
         signatures: signatures as never,
         signature_layout: Object.fromEntries(slotConfigs.map((slot) => [slot.slot, {
           column_span: slot.column_span, signature_width_mm: slot.signature_width_mm,
@@ -863,7 +946,7 @@ export default function LaporanDetail({ user }: { user: User }) {
       },
       reportHeader
     );
-  }, [contextData, reportHeader, reportFindings, signatures, collab, slotConfigs]);
+  }, [contextData, reportHeader, reportFindings, signatures, collab, slotConfigs, photoUrls, logoUrl]);
 
   function printPreview() {
     if (!previewHtml) { notify.error("Preview belum siap"); return; }
@@ -1063,6 +1146,18 @@ export default function LaporanDetail({ user }: { user: User }) {
                       ))}
                     </ul>
                   </div>
+                  {([
+                    ["sumber_data", "Penjelasan / Sumber Tabel"],
+                    ["sumber_foto", "Penjelasan / Sumber Foto"],
+                    ["konfirmasi_nama", "Nama Pihak yang Dikonfirmasi"],
+                    ["konfirmasi_jabatan", "Jabatan Pihak yang Dikonfirmasi"],
+                    ["konfirmasi_isi", "Hasil Konfirmasi"],
+                  ] as const).map(([key, label]) => (
+                    <div key={key} className="sm:col-span-2">
+                      <label className="field-label" htmlFor={`rf-${key}-${finding.id}`}>{label}</label>
+                      <textarea id={`rf-${key}-${finding.id}`} className="field" rows={2} value={String(finding[key] ?? "")} onChange={(e) => patchReportFinding(finding.id, { [key]: e.target.value } as Partial<ReportFindingData>)} />
+                    </div>
+                  ))}
                   <TableEditor table={finding.data_table} onChange={(next) => patchReportFinding(finding.id, { data_table: next })} />
                   <div className="mt-3 rounded-xl border border-slate-900/10 p-3 dark:border-white/[0.1]">
                     <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Foto Pendukung ({finding.foto.length})</p>

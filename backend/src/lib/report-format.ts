@@ -311,7 +311,7 @@ export type ReportFindingData = {
   konfirmasi_jabatan: string;
   konfirmasi_isi: string;
   sub_temuan: Array<{ judul: string; isi: string }>;
-  data_table: { headers: string[]; rows: string[][] };
+  data_table: { headers: string[]; rows: string[][]; merges?: Array<{ r: number; c: number; rowspan: number; colspan: number }> };
   sumber_data: string;
   sumber_foto: string;
   foto: string[];
@@ -395,6 +395,28 @@ export function sanitizeReportFinding(input: unknown): ReportFindingData {
     rows.push(raw.slice(0, 20).map((cell) => cleanStr(cell, 300)));
     if (rows.length >= 200) break;
   }
+  const mergesRaw: unknown[] = Array.isArray(table.merges) ? table.merges : [];
+  const merges: Array<{ r: number; c: number; rowspan: number; colspan: number }> = [];
+  const tableWidth = Math.max(headers.length, ...rows.map((row) => row.length), 1);
+  const overlaps = (a: { r: number; c: number; rowspan: number; colspan: number }) => merges.some((m) =>
+    a.r <= m.r + m.rowspan - 1 && a.r + a.rowspan - 1 >= m.r &&
+    a.c <= m.c + m.colspan - 1 && a.c + a.colspan - 1 >= m.c
+  );
+  for (const raw of mergesRaw) {
+    if (!raw || typeof raw !== "object") continue;
+    const m = raw as Record<string, unknown>;
+    const r = Number(m.r); const c = Number(m.c); const rowspan = Number(m.rowspan); const colspan = Number(m.colspan);
+    if (!Number.isInteger(r) || r < -1 || !Number.isInteger(c) || c < 0) continue;
+    if (!Number.isInteger(rowspan) || rowspan < 1 || rowspan > 10 || !Number.isInteger(colspan) || colspan < 1 || colspan > 10) continue;
+    if (c + colspan > tableWidth) continue;
+    // Header hanya horizontal dan tidak masuk ke body.
+    if (r === -1 && rowspan !== 1) continue;
+    if (r >= 0 && (r >= rows.length || r + rowspan > rows.length)) continue;
+    const candidate = { r, c, rowspan, colspan };
+    if (overlaps(candidate)) continue;
+    merges.push(candidate);
+    if (merges.length >= 50) break;
+  }
   const subRaw: unknown[] = Array.isArray(src.sub_temuan) ? src.sub_temuan : [];
   const sub_temuan: Array<{ judul: string; isi: string }> = [];
   for (const raw of subRaw) {
@@ -434,7 +456,7 @@ export function sanitizeReportFinding(input: unknown): ReportFindingData {
     konfirmasi_jabatan: cleanStr(src.konfirmasi_jabatan, 120),
     konfirmasi_isi: cleanStr(src.konfirmasi_isi),
     sub_temuan,
-    data_table: { headers, rows },
+    data_table: { headers, rows, merges },
     sumber_data: cleanStr(src.sumber_data, 2000),
     sumber_foto: cleanStr(src.sumber_foto, 2000),
     foto: cleanList(src.foto, 10, 2000),
