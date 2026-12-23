@@ -239,10 +239,17 @@ async function generateSuratTugas(
 app.get("/assignments", async (c) => {
   const rows = await c.env.DB.prepare(
     `SELECT a.*, u.nama AS auditor_nama, p.nama AS pkpt_nama,
-            (SELECT GROUP_CONCAT(u2.nama, ', ') FROM audit_assignment_auditors aa
-              JOIN users u2 ON u2.id = aa.user_id WHERE aa.assignment_id = a.id) AS team_nama,
-            (SELECT GROUP_CONCAT(aa.user_id, ',') FROM audit_assignment_auditors aa
-              WHERE aa.assignment_id = a.id) AS team_ids
+            (SELECT GROUP_CONCAT(nama, ', ') FROM (
+               SELECT u2.nama AS nama FROM users u2 WHERE u2.id = a.auditor_id
+               UNION
+               SELECT u3.nama FROM audit_assignment_auditors aa JOIN users u3 ON u3.id = aa.user_id
+               WHERE aa.assignment_id = a.id
+             )) AS team_nama,
+            (SELECT GROUP_CONCAT(id, ',') FROM (
+               SELECT a2.auditor_id AS id FROM audit_assignments a2 WHERE a2.id = a.id
+               UNION
+               SELECT aa.user_id FROM audit_assignment_auditors aa WHERE aa.assignment_id = a.id
+             )) AS team_ids
      FROM audit_assignments a
      JOIN users u ON u.id = a.auditor_id
      LEFT JOIN audit_pkpt p ON p.id = a.pkpt_id

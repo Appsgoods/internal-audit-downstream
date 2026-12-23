@@ -138,7 +138,9 @@ test("label halaman dan menu memakai istilah baku", () => {
   assert.match(read("src/lib/menuPermissions.ts"), /analytics: "Analitik Red Flag"/);
   assert.match(read("src/pages/ReportFormat.tsx"), />Format Laporan Audit</);
   assert.match(read("src/pages/Analytics.tsx"), />Analitik Red Flag</);
-  assert.match(read("src/pages/Laporan.tsx"), /Laporan Hasil Audit &amp; Arsip/);
+  const laporanPage = read("src/pages/Laporan.tsx");
+  assert.equal(laporanPage.includes("Laporan Hasil Audit &amp; Arsip"), false, "judul halaman tidak diduplikasi di konten");
+  assert.match(laporanPage, /Daftar Laporan/);
 });
 
 test("accordion sidebar default tertutup kecuali grup yang berisi route aktif", () => {
@@ -279,9 +281,10 @@ test("Format Laporan hanya konfigurasi; pembuatan laporan nyata di /laporan", ()
   assert.equal(report.includes("Tambah Temuan"), false);
   assert.equal(report.includes("<SignaturePanel"), false);
   const laporan = read("src/pages/Laporan.tsx");
-  assert.match(laporan, /<SignaturePanel/);
-  assert.match(laporan, /signatureTarget/);
   assert.match(laporan, /Buat Laporan Baru/);
+  assert.equal(laporan.includes("Berita Acara Pemeriksaan"), false);
+  assert.equal(laporan.includes("Arsip Dokumen"), false);
+  assert.equal(laporan.includes("<SignaturePanel"), false);
   const wizard = read("src/pages/LaporanBaru.tsx");
   assert.match(wizard, /contextToDraft/);
   assert.match(wizard, /Pilih Temuan/);

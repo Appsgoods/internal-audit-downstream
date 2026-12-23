@@ -54,7 +54,7 @@ async function loadReport(db: D1Database, user: Env["Variables"]["user"], report
   const row = await db.prepare(
     `SELECT r.*, u.is_demo AS creator_is_demo
      FROM audit_reports r LEFT JOIN users u ON u.id = r.created_by
-     WHERE r.id = ?`
+     WHERE r.id = ? AND r.deleted_at IS NULL`
   ).bind(reportId).first<ReportRow>();
   if (!row) return null;
   if (!canAccessCreatorWorld(user, row.creator_is_demo)) return null;

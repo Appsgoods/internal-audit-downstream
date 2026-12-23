@@ -282,7 +282,7 @@ function parseReportPayload(row: ReportRow): ReportPayload {
 async function loadReportRow(db: D1Database, id: string): Promise<ReportRow | null> {
   return db.prepare(
     `SELECT r.*, u.is_demo AS creator_is_demo FROM audit_reports r
-     LEFT JOIN users u ON u.id = r.created_by WHERE r.id = ?`
+     LEFT JOIN users u ON u.id = r.created_by WHERE r.id = ? AND r.deleted_at IS NULL`
   ).bind(id).first<ReportRow>();
 }
 
@@ -321,8 +321,8 @@ app.get("/reports", async (c) => {
   const assignmentId = c.req.query("assignment_id") || "";
   const scope = demoCreatorCondition("created_by", user);
   const rows = assignmentId
-    ? await c.env.DB.prepare(`SELECT * FROM audit_reports WHERE assignment_id = ? AND ${scope} ORDER BY created_at DESC LIMIT 100`).bind(assignmentId).all<ReportRow>()
-    : await c.env.DB.prepare(`SELECT * FROM audit_reports WHERE ${scope} ORDER BY created_at DESC LIMIT 100`).all<ReportRow>();
+    ? await c.env.DB.prepare(`SELECT * FROM audit_reports WHERE assignment_id = ? AND deleted_at IS NULL AND ${scope} ORDER BY created_at DESC LIMIT 100`).bind(assignmentId).all<ReportRow>()
+    : await c.env.DB.prepare(`SELECT * FROM audit_reports WHERE deleted_at IS NULL AND ${scope} ORDER BY created_at DESC LIMIT 100`).all<ReportRow>();
   const items = rows.results ?? [];
   // Hitung TTD per laporan dalam satu query (bukan N+1).
   const sigMap = new Map<string, { total: number; signed: number }>();
