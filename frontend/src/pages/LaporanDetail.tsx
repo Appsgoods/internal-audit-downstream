@@ -16,6 +16,8 @@ import { REPORT_CSS, buildReportPages } from "../lib/reportHtml";
 import PhotoAnnotator from "../components/PhotoAnnotator";
 import ReportA4Editor from "../components/ReportA4Editor";
 import { printHtmlDocument } from "../lib/printHtml";
+import VersionA4Preview from "../components/VersionA4Preview";
+import { diffLines, type DiffLine } from "../lib/textDiff";
 
 type CollabSection = {
   section_key: string;
@@ -463,6 +465,7 @@ export default function LaporanDetail({ user }: { user: User }) {
   const [versions, setVersions] = useState<ReportVersion[]>([]);
   const [versionLabel, setVersionLabel] = useState("");
   const [viewVersion, setViewVersion] = useState<{ id: string; version_no: number; content_json: unknown } | null>(null);
+  const [versionDiff, setVersionDiff] = useState<DiffLine[] | null>(null);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get("tab") || "konten";
@@ -1006,9 +1009,20 @@ export default function LaporanDetail({ user }: { user: User }) {
   async function openVersion(versionId: string) {
     try {
       const res = await api<{ data: { id: string; version_no: number; content_json: unknown } }>(`/api/laporan/${reportId}/versions/${versionId}`);
+      setVersionDiff(null);
       setViewVersion({ id: res.data.id, version_no: res.data.version_no, content_json: res.data.content_json });
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal memuat versi");
+    }
+  }
+
+  async function compareVersion() {
+    if (!viewVersion) return;
+    try {
+      const current = await api<{ data: { content_json: unknown } | null }>(`/api/laporan/${reportId}/a4-content`);
+      setVersionDiff(diffLines(tiptapPlainText(viewVersion.content_json), tiptapPlainText(current.data?.content_json)));
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal membandingkan versi");
     }
   }
 
@@ -1951,7 +1965,19 @@ export default function LaporanDetail({ user }: { user: User }) {
                 <button type="button" className="btn-secondary px-2 text-xs" onClick={() => setViewVersion(null)}>Tutup</button>
               </div>
             </div>
-            <pre className="mt-2 max-h-[50vh] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-900/[0.04] p-3 text-xs text-slate-700 dark:bg-white/[0.06] dark:text-slate-200">{tiptapPlainText(viewVersion.content_json)}</pre>
+            <button type="button" className="btn-secondary mt-2 px-2 text-xs" onClick={() => void compareVersion()}>Bandingkan dengan sekarang</button>
+            <div className="mt-2">
+              <VersionA4Preview contentJson={viewVersion.content_json} />
+            </div>
+            {versionDiff && (
+              <div className="mt-2 max-h-[40vh] overflow-auto rounded-lg border border-slate-900/10 font-mono text-[11px] dark:border-white/[0.1]">
+                {versionDiff.map((line, index) => (
+                  <div key={index} className={line.type === "add" ? "bg-emerald-50 text-emerald-800" : line.type === "remove" ? "bg-red-50 text-red-800" : "text-slate-600 dark:text-slate-300"}>
+                    {line.type === "add" ? "+" : line.type === "remove" ? "-" : " "} {line.text || " "}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </section>

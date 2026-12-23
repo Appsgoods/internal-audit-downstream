@@ -92,3 +92,45 @@ tersimpan, Simpan Draft, Reset Template + konfirmasi, jumlah kata, layout A4
 | Tabel target yang belum ada | `reports` (generik), `report_collaborators`, `report_finding_drafts`, `report_comments`, `report_versions`, `report_files` (khusus file report; `report_source_files` sudah ada), `report_activity_logs` |
 | Realtime / DO / Yjs | Belum ada |
 | Export Word/PDF | Belum ada (PDF hanya print browser; import Word sudah ada) |
+
+## Target Visual (Mockup) — acuan layout
+
+Mockup hanya acuan layout dan proporsi, **bukan** perintah mengganti branding.
+Dilarang menghardcode data contoh dari gambar (nama orang, nama PT, tanggal,
+komentar, progres 86%, jumlah user online). Semua data berasal dari report/user
+asli, atau kosong bila belum ada.
+
+### Desktop
+- Layout 3 area: sidebar kiri existing ±240px, editor di tengah, panel kanan ±360px.
+- Sidebar putih: logo + nama IA Downstream, menu Dashboard, Temuan, Report,
+  Followup, Pengaturan. Menu Report aktif dengan latar biru muda. Di bawahnya
+  nanti ada kartu Progres Report dan profil user login.
+- Header editor: tombol kembali, judul “Buat Report”, badge Draft (kuning muda),
+  subjudul nama dokumen + waktu simpan terakhir. Kanan: avatar user online
+  bertumpuk, teks jumlah online, tombol Simpan Draft (outline), Finalisasi (biru).
+- Toolbar putih sticky: undo, redo, Paragraf, Bold, Italic, Underline, bullet,
+  numbered, align, Insert Table, link, gambar, menu lainnya. Kanan toolbar:
+  indikator A4, jumlah kata, status “Tersimpan otomatis” (hijau).
+- Canvas abu muda; kertas A4 putih di tengah dengan shadow halus.
+- Isi kertas: logo kecil, judul LAPORAN HASIL AUDIT, tabel informasi report,
+  heading bagian dengan garis biru kecil di kiri.
+- Teks terkomentari di-highlight kuning. Kursor kolaborasi memakai label nama +
+  warna berbeda (mis. Auditor biru, Reviewer ungu).
+- Action Plan berbentuk tabel: No, Tindakan, PIC, Target Selesai, Status.
+- Panel kanan putih: tab Temuan, Komentar (badge jumlah), Versi, Info. Kartu
+  temuan punya badge risiko, kategori, PIC, target selesai. Thread komentar:
+  avatar, nama, badge role, jam, isi, Balas, input komentar, Kirim, Resolve.
+- Warna utama biru, teks navy gelap, border abu tipis, radius 8–12px, light mode
+  padat untuk kerja.
+
+### Mobile
+- Sidebar collapse; panel kanan menjadi bottom sheet/tab bawah; kertas A4
+  mengikuti lebar layar.
+
+### Batasan Langkah 1 (tetap berlaku)
+- Yang dibuat sekarang: header dasar, toolbar, kertas A4, status simpan, jumlah kata.
+- Jangan membuat panel kanan, progres report, avatar online, komentar, kursor
+  realtime, atau tombol Finalisasi aktif di Langkah 1.
+- Struktur layout disiapkan sebagai grid sidebar–editor–slot panel kanan, tetapi
+  slot panel kanan belum dirender.
+- Bila tema existing berbeda, ikuti tema existing.

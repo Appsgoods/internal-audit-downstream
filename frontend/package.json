@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/generate-pages-worker.mjs",
     "preview": "vite preview",
-    "test": "node --test src/lib/roles.test.ts src/lib/format.test.ts src/lib/excelio.test.ts src/lib/imageCompress.test.ts src/lib/photoAnnotation.test.ts src/lib/reportHtml.test.ts src/lib/docxReport.test.ts src/lib/ui-contract.test.ts"
+    "test": "node --test src/lib/roles.test.ts src/lib/format.test.ts src/lib/excelio.test.ts src/lib/imageCompress.test.ts src/lib/photoAnnotation.test.ts src/lib/textDiff.test.ts src/lib/reportHtml.test.ts src/lib/docxReport.test.ts src/lib/ui-contract.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",
