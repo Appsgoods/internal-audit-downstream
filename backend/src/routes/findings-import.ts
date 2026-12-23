@@ -4,7 +4,6 @@ import { writeLog } from "../lib/audit";
 import { createNotification } from "../lib/notifications";
 import { hashPassword } from "../lib/password";
 import { isDemoActor } from "../lib/demo-scope";
-import { canonicalRole } from "../lib/access-control";
 import { dashboardStatsStatement } from "../lib/dashboard-stats";
 import {
   buildColumnMap,
@@ -139,9 +138,6 @@ app.post("/", async (c) => {
   }
   if (isDemoActor(user)) {
     return c.json({ message: "Akun demo tidak dapat mengimpor temuan. Data demo sudah disiapkan otomatis." }, 403);
-  }
-  if (canonicalRole(user) === "admin") {
-    return c.json({ message: "Admin Sistem tidak dapat mengimpor temuan audit" }, 403);
   }
 
   // Parsing Excel/CSV dilakukan di browser; Worker hanya menerima baris JSON

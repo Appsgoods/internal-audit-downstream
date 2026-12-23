@@ -929,7 +929,7 @@ app.post("/:id/workflow", async (c) => {
     return c.json({ message: "Aksi alur temuan tidak valid" }, 400);
   // Verifikasi (yang menutup temuan) hanya Supervisor/Manager, bukan Staff
   // maupun Admin Sistem.
-  if (action === "verify" && canonicalRole(user) !== "supervisor" && canonicalRole(user) !== "manager") {
+  if (action === "verify" && !isManager(user) && !isSupervisor(user)) {
     return c.json({ message: "Verifikasi temuan hanya untuk Supervisor atau Manager" }, 403);
   }
   // Aturan transisi dapat diubah Super Admin (Admin → Aturan Alur Kerja).

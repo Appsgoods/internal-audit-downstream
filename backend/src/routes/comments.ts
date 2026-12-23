@@ -120,7 +120,6 @@ app.patch("/:findingId/:commentId", async (c) => {
   if (!row) return c.json({ message: "Komentar tidak ditemukan" }, 404);
   if (!picCanSeeComment(user, row)) return c.json({ message: "Akses ditolak" }, 403);
   if (row.user_id !== user.id && user.role !== "Admin") return c.json({ message: "Hanya penulis atau Admin yang dapat mengedit komentar" }, 403);
-  if (canonicalRole(user) === "admin" && row.user_id !== user.id) return c.json({ message: "Admin Sistem hanya dapat mengedit komentarnya sendiri" }, 403);
   const body = await c.req.json<any>().catch(() => ({}));
   const content = typeof body.content === "string" ? body.content.trim() : "";
   if (!content) return c.json({ message: "Komentar tidak boleh kosong" }, 400);
@@ -144,7 +143,6 @@ app.delete("/:findingId/:commentId", async (c) => {
   if (!picCanSeeComment(user, row)) return c.json({ message: "Akses ditolak" }, 403);
   if (row.user_id !== user.id && user.role !== "Admin" && user.role !== "Auditor")
     return c.json({ message: "Anda tidak memiliki izin menghapus komentar ini" }, 403);
-  if (canonicalRole(user) === "admin" && row.user_id !== user.id) return c.json({ message: "Admin Sistem hanya dapat mengarsipkan komentarnya sendiri" }, 403);
   const now = new Date().toISOString();
   await c.env.DB.prepare("UPDATE comments SET deleted_at = ?, deleted_by = ?, hidden_at = ?, hidden_by = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL")
     .bind(now, user.id, now, user.id, now, commentId).run();
