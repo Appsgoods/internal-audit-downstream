@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { fmtDateTime } from "../lib/format";
 import { notify } from "../lib/toast";
-import { CANONICAL_ROLE_LABELS, canAuditContent, canonicalRole, isManagerUser, isReadOnly, isSupervisorUser, type CanonicalRole } from "../lib/roles";
+import { CANONICAL_ROLE_LABELS, canAuditContent, canonicalRole, isAdminSystem, isManagerUser, isReadOnly, isSupervisorUser, type CanonicalRole } from "../lib/roles";
+import { confirmPermanentDelete } from "../lib/permanentDelete";
 import AppIcon, { Spinner } from "../components/icons";
 import EmptyState from "../components/EmptyState";
 import type { User } from "../types";
@@ -186,6 +187,7 @@ export default function LaporanDetail({ user }: { user: User }) {
   const [reportHeader, setReportHeader] = useState<ReportOptions | null>(null);
   const [reportFindings, setReportFindings] = useState<ReportFindingData[]>([]);
   const [contextData, setContextData] = useState<ReportContext | null>(null);
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get("tab") || "konten";
   const setTab = (next: string) => {
@@ -1256,6 +1258,21 @@ export default function LaporanDetail({ user }: { user: User }) {
         )}
         {["approved", "final", "distributed", "archived"].includes(effectiveReportStatus) && (
           <button type="button" className="btn-secondary px-3" onClick={printPreview}>Cetak / Simpan PDF</button>
+        )}
+        {isAdminSystem(user) && (
+          <button
+            type="button"
+            className="btn-danger px-3"
+            onClick={() => {
+              void (async () => {
+                if (await confirmPermanentDelete(`laporan "${reportTitle}"`, `/api/admin/permanent/reports/${reportId}`)) {
+                  navigate("/laporan");
+                }
+              })();
+            }}
+          >
+            Hapus Permanen
+          </button>
         )}
       </footer>
     </div>

@@ -8,7 +8,8 @@ import type { AuditAssignment, AuditTemplate, Finding, User } from "../types";
 import EmptyState from "../components/EmptyState";
 import ConfirmDialog from "../components/ConfirmDialog";
 import SignaturePanel from "../components/SignaturePanel";
-import { canAuditContent } from "../lib/roles";
+import { canAuditContent, isAdminSystem } from "../lib/roles";
+import { confirmPermanentDelete } from "../lib/permanentDelete";
 
 function formatTanggal(iso: string): string {
   const d = new Date(iso);
@@ -350,6 +351,21 @@ export default function Laporan({ user }: { user: User }) {
                       <button type="button" className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-red-700 hover:bg-red-50 lg:min-h-[32px]" onClick={() => setDocDeleteTarget(doc)}>
                         Arsipkan
                       </button>
+                      {isAdminSystem(user) && (
+                        <button
+                          type="button"
+                          className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-red-800 hover:bg-red-100 lg:min-h-[32px]"
+                          onClick={() => {
+                            void (async () => {
+                              if (await confirmPermanentDelete(`dokumen "${doc.title}"`, `/api/admin/permanent/documents/${doc.id}`)) {
+                                await loadDocuments();
+                              }
+                            })();
+                          }}
+                        >
+                          Hapus Permanen
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

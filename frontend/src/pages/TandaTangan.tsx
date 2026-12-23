@@ -2,7 +2,8 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, apiFetchBlob } from "../lib/api";
 import { useBranding } from "../lib/branding";
-import { isReadOnly } from "../lib/roles";
+import { isAdminSystem, isReadOnly } from "../lib/roles";
+import { confirmPermanentDelete } from "../lib/permanentDelete";
 import { notify } from "../lib/toast";
 import { printDocument } from "../lib/printDocument";
 import type { AuditAssignment, AuditTemplate, MySignatureStatus, SignatureDocument, User } from "../types";
@@ -623,6 +624,22 @@ export default function TandaTangan({ user }: { user: User }) {
               )}
               {user.role === "Admin" && (
                 <button type="button" className="btn-danger px-3" onClick={() => setDeleteTarget(detail)}>Arsipkan</button>
+              )}
+              {isAdminSystem(user) && (
+                <button
+                  type="button"
+                  className="btn-danger px-3"
+                  onClick={() => {
+                    void (async () => {
+                      if (await confirmPermanentDelete(`dokumen TTD "${detail.title}"`, `/api/admin/permanent/signature-documents/${detail.id}`)) {
+                        setDetail(null);
+                        await loadDocs();
+                      }
+                    })();
+                  }}
+                >
+                  Hapus Permanen
+                </button>
               )}
               <button type="button" className="btn-ghost px-3" onClick={() => setDetail(null)}>Tutup</button>
             </div>

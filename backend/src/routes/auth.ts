@@ -65,7 +65,7 @@ app.post("/login", async (c) => {
       const newAdminId = crypto.randomUUID();
       try {
         await c.env.DB.prepare(
-          "INSERT INTO users (id, nama, email, password_hash, role, is_active, created_at) VALUES (?, ?, ?, ?, 'Admin', 1, ?)"
+          "INSERT INTO users (id, nama, email, password_hash, role, is_active, job_level, canonical_role, created_at) VALUES (?, ?, ?, ?, 'Admin', 1, 'manager', 'manager', ?)"
         ).bind(newAdminId, "Admin", email, hash, nowIso).run();
         await writeLog(c.env.DB, { id: newAdminId, nama: "Admin", role: "Admin" },
           "BOOTSTRAP_ADMIN_CREATE", "Membuat Admin pertama melalui bootstrap login");

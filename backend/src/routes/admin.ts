@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { Env } from "../middleware/auth";
 import { hashPassword } from "../lib/password";
 import { isValidEmail } from "../lib/validation";
@@ -13,9 +13,25 @@ import { deleteDemoData, generateTempPassword, getDemoStatus, resetCompanyData, 
 import { restoreBackup } from "../lib/restore";
 import { CACHE_KEYS, cacheDelete } from "../lib/cache";
 import { dashboardStatsStatement } from "../lib/dashboard-stats";
-import { canonicalRole, isJobLevel } from "../lib/access-control";
+import { canonicalRole, isAdminSystem, isJobLevel } from "../lib/access-control";
+import {
+  deleteAnalyticsImportPermanent,
+  deleteAssignmentPermanent,
+  deleteDocumentPermanent,
+  deleteFindingPermanent,
+  deleteReportPermanent,
+  deleteSignatureDocumentPermanent,
+} from "../lib/permanent-delete";
 
 const app = new Hono<Env>();
+
+function canonicalFrom(role: string, level: string): string {
+  if (role === "PIC" || level === "pic") return "auditee_pic";
+  if (level === "admin") return "admin";
+  if (level === "manager") return "manager";
+  if (level === "supervisor") return "supervisor";
+  return "staff_auditor";
+}
 
 // GET /api/admin/users
 app.get("/users", async (c) => {
@@ -56,6 +72,7 @@ app.post("/users", async (c) => {
   const jobLevelRaw = body.job_level !== undefined ? String(body.job_level) : "";
   if (jobLevelRaw && !isJobLevel(jobLevelRaw)) return c.json({ message: "Level jabatan tidak valid" }, 400);
   const jobLevel = jobLevelRaw || (role === "PIC" ? "pic" : role === "Admin" ? "manager" : "staff");
+  const canonical = canonicalFrom(role, jobLevel);
 
   const exists = await c.env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
   if (exists) return c.json({ message: "Email sudah terdaftar" }, 409);
@@ -64,8 +81,8 @@ app.post("/users", async (c) => {
   const id = crypto.randomUUID();
   try {
     await c.env.DB.prepare(
-      "INSERT INTO users (id, nama, email, password_hash, role, departemen, jabatan, is_active, access_mode, job_level, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)"
-    ).bind(id, nama, email, hash, role, departemen, jabatan, accessMode, jobLevel, new Date().toISOString()).run();
+      "INSERT INTO users (id, nama, email, password_hash, role, departemen, jabatan, is_active, access_mode, job_level, canonical_role, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)"
+    ).bind(id, nama, email, hash, role, departemen, jabatan, accessMode, jobLevel, canonical, new Date().toISOString()).run();
   } catch (error) {
     if (String((error as Error)?.message || "").includes("UNIQUE")) {
       return c.json({ message: "Email sudah terdaftar" }, 409);
@@ -170,11 +187,13 @@ app.patch("/users/:id", async (c) => {
   if (body.job_level !== undefined) {
     const level = String(body.job_level);
     if (!isJobLevel(level)) return c.json({ message: "Level jabatan tidak valid" }, 400);
-    updates.push("job_level = ?");
-    binds.push(level);
+    const effectiveRole = body.role !== undefined ? String(body.role) : target.role;
+    updates.push("job_level = ?", "canonical_role = ?");
+    binds.push(level, canonicalFrom(effectiveRole, level));
   } else if (body.role !== undefined) {
-    updates.push("job_level = ?");
-    binds.push(body.role === "PIC" ? "pic" : body.role === "Admin" ? "manager" : "staff");
+    const level = body.role === "PIC" ? "pic" : body.role === "Admin" ? "manager" : "staff";
+    updates.push("job_level = ?", "canonical_role = ?");
+    binds.push(level, canonicalFrom(String(body.role), level));
   }
   if (body.password !== undefined && String(body.password).length > 0) {
     if (String(body.password).length < 10) {
@@ -475,6 +494,85 @@ app.post("/reset-company-data", async (c) => {
     message: `Reset selesai: ${result.findingsDeleted} temuan dan ${result.evidenceDeleted} berkas bukti dihapus` +
       `${result.demoUsersDeleted ? `, termasuk ${result.demoUsersDeleted} akun demo` : ""}. Aplikasi siap dipakai dengan data asli; pengguna asli, master data, dan pengaturan dipertahankan.`,
   });
+});
+
+// --- Hapus permanen (khusus Admin Sistem / "akun dewa") ---
+// Berbeda dari arsip: data dan turunannya benar-benar dihapus. Wajib konfirmasi
+// ketik "HAPUS PERMANEN"; aksi tetap dicatat di audit log.
+async function permanentDeleteGuard(c: Context<Env>): Promise<{ reason: string } | Response> {
+  const user = c.get("user");
+  if (!isAdminSystem(user)) return c.json({ message: "Hanya Admin Sistem yang dapat menghapus permanen" }, 403);
+  const body = await c.req.json<any>().catch(() => ({}));
+  if (String(body?.confirm || "") !== "HAPUS PERMANEN") {
+    return c.json({ message: 'Ketik "HAPUS PERMANEN" untuk konfirmasi' }, 400);
+  }
+  return { reason: typeof body?.reason === "string" ? body.reason.trim().slice(0, 500) : "" };
+}
+
+app.delete("/permanent/findings/:id", async (c) => {
+  const guard = await permanentDeleteGuard(c);
+  if (guard instanceof Response) return guard;
+  const id = c.req.param("id") ?? "";
+  const result = await deleteFindingPermanent(c.env.DB, c.env.EVIDENCE_BUCKET, id);
+  if (!result) return c.json({ message: "Temuan tidak ditemukan" }, 404);
+  await writeLog(c.env.DB, c.get("user"), "PERMANENT_DELETE",
+    `Menghapus permanen temuan ${id}${guard.reason ? ` — alasan: ${guard.reason}` : ""} (${JSON.stringify(result.deleted)}, ${result.r2Deleted} objek R2)`);
+  return c.json({ ...result, message: "Temuan dihapus permanen" });
+});
+
+app.delete("/permanent/reports/:id", async (c) => {
+  const guard = await permanentDeleteGuard(c);
+  if (guard instanceof Response) return guard;
+  const id = c.req.param("id") ?? "";
+  const result = await deleteReportPermanent(c.env.DB, c.env.EVIDENCE_BUCKET, id);
+  if (!result) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  await writeLog(c.env.DB, c.get("user"), "PERMANENT_DELETE",
+    `Menghapus permanen laporan ${id}${guard.reason ? ` — alasan: ${guard.reason}` : ""} (${JSON.stringify(result.deleted)}, ${result.r2Deleted} objek R2)`);
+  return c.json({ ...result, message: "Laporan dihapus permanen" });
+});
+
+app.delete("/permanent/documents/:id", async (c) => {
+  const guard = await permanentDeleteGuard(c);
+  if (guard instanceof Response) return guard;
+  const id = c.req.param("id") ?? "";
+  const result = await deleteDocumentPermanent(c.env.DB, c.env.EVIDENCE_BUCKET, id);
+  if (!result) return c.json({ message: "Dokumen arsip tidak ditemukan" }, 404);
+  await writeLog(c.env.DB, c.get("user"), "PERMANENT_DELETE",
+    `Menghapus permanen dokumen arsip ${id}${guard.reason ? ` — alasan: ${guard.reason}` : ""}`);
+  return c.json({ ...result, message: "Dokumen arsip dihapus permanen" });
+});
+
+app.delete("/permanent/assignments/:id", async (c) => {
+  const guard = await permanentDeleteGuard(c);
+  if (guard instanceof Response) return guard;
+  const id = c.req.param("id") ?? "";
+  const result = await deleteAssignmentPermanent(c.env.DB, id);
+  if (!result) return c.json({ message: "Penugasan tidak ditemukan" }, 404);
+  await writeLog(c.env.DB, c.get("user"), "PERMANENT_DELETE",
+    `Menghapus permanen penugasan ${id}${guard.reason ? ` — alasan: ${guard.reason}` : ""} (${JSON.stringify(result.deleted)})`);
+  return c.json({ ...result, message: "Penugasan dihapus permanen (temuan terkait dilepas tautannya)" });
+});
+
+app.delete("/permanent/signature-documents/:id", async (c) => {
+  const guard = await permanentDeleteGuard(c);
+  if (guard instanceof Response) return guard;
+  const id = c.req.param("id") ?? "";
+  const result = await deleteSignatureDocumentPermanent(c.env.DB, c.env.EVIDENCE_BUCKET, id);
+  if (!result) return c.json({ message: "Dokumen tanda tangan tidak ditemukan" }, 404);
+  await writeLog(c.env.DB, c.get("user"), "PERMANENT_DELETE",
+    `Menghapus permanen dokumen tanda tangan ${id}${guard.reason ? ` — alasan: ${guard.reason}` : ""}`);
+  return c.json({ ...result, message: "Dokumen tanda tangan dihapus permanen" });
+});
+
+app.delete("/permanent/analytics-imports/:id", async (c) => {
+  const guard = await permanentDeleteGuard(c);
+  if (guard instanceof Response) return guard;
+  const id = c.req.param("id") ?? "";
+  const result = await deleteAnalyticsImportPermanent(c.env.DB, id);
+  if (!result) return c.json({ message: "Import analitik tidak ditemukan" }, 404);
+  await writeLog(c.env.DB, c.get("user"), "PERMANENT_DELETE",
+    `Menghapus permanen import analitik ${id}${guard.reason ? ` — alasan: ${guard.reason}` : ""}`);
+  return c.json({ ...result, message: "Import analitik dihapus permanen" });
 });
 
 export default app;

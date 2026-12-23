@@ -9,7 +9,8 @@ import AppIcon, { Spinner } from "../components/icons";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { useDisplaySettings, type FindingsColumnKey } from "../lib/displaySettings";
 import { useUserPreferences } from "../lib/userPreferences";
-import { isManagerUser, isSupervisorUser } from "../lib/roles";
+import { isAdminSystem, isManagerUser, isSupervisorUser } from "../lib/roles";
+import { confirmPermanentDelete } from "../lib/permanentDelete";
 import { fmtDateTime } from "../lib/format";
 import { usePicPresence } from "../lib/presence";
 
@@ -1231,6 +1232,19 @@ export default function FindingsList({ user }: { user: User }) {
                               </>
                             )}
                           </>
+                        )}
+                        {isAdminSystem(user) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void (async () => {
+                                if (await confirmPermanentDelete(`temuan "${f.judul}"`, `/api/admin/permanent/findings/${f.id}`)) load();
+                              })();
+                            }}
+                            className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-sm font-bold text-red-700 transition-colors hover:bg-red-50 lg:min-h-[32px]"
+                          >
+                            Hapus Permanen
+                          </button>
                         )}
                       </div>
                     </td>
