@@ -90,6 +90,11 @@ function countWords(text: string): number {
   return trimmed ? trimmed.split(/\s+/).length : 0;
 }
 
+function countChars(text: string): number {
+  const trimmed = text.trim();
+  return trimmed ? trimmed.length : 0;
+}
+
 function ToolButton({ onClick, active, disabled, label, title, children }: {
   onClick: () => void;
   active?: boolean;
@@ -553,6 +558,8 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
   const [savedAt, setSavedAt] = useState<string | null>(initial?.updatedAt ?? null);
   const [savingStatus, setSavingStatus] = useState<"idle" | "saving" | "saved">(initial ? "saved" : "idle");
   const [wordCount, setWordCount] = useState(0);
+  const [charCount, setCharCount] = useState(0);
+  const [pageCount, setPageCount] = useState(1);
   const [serverVersion, setServerVersion] = useState<number | null>(null);
   const [syncState, setSyncState] = useState<"local" | "saving" | "saved" | "conflict">("local");
   const timerRef = useRef<number | undefined>(undefined);
@@ -683,7 +690,19 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
     let disposed = false;
     let fallbackTimer = 0;
     const wordCountSync = () => setWordCount(countWords(editor.getText()));
+    const charCountSync = () => setCharCount(countChars(editor.getText()));
+    const pageCountSync = () => {
+      const text = editor.getText();
+      // Estimasi halaman: setiap halaman A4 sekitar 1123px tinggi
+      // dengan font size sekitar 12px dan line height 1.5 = ~17px per baris
+      // jadi setengah baris per kata rata-rata, estimasi = Math.ceil(text.split(' ').length / 65) + 1
+      const words = text.trim().split(/\s+/).length;
+      const estimatedPages = Math.max(1, Math.ceil(words / 65));
+      setPageCount(estimatedPages);
+    };
     ydoc.on("update", wordCountSync);
+    ydoc.on("update", charCountSync);
+    ydoc.on("update", pageCountSync);
     const provider = new ReportCollabProvider(ydoc, awareness, url, {
       onSynced: () => {
         if (disposed) return;
@@ -896,6 +915,10 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
           <span className="font-bold" style={{ color: "var(--brand)" }}>A4</span>
           <span aria-hidden="true">{"\u00B7"}</span>
           <span>{wordCount.toLocaleString("id-ID")} kata</span>
+          <span aria-hidden="true">{"·"}</span>
+          <span className="text-[10px] text-slate-500 dark:text-slate-400">{charCount.toLocaleString("id-ID")} karakter</span>
+          <span aria-hidden="true">{"·"}</span>
+          <span className="text-[10px] text-slate-500 dark:text-slate-400">~{pageCount} halaman</span>
           <span aria-hidden="true">{"\u00B7"}</span>
           {syncState === "saved" ? (
             <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-300"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-500" />Tersimpan otomatis{savedAt ? ` · ${fmtDateTime(savedAt)}` : ""}</span>
