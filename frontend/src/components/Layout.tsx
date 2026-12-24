@@ -257,12 +257,13 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
     if (!isReportEditor) { setReportProgress(null); return; }
     const id = location.pathname.split("/")[2];
     let active = true;
-    api<{ data: { sections?: Array<{ status: string }>; report_status?: string } }>(`/api/laporan/${encodeURIComponent(id)}/collab`)
+    api<{ data: { sections?: Array<{ status: string }>; report_status?: string; drafts_total?: number; drafts_complete?: number } }>(`/api/laporan/${encodeURIComponent(id)}/collab`)
       .then((res) => {
         if (!active) return;
         const secs = res.data?.sections ?? [];
-        const done = secs.filter((x) => x.status === "approved").length;
-        setReportProgress({ done, total: secs.length, pct: secs.length ? Math.round((done / secs.length) * 100) : 0, status: res.data?.report_status ?? "" });
+        const done = res.data?.drafts_total ? (res.data.drafts_complete ?? 0) : secs.filter((x) => x.status === "approved").length;
+        const total = res.data?.drafts_total ? res.data.drafts_total : secs.length;
+        setReportProgress({ done, total, pct: total ? Math.round((done / total) * 100) : 0, status: res.data?.report_status ?? "" });
       })
       .catch(() => { if (active) setReportProgress(null); });
     return () => { active = false; };

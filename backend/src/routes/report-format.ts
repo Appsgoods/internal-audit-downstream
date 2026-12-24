@@ -336,9 +336,18 @@ app.get("/reports", async (c) => {
     ).bind(...items.map((item) => item.id)).all<{ entity_id: string; total: number; signed: number }>();
     for (const row of sigRows.results ?? []) sigMap.set(row.entity_id, { total: row.total, signed: row.signed ?? 0 });
   }
+  const draftMap = new Map<string, number>();
+  if (items.length) {
+    const draftPlaceholders = items.map(() => "?").join(",");
+    const draftCountRows = await c.env.DB.prepare(
+      `SELECT report_id, COUNT(*) AS n FROM report_finding_drafts WHERE report_id IN (${draftPlaceholders}) GROUP BY report_id`
+    ).bind(...items.map((item) => item.id)).all<{ report_id: string; n: number }>();
+    for (const r of draftCountRows.results ?? []) draftMap.set(r.report_id, r.n ?? 0);
+  }
   return c.json({
     data: items.map((row) => ({
       ...summarizeReport(row),
+      findings_count: draftMap.get(row.id) ?? 0,
       ttd_total: sigMap.get(row.id)?.total ?? 0,
       ttd_signed: sigMap.get(row.id)?.signed ?? 0,
     })),
@@ -397,7 +406,6 @@ app.get("/reports/:id", async (c) => {
   return c.json({ data: {
     ...summarizeReport(row),
     header: parseReportPayload(row).header,
-    findings: parseReportPayload(row).findings,
     followups: followups.results ?? [],
     recipients,
     distributed_at: row.distributed_at ?? null,
@@ -406,24 +414,6 @@ app.get("/reports/:id", async (c) => {
     approved_by: row.approved_by ?? null,
     approved_at: row.approved_at ?? null,
   } });
-});
-
-app.put("/reports/:id", allow("Admin", "Auditor"), async (c) => {
-  const user = c.get("user");
-  const row = await loadReportRowFor(c.env.DB, c.req.param("id") ?? "", user);
-  if (!row) return c.json({ message: "Report tidak ditemukan" }, 404);
-  if (row.status !== "draft") return c.json({ message: "Report final terkunci. Buat revisi versi baru untuk mengubah." }, 409);
-  const body = await c.req.json<any>().catch(() => ({}));
-  const expectedUpdatedAt = typeof body.expected_updated_at === "string" ? body.expected_updated_at : "";
-  if (expectedUpdatedAt && expectedUpdatedAt !== row.updated_at) {
-    return c.json({ message: "Laporan sudah diubah pengguna lain. Muat ulang sebelum menyimpan.", current_updated_at: row.updated_at }, 409);
-  }
-  const payload = sanitizeReportPayload(body);
-  const now = new Date().toISOString();
-  await c.env.DB.prepare("UPDATE audit_reports SET header_json = ?, findings_json = ?, updated_at = ? WHERE id = ?")
-    .bind(JSON.stringify(payload.header), JSON.stringify(payload.findings), now, row.id).run();
-  await writeLog(c.env.DB, user, "REPORT_DRAFT_UPDATED", `Menyimpan draft report ${payload.header.nomor_laporan || row.id} (${payload.findings.length} temuan)`);
-  return c.json({ message: "Draft report disimpan", updated_at: now });
 });
 
 app.delete("/reports/:id", allow("Admin"), async (c) => {
@@ -464,15 +454,7 @@ async function reportFinalizeErrors(db: D1Database, row: ReportRow): Promise<str
   if (!["approved", "final"].includes(row.status)) {
     errors.push("Laporan harus disetujui Manager terlebih dahulu (status approved)");
   }
-  const sections = await db.prepare("SELECT section_key, status FROM report_sections WHERE report_id = ?")
-    .bind(row.id).all<{ section_key: string; status: string }>();
-  const sectionMap = new Map((sections.results ?? []).map((section) => [section.section_key, section.status]));
-  for (const key of ["overview", "conclusion"]) {
-    if (sectionMap.get(key) !== "approved") errors.push(`Section ${key} belum disetujui Supervisor`);
-  }
-  for (const section of sections.results ?? []) {
-    if (section.status !== "approved") errors.push(`Section ${section.section_key} belum approved (${section.status})`);
-  }
+  // Sistem terbaru: tidak ada gerbang approval per-section metadata.
   const sigs = await db.prepare(
     "SELECT slot, status FROM document_signatures WHERE entity_type = 'laporan' AND entity_id = ? AND document_version = ?"
   ).bind(row.id, row.version).all<{ slot: string | null; status: string }>();
@@ -497,33 +479,26 @@ app.post("/reports/:id/finalize", allow("Admin", "Auditor"), async (c) => {
   if (row.status === "final") return c.json({ message: "Report sudah final" }, 409);
   const readinessErrors = await reportFinalizeErrors(c.env.DB, row);
   if (readinessErrors.length) return c.json({ message: readinessErrors.join("; ") }, 409);
-  // Draft temuan yang sudah dipreview wajib punya risiko & PIC sebelum final.
-  const draftIssues = await c.env.DB.prepare(
-    "SELECT COUNT(*) AS n FROM report_finding_drafts WHERE report_id = ? AND (risk_level IS NULL OR risk_level = '' OR pic_user_id IS NULL)"
-  ).bind(row.id).first<{ n: number }>();
-  if ((draftIssues?.n ?? 0) > 0) {
-    return c.json({ message: "Masih ada draft temuan tanpa risiko atau PIC. Lengkapi di panel Temuan sebelum finalisasi." }, 409);
-  }
-  const payload = parseReportPayload(row);
-  if (!payload.findings.length) return c.json({ message: "Tambahkan minimal satu temuan sebelum finalisasi" }, 400);
-
-  // Validasi menyeluruh SEBELUM menulis apa pun.
+  // Sumber tunggal finalisasi: draft temuan dari dokumen TipTap. Payload
+  // findings_json lama (jalur draft metadata) tidak lagi dibaca/ditulis.
+  const headerMeta = (() => { try { return JSON.parse(row.header_json || "{}") as { nomor_laporan?: string; periode?: string; audit_title?: string }; } catch { return {}; } })();
+  const draftRows = (await c.env.DB.prepare(
+    "SELECT * FROM report_finding_drafts WHERE report_id = ? ORDER BY sort_order ASC, created_at ASC"
+  ).bind(row.id).all<any>()).results ?? [];
+  if (!draftRows.length) return c.json({ message: "Tambahkan minimal satu temuan dari editor (panel Temuan) sebelum finalisasi" }, 400);
   const errors: string[] = [];
-  for (const [index, finding] of payload.findings.entries()) {
-    if (!finding.judul.trim()) errors.push(`Temuan #${index + 1}: judul wajib diisi`);
-    if (!finding.kondisi.trim()) errors.push(`Temuan #${index + 1}: kondisi wajib diisi`);
-    for (const [planIndex, plan] of finding.action_plans.entries()) {
-      if (!plan.text.trim()) errors.push(`Temuan #${index + 1} action plan #${planIndex + 1}: uraian wajib diisi`);
-      if (!plan.pic_id) errors.push(`Temuan #${index + 1} action plan #${planIndex + 1}: PIC wajib dipilih`);
-      if (!isValidDate(plan.due_date)) errors.push(`Temuan #${index + 1} action plan #${planIndex + 1}: due date tidak valid`);
-    }
-  }
-  const picIds = [...new Set(payload.findings.flatMap((f) => f.action_plans.map((p) => p.pic_id)).filter((id): id is string => Boolean(id)))];
   const reportDemo = row.creator_is_demo === 1 ? 1 : 0;
+  for (const [index, draft] of draftRows.entries()) {
+    if (!String(draft.title ?? "").trim()) errors.push(`Temuan #${index + 1}: judul wajib diisi`);
+    if (!["Tinggi", "Menengah", "Rendah"].includes(String(draft.risk_level ?? ""))) errors.push(`Temuan #${index + 1}: risiko wajib dipilih`);
+    if (!draft.pic_user_id) errors.push(`Temuan #${index + 1}: PIC wajib dipilih`);
+    if (!isValidDate(String(draft.target_date ?? ""))) errors.push(`Temuan #${index + 1}: target selesai tidak valid`);
+  }
+  const picIds = [...new Set(draftRows.map((d: any) => d.pic_user_id).filter(Boolean))];
   for (const picId of picIds) {
     const pic = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'PIC' AND is_active = 1 AND is_demo = ?")
       .bind(picId, reportDemo).first();
-    if (!pic) errors.push("Salah satu PIC pada action plan tidak ditemukan/tidak aktif (atau bukan akun PIC)");
+    if (!pic) errors.push("Salah satu PIC draft tidak ditemukan/tidak aktif (atau bukan akun PIC)");
   }
   if (errors.length) return c.json({ message: errors.slice(0, 12).join("; ") }, 400);
 
@@ -536,8 +511,8 @@ app.post("/reports/:id/finalize", allow("Admin", "Auditor"), async (c) => {
   const statements: D1PreparedStatement[] = [];
   const pendingNotifications: Array<Parameters<typeof createNotification>[1]> = [];
 
-  for (const finding of payload.findings) {
-    let findingId = finding.finding_id;
+  for (const draft of draftRows) {
+    let findingId = draft.finding_id as string | null;
     if (findingId) {
       const exists = await c.env.DB.prepare("SELECT id FROM findings WHERE id = ? AND archived_at IS NULL").bind(findingId).first();
       if (!exists) findingId = null;
@@ -545,63 +520,69 @@ app.post("/reports/:id/finalize", allow("Admin", "Auditor"), async (c) => {
     if (!findingId) {
       findingId = crypto.randomUUID();
       const nomor = `IA-${now.slice(0, 10).replace(/-/g, "")}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-      const prioritas = finding.indikasi === "Tinggi" ? "Tinggi" : finding.indikasi === "Rendah" ? "Rendah" : "Sedang";
+      const prioritas = draft.risk_level === "Tinggi" ? "Tinggi" : draft.risk_level === "Rendah" ? "Rendah" : "Sedang";
       statements.push(
         c.env.DB.prepare(
           `INSERT INTO findings (id, nomor, no_laporan, periode, nama_pt, judul, deskripsi, kriteria, faktor_penyebab,
-             indikasi_risiko, rekomendasi, action_plan, prioritas, tipe_risiko, nilai_temuan, status, created_by, created_at, updated_at, assignment_id, is_demo, source_report_id, source_finding_key)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Operasional', 0, 'Open', ?, ?, ?, ?, ?, ?, ?)`
+             indikasi_risiko, rekomendasi, action_plan, management_response, prioritas, tipe_risiko, nilai_temuan, status, created_by, created_at, updated_at, assignment_id, is_demo, source_report_id, source_finding_key)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).bind(
-          findingId, nomor, payload.header.nomor_laporan || null, payload.header.periode || null,
-          assignment?.area_audit || payload.header.audit_title || null, finding.judul, finding.kondisi,
-          finding.kriteria || null, finding.faktor.join("; ") || null, finding.indikasi_risiko.join("; ") || null,
-          finding.rekomendasi.join("; ") || null, finding.action_plans[0]?.text || "Tindak lanjut sesuai action plan",
-          prioritas, user.id, now, now, row.assignment_id, reportDemo, row.id, finding.id
+          findingId, nomor, headerMeta.nomor_laporan || null, headerMeta.periode || null,
+          assignment?.area_audit || headerMeta.audit_title || null, draft.title, draft.title, null,
+          draft.cause || null, draft.impact || null, draft.recommendation || null,
+          String(draft.action_plan ?? "").trim() || "Tindak lanjut sesuai action plan", draft.management_response || null,
+          prioritas, String(draft.kategori ?? "").trim() || "Operasional", 0, "Open", user.id, now, now,
+          row.assignment_id, reportDemo, row.id, draft.finding_key
         ),
         c.env.DB.prepare(
           `INSERT INTO finding_activities (id, finding_id, actor_user_id, actor_role, activity_type, detail, status_after, created_at)
            VALUES (?, ?, ?, ?, 'FINDING_CREATE', ?, 'Open', ?)`
-        ).bind(crypto.randomUUID(), findingId, user.id, user.role, `Temuan dibuat dari finalisasi report: ${finding.judul}`, now),
-        // Hubungkan draft temuan hasil preview ke finding yang dibuat.
+        ).bind(crypto.randomUUID(), findingId, user.id, user.role, `Temuan dibuat dari finalisasi report: ${draft.title}`, now),
         c.env.DB.prepare(
-          `UPDATE report_finding_drafts SET finding_id = ?, updated_at = ?
-           WHERE report_id = ? AND finding_id IS NULL AND lower(trim(title)) = lower(trim(?))`
-        ).bind(findingId, now, row.id, finding.judul)
+          "UPDATE report_finding_drafts SET finding_id = ?, updated_at = ? WHERE id = ?"
+        ).bind(findingId, now, draft.id)
       );
-      finding.finding_id = findingId;
       createdFindings++;
     }
-    for (const plan of finding.action_plans) {
-      if (plan.created_action_plan_id || !plan.pic_id) continue;
+    if (String(draft.action_plan ?? "").trim() && draft.pic_user_id) {
       const planId = crypto.randomUUID();
       statements.push(
         c.env.DB.prepare(
           `INSERT INTO action_plans (id, finding_id, tindakan, jenis, pic_id, target_tanggal, status, created_at, updated_at)
            VALUES (?, ?, ?, 'Korektif', ?, ?, 'Belum Jalan', ?, ?)`
-        ).bind(planId, findingId, plan.text, plan.pic_id, plan.due_date, now, now),
+        ).bind(planId, findingId, draft.action_plan, draft.pic_user_id, draft.target_date, now, now),
         c.env.DB.prepare(
           `INSERT INTO audit_report_followups (id, report_id, report_finding_key, finding_id, action_plan_id, created_at)
            VALUES (?, ?, ?, ?, ?, ?)`
-        ).bind(crypto.randomUUID(), row.id, finding.id, findingId, planId, now)
+        ).bind(crypto.randomUUID(), row.id, draft.finding_key, findingId, planId, now)
       );
-      plan.created_action_plan_id = planId;
       createdPlans++;
       pendingNotifications.push({
-        userId: plan.pic_id,
+        userId: draft.pic_user_id,
         findingId,
         actionPlanId: planId,
         type: "ASSIGNMENT",
         title: "Action plan dari report final",
-        message: `${plan.text} (due ${formatTanggalId(plan.due_date)})`,
+        message: `${draft.action_plan} (due ${formatTanggalId(draft.target_date)})`,
       });
     }
   }
 
-  const documentHash = await sha256Hex(reportPayloadHashInput(payload));
+  const documentHash = await sha256Hex(JSON.stringify({
+    nomor_laporan: headerMeta.nomor_laporan || null,
+    audit_title: headerMeta.audit_title || null,
+    periode: headerMeta.periode || null,
+    findings: draftRows.map((d: any) => ({
+      finding_key: d.finding_key, finding_id: d.finding_id, title: d.title, risk_level: d.risk_level,
+      kategori: d.kategori || "", cause: d.cause || null, impact: d.impact || null,
+      recommendation: d.recommendation || null, management_response: d.management_response || null,
+      action_plan: d.action_plan || null, pic_user_id: d.pic_user_id, target_date: d.target_date,
+    })),
+  }));
   statements.push(
     c.env.DB.prepare(
       "UPDATE audit_reports SET findings_json = ?, status = 'final', document_hash = ?, locked_at = ?, updated_at = ? WHERE id = ?"
-    ).bind(JSON.stringify(payload.findings), documentHash, now, now, row.id),
+    ).bind("[]", documentHash, now, now, row.id),
     dashboardStatsStatement(c.env.DB, reportDemo)
   );
   // Snapshot versi otomatis sebelum final (bila editor A4 dipakai).
@@ -617,7 +598,7 @@ app.post("/reports/:id/finalize", allow("Admin", "Auditor"), async (c) => {
     await createNotification(c.env.DB, notif);
   }
   await writeLog(c.env.DB, user, "REPORT_FINALIZED",
-    `Finalisasi report ${payload.header.nomor_laporan || row.id}: ${payload.findings.length} temuan, ${createdFindings} temuan baru, ${createdPlans} action plan followup. Hash ${documentHash.slice(0, 16)}…`);
+    `Finalisasi report ${headerMeta.nomor_laporan || row.id}: ${draftRows.length} temuan, ${createdFindings} temuan baru, ${createdPlans} action plan followup. Hash ${documentHash.slice(0, 16)}…`);
   return c.json({
     message: `Report final dikunci. ${createdFindings} temuan baru dan ${createdPlans} action plan followup dibuat.`,
     document_hash: documentHash,
@@ -687,16 +668,7 @@ app.post("/reports/:id/status", async (c) => {
     if (row.locked_by_review === 1) {
       return c.json({ message: "Selesaikan sesi review terlebih dahulu sebelum menyetujui laporan" }, 409);
     }
-    const sections = await c.env.DB.prepare("SELECT section_key, status FROM report_sections WHERE report_id = ?")
-      .bind(row.id).all<{ section_key: string; status: string }>();
-    const sectionMap = new Map((sections.results ?? []).map((section) => [section.section_key, section.status]));
-    for (const key of ["overview", "conclusion"]) {
-      if (sectionMap.get(key) !== "approved") return c.json({ message: `Section ${key} belum disetujui Supervisor` }, 409);
-    }
-    const notApproved = (sections.results ?? []).filter((section) => section.status !== "approved");
-    if (notApproved.length) {
-      return c.json({ message: `Masih ada section belum approved: ${notApproved.map((section) => section.section_key).join(", ")}` }, 409);
-    }
+    // Sistem terbaru: approval Manager tidak lagi digerbang status section metadata.
     if (row.created_by === user.id || row.lead_author_id === user.id || row.prepared_by === user.id) {
       return c.json({ message: "Self-approval ditolak: Anda pembuat/penyusun laporan ini" }, 403);
     }

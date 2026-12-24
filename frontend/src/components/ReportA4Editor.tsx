@@ -264,6 +264,7 @@ type FindingDraft = {
   action_plan: string;
   pic_user_id: string;
   pic_name: string;
+  kategori: string;
   target_date: string;
   sort_order: number;
   already_exists?: boolean;
@@ -285,7 +286,7 @@ export function FindingDraftPanel({ reportId, editor }: { reportId: string; edit
       api<{ data: PicOption[] }>("/api/findings/pics").catch(() => ({ data: [] as PicOption[] })),
     ]).then(([draftsRes, picsRes]) => {
       if (!active) return;
-      setDrafts(draftsRes.data ?? []);
+      setDrafts((draftsRes.data ?? []).map((d) => ({ ...d, kategori: d.kategori ?? "" })));
       setPics(picsRes.data ?? []);
       setLoaded(true);
     });
@@ -311,7 +312,7 @@ export function FindingDraftPanel({ reportId, editor }: { reportId: string; edit
         let added = 0;
         for (const draft of detected) {
           if (byKey.has(draft.finding_key)) continue;
-          byKey.set(draft.finding_key, { ...draft, pic_user_id: "", pic_name: "", target_date: "" });
+          byKey.set(draft.finding_key, { ...draft, kategori: draft.kategori ?? "", pic_user_id: "", pic_name: "", target_date: "" });
           added++;
         }
         if (!added) notify.info("Tidak ada temuan baru dari editor");
@@ -346,7 +347,7 @@ export function FindingDraftPanel({ reportId, editor }: { reportId: string; edit
     setDrafts((prev) => [...prev, {
       finding_key: `fk-manual-${crypto.randomUUID().slice(0, 8)}`,
       title: "Temuan manual baru", risk_level: "", cause: "", impact: "", recommendation: "",
-      management_response: "", action_plan: "", pic_user_id: "", pic_name: "", target_date: "",
+      management_response: "", action_plan: "", pic_user_id: "", pic_name: "", target_date: "", kategori: "",
       sort_order: prev.length,
     }]);
   }
@@ -354,7 +355,7 @@ export function FindingDraftPanel({ reportId, editor }: { reportId: string; edit
   return (
     <aside className="glass-panel h-fit rounded-xl p-3" aria-label="Panel temuan">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-bold text-slate-800 dark:text-white">Temuan Terstruktur ({drafts.length})</h3>
+        <h3 className="text-sm font-bold text-slate-800 dark:text-white">Draft Temuan dari Editor ({drafts.length})</h3>
         <div className="flex flex-wrap gap-1">
           <button type="button" className="btn-secondary px-2 text-xs" disabled={busy !== null} onClick={() => void detect()}>{busy === "detect" ? "Mendeteksi…" : "Deteksi dari Editor"}</button>
           <button type="button" className="btn-primary px-2 text-xs" disabled={busy !== null || !loaded} onClick={() => void save()}>{busy === "save" ? "Menyimpan…" : "Simpan Draft Temuan"}</button>
@@ -371,11 +372,48 @@ export function FindingDraftPanel({ reportId, editor }: { reportId: string; edit
         <div className="mt-2 space-y-2">
           {drafts.map((draft, index) => (
             <details key={draft.finding_key} className="rounded-xl border border-slate-900/10 p-2 dark:border-white/[0.1]">
-              <summary className="cursor-pointer text-xs font-bold text-slate-700 dark:text-slate-200">
-                {index + 1}. {draft.title || "(tanpa judul)"} {draft.risk_level ? `· ${draft.risk_level}` : "· risiko belum dipilih"}
+              <summary className="cursor-pointer">
+                <span className="flex flex-wrap items-center justify-between gap-2 border-l-[3px] pl-2.5" style={{ borderColor: "var(--brand)" }}>
+                  <span className="text-sm font-bold text-slate-800 dark:text-slate-100">Temuan {index + 1}</span>
+                  {draft.risk_level ? (
+                    <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${draft.risk_level === "Tinggi" ? "border-red-200 bg-red-50 text-red-700 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-200" : draft.risk_level === "Menengah" ? "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/40 dark:bg-blue-500/15 dark:text-blue-200" : "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-200"}`}>
+                      {draft.risk_level === "Tinggi" ? "Risiko Tinggi" : draft.risk_level === "Menengah" ? "Risiko Menengah" : "Risiko Rendah"}
+                    </span>
+                  ) : (
+                    <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200">Risiko belum dipilih</span>
+                  )}
+                </span>
+                <span className="mt-1 block pl-3 text-xs font-semibold text-slate-600 dark:text-slate-300">{draft.title || "(tanpa judul)"}</span>
+                <span className="mt-2 grid gap-1 pl-3 text-xs">
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500 dark:text-slate-400">Kategori</span>
+                    {draft.kategori?.trim()
+                      ? <span className="font-semibold text-slate-700 dark:text-slate-200">{draft.kategori}</span>
+                      : <span className="text-slate-400">—</span>}
+                  </span>
+                  {draft.pic_name && (
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="text-slate-500 dark:text-slate-400">PIC</span>
+                      <span className="flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200">
+                        <span aria-hidden="true" className="flex h-6 w-6 items-center justify-center rounded-full text-[9px] font-bold text-white" style={{ backgroundColor: "var(--brand)" }}>{initialsOf(draft.pic_name)}</span>
+                        {draft.pic_name}
+                      </span>
+                    </span>
+                  )}
+                  {draft.target_date && (
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="text-slate-500 dark:text-slate-400">Target Selesai</span>
+                      <span className="font-semibold text-slate-700 dark:text-slate-200">
+                        {draft.target_date}
+                        {(() => { const days = Math.ceil((Date.parse(draft.target_date) - Date.now()) / 86400000); return Number.isNaN(days) ? null : <span className="ml-2 font-bold text-red-600 dark:text-red-300">{days < 0 ? `Terlambat ${-days} hari` : `${days} hari lagi`}</span>; })()}
+                      </span>
+                    </span>
+                  )}
+                </span>
               </summary>
               <div className="mt-2 grid gap-1.5">
                 <input aria-label="Judul temuan" className="field" value={draft.title} onChange={(e) => patch(index, { title: e.target.value })} />
+                <input aria-label="Kategori temuan" className="field" placeholder="Kategori (mis. Operasional — Gudang)" value={draft.kategori ?? ""} onChange={(e) => patch(index, { kategori: e.target.value })} />
                 <select aria-label="Risiko" className="field select-chevron" value={draft.risk_level} onChange={(e) => patch(index, { risk_level: e.target.value })}>
                   <option value="">— Pilih risiko (wajib sebelum final) —</option>
                   <option value="Tinggi">Tinggi</option>

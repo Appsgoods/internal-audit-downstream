@@ -12,7 +12,7 @@ function afterLabel(text: string, label: RegExp): string {
   const match = label.exec(text);
   if (!match) return "";
   const rest = text.slice(match.index + match[0].length);
-  const stop = /\n\s*(?:Faktor Penyebab|Indikasi Risiko|Rekomendasi|Tanggapan Manajemen|Action Plan)\b/i.exec(rest);
+  const stop = /\n\s*(?:Kategori|Faktor Penyebab|Indikasi Risiko|Rekomendasi|Tanggapan Manajemen|Action Plan)\b/i.exec(rest);
   return (stop ? rest.slice(0, stop.index) : rest).trim().slice(0, 10000);
 }
 
@@ -37,6 +37,7 @@ export function detectFindingDrafts(contentJson: any): Array<Record<string, unkn
       cause: afterLabel(section, /faktor penyebab\s*[:\-]?/i),
       impact: afterLabel(section, /indikasi risiko\s*[:\-]?/i),
       risk_level: risk ? risk[1][0].toUpperCase() + risk[1].slice(1).toLowerCase() : "",
+      kategori: (afterLabel(section, /kategori\s*[:\-]?/) || "").split("\n")[0].trim().slice(0, 120),
       recommendation: afterLabel(section, /rekomendasi(?:\s+internal audit)?\s*[:\-]?/i),
       management_response: afterLabel(section, /tanggapan manajemen\s*[:\-]?/i),
       action_plan: afterLabel(section, /action plan(?:\s+management)?\s*[:\-]?/i),
