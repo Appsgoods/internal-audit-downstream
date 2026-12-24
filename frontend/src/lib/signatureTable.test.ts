@@ -58,7 +58,7 @@ test("buildSignatureTableNode tanpa signature tetap menampilkan slot konfigurasi
   const node = buildSignatureTableNode([], []);
   const body = JSON.stringify(node);
   assert.match(body, /Disusun oleh/);
-  assert.match(body, /BELUM DITANDATANGANI/);
+  assert.match(body, /Belum ditandatangani/);
   assert.match(body, /Belum ada penandatangan/);
 });
 

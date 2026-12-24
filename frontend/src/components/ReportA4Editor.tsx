@@ -34,42 +34,48 @@ const TEMPLATE_HTML = `
 <p style="text-align: center; font-size: 9pt; letter-spacing: 0.2em; color: #64748b;">INTERNAL USE ONLY</p>
 <table>
   <tbody>
-    <tr><th>Judul Audit</th><td>[Judul Audit]</td></tr>
-    <tr><th>No. Dokumen</th><td>[No. Dokumen]</td></tr>
-    <tr><th>Periode Audit</th><td>[Periode Audit]</td></tr>
-    <tr><th>Tanggal Pemeriksaan</th><td>[Tanggal Pemeriksaan]</td></tr>
-    <tr><th>Tanggal Report</th><td>[Tanggal Report]</td></tr>
-    <tr><th>Auditor</th><td>[Auditor]</td></tr>
+    <tr><th>Judul Audit</th><td>GENERAL AUDIT PT. CBU</td></tr>
+    <tr><th>No. Dokumen</th><td>ST-001/IA/DS</td></tr>
+    <tr><th>Periode Audit</th><td>23 Desember 2026 s.d. 31 Desember 2026</td></tr>
+    <tr><th>Tanggal Pemeriksaan</th><td>2026-12-24</td></tr>
+    <tr><th>Auditor</th><td>Yuda Tri Utomo — Supervisor</td></tr>
   </tbody>
 </table>
 <h2>Dasar Pemeriksaan</h2>
-<p>[Dasar pemeriksaan]</p>
+<p>Surat Tugas No. ST-001/IA/DS tanggal 23 Desember 2026</p>
 <h2>Ruang Lingkup</h2>
-<p>[Ruang lingkup]</p>
+<p>Prosedur dan dokumen pendukung atas transaksi pada area yang diperiksa.</p>
+<h2>Kepatuhan terhadap kebijakan dan prosedur internal yang berlaku.</p>
+<h2>Pengujian atas data pendukung yang diserahkan oleh unit terkait.</p>
 <h2>Tujuan Pemeriksaan</h2>
-<p>[Tujuan pemeriksaan]</p>
+<p>Menilai efisiensi dan efektivitas pengendalian internal pada area yang diperiksa.</p>
+<p>Memastikan kepatuhan terhadap kebijakan, prosedur, dan ketentuan yang berlaku.</p>
+<p>Mengidentifikasi risiko dan peluang perbaikan beserta rekomendasi tindak lanjut.</p>
 <h2>Teknik Pemeriksaan</h2>
-<p>[Teknik pemeriksaan]</p>
+<p>Analisis dokumen dan data pendukung.</p>
+<p>Wawancara dan konfirmasi dengan pihak terkait.</p>
+<p>Pengujian sampel atas transaksi terpilih.</p>
+<p>Observasi lapangan bila diperlukan.</p>
 <h2>Latar Belakang</h2>
-<p>[Latar belakang]</p>
+<p>Area PT. CBU merupakan bagian yang diawasi melalui penugasan audit ST-001/IA/DS. Pemeriksaan ini menilai pengendalian internal, kepatuhan, dan keandalan data pada area tersebut.</p>
 <h2>Overview</h2>
-<p>[Overview]</p>
+<p>Pemeriksaan dilakukan atas 1 temuan yang berasal dari penugasan ST-001/IA/DS. Rincian temuan, faktor penyebab, indikasi risiko, rekomendasi, dan action plan diuraikan pada bagian berikut.</p>
 <h2>Sumber Data</h2>
-<p>[Sumber data]</p>
+<p>Dokumen dan data yang diserahkan oleh unit terkait serta hasil konfirmasi selama pemeriksaan.</p>
 <h2>1. Temuan Audit</h2>
-<p>[Uraian temuan audit]</p>
+<p><Uraian temuan audit></p>
 <h2>2. Faktor Penyebab</h2>
-<p>[Faktor penyebab]</p>
+<p><Faktor penyebab></p>
 <h2>3. Indikasi Risiko</h2>
-<p>[Indikasi risiko]</p>
+<p><Indikasi risiko></p>
 <h2>4. Rekomendasi</h2>
-<p>[Rekomendasi]</p>
+<p><Rekomendasi></p>
 <h2>5. Tanggapan Manajemen</h2>
-<p>[Tanggapan manajemen]</p>
+<p><Tanggapan manajemen></p>
 <h2>6. Action Plan</h2>
 <table>
   <thead><tr><th>No</th><th>Tindakan</th><th>PIC</th><th>Target Selesai</th><th>Status</th></tr></thead>
-  <tbody><tr><td>1</td><td>[Tindakan]</td><td>[PIC]</td><td>[Target selesai]</td><td>[Status]</td></tr></tbody>
+  <tbody><tr><td>1</td><td><Tindakan></td><td><PIC></td><td><Target selesai></td><td><Status></td></tr></tbody>
 </table>
 `.trim();
 
@@ -693,11 +699,12 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
     const charCountSync = () => setCharCount(countChars(editor.getText()));
     const pageCountSync = () => {
       const text = editor.getText();
-      // Estimasi halaman: setiap halaman A4 sekitar 1123px tinggi
-      // dengan font size sekitar 12px dan line height 1.5 = ~17px per baris
-      // jadi setengah baris per kata rata-rata, estimasi = Math.ceil(text.split(' ').length / 65) + 1
-      const words = text.trim().split(/\s+/).length;
-      const estimatedPages = Math.max(1, Math.ceil(words / 65));
+      // Estimasi halaman: setiap baris rata-rata 12px height
+      // A4 height ~ 1123px, jadi ~93 baris per halaman
+      // Hitung baris dari content
+      const lines = text.split(/
+/).length;
+      const estimatedPages = Math.max(1, Math.ceil(lines / 93));
       setPageCount(estimatedPages);
     };
     ydoc.on("update", wordCountSync);
@@ -780,6 +787,8 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
       } finally {
         bridgeBusyRef.current = false;
       }
+      // Log activity: content edited via autosave/save
+      void logActivity("edit_content", { source: "save", saved: true });
       return;
     }
     const version = serverVersionRef.current;
@@ -941,6 +950,12 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
 
       <div className="mt-3 overflow-x-auto rounded-xl bg-[#EEF1F5] p-3 dark:bg-white/[0.03] sm:p-6">
         <div className="mx-auto w-full max-w-[794px] rounded-[4px] bg-white px-5 py-10 shadow-[0_2px_16px_rgba(15,23,42,0.12)] dark:text-slate-900 sm:min-h-[1123px] sm:px-14 sm:py-12">
+          {/* Indikator page break setiap 1123px (height A4) */}
+          <div className="absolute inset-0 pointer-events-none opacity-30">
+            {Array.from({length: Math.max(1, Math.ceil(pageCount))}).map((_, i) => (
+              <div key={i} className="border-t border-slate-500/10 border-dashed w-full my-1123" style={{ marginTop: 1123 * (i + 1) }} />
+            ))}
+          </div>
           <EditorContent editor={editor} />
         </div>
       </div>

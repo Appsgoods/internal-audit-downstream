@@ -35,7 +35,7 @@ export const DEFAULT_BRANDING: BrandingSettings = {
   login_title_highlight: "satu tempat.",
   login_description:
     "Pantau temuan, tindak lanjut PIC, bukti pendukung, dan proses verifikasi secara transparan dan akuntabel.",
-  footer_text: "IA-DS v1.0.0 · Edisi 2026",
+  footer_text: "IA v1.0.0 · Y7U",
   app_background_color: "",
   primary_color: "",
   demo_active: false,

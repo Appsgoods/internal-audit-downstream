@@ -543,7 +543,7 @@ export default function LaporanDetail({ user }: { user: User }) {
     const sorted = [...slotConfigs].sort((a, b) => a.sort_order - b.sort_order);
     if (sorted.length) return sorted;
     return [
-      { id: "fb-prepared", document_type: "laporan", slot: "prepared", signer_role: "staff", label: "Prepared by", min_signers: 1, max_signers: 5, allowed_roles_json: '["staff_auditor","supervisor","manager"]', layout: "4col", position: "akhir_dokumen", sort_order: 1 },
+      { id: "fb-prepared", document_type: "laporan", slot: "prepared", signer_role: "staff", label: "Prepared by", min_signers: 1, max_signers: 5, allowed_roles_json: '["staff_auditor"]', layout: "4col", position: "akhir_dokumen", sort_order: 1 },
       { id: "fb-reviewed", document_type: "laporan", slot: "reviewed", signer_role: "supervisor", label: "Reviewed by", min_signers: 1, max_signers: 2, allowed_roles_json: '["supervisor"]', layout: "4col", position: "akhir_dokumen", sort_order: 2 },
       { id: "fb-approved", document_type: "laporan", slot: "approved", signer_role: "manager", label: "Approved by", min_signers: 1, max_signers: 1, allowed_roles_json: '["manager"]', layout: "4col", position: "akhir_dokumen", sort_order: 3 },
       { id: "fb-received", document_type: "laporan", slot: "received", signer_role: "auditee_pic", label: "Received by", min_signers: 0, max_signers: 3, allowed_roles_json: '["auditee_pic","external"]', layout: "4col", position: "akhir_dokumen", sort_order: 4 },
@@ -1037,7 +1037,7 @@ export default function LaporanDetail({ user }: { user: User }) {
             </div>
             {teamLine && <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{teamLine}</p>}
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Status dokumen: {reportStatus || "-"} · Versi konten {collab?.content_version ?? "-"} · TTD {totalSignersAll ? `${signedSignersAll}/${totalSignersAll}` : "Belum Ditetapkan"}
+              Status dokumen: {reportStatus || "-"} · Versi konten {collab?.content_version ?? "-"} · TTD {totalSignersAll > 0 ? `${signedSignersAll}/${totalSignersAll} signed` : "Belum Ditetapkan"}
             </p>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               Sumber: {sourceMeta ? "Upload Word" : "Manual / aplikasi"}
@@ -1057,8 +1057,7 @@ export default function LaporanDetail({ user }: { user: User }) {
             </p>
           </div>
           <div className="mt-3 pt-3 border-t border-slate-900/10 dark:border-white/[0.1]">
-        <Link to="/report-format" className="btn-secondary px-4"><AppIcon name="fileText" className="h-4 w-4" /> Format Laporan</Link>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Atur template manual, nomor sekertaris, dan pola laporan</p>
+        <!-- Format Laporan link dipindah ke top bar editor -->
       </div>
         </div>
           </div>
@@ -1140,7 +1139,7 @@ export default function LaporanDetail({ user }: { user: User }) {
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Penandatangan Laporan ({totalSignersAll ? `${signedSignersAll}/${totalSignersAll}` : "Belum Ditetapkan"})</h3>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Penandatangan Laporan {totalSignersAll > 0 ? `${signedSignersAll}/${totalSignersAll} signed` : "Belum Ditetapkan"}</h3>
               <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${signersLocked ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200" : "border-slate-300 bg-slate-100 text-slate-600 dark:border-white/20 dark:bg-white/10 dark:text-slate-300"}`}>
                 {signersLocked ? "Ditetapkan (Terkunci)" : "Belum Ditetapkan"}
               </span>
@@ -1530,9 +1529,7 @@ export default function LaporanDetail({ user }: { user: User }) {
         {effectiveReportStatus === "distributed" && isManagerUser(user) && (
           <button type="button" className="btn-secondary px-3" onClick={() => void changeReportStatus("archived")}>Arsipkan</button>
         )}
-        {["approved", "final", "distributed", "archived"].includes(effectiveReportStatus) && (
-          <button type="button" className="btn-secondary px-3" onClick={printPreview}>Cetak / Simpan PDF</button>
-        )}
+        
         {isAdminSystem(user) && (
           <button
             type="button"

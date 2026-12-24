@@ -77,10 +77,11 @@ export function signatureStatusLabel(status: string | null | undefined): string 
   return "Belum Ditandatangani";
 }
 
-export function signatureCapLabel(status: string | null | undefined): string {
+export function signatureCapLabel(status: string | null | undefined, fallback?: string): string {
   if (status === "signed") return "Ditandatangani";
-  if (status === "rejected") return "DITOLAK";
-  return "BELUM DITANDATANGANI";
+  if (status === "rejected") return "Ditolak";
+  if (fallback?.trim()) return fallback;
+  return "Belum ditandatangani";
 }
 
 export function signatureMethodLabel(method: string | null | undefined): string {
@@ -150,13 +151,14 @@ type CellInput = {
   delegationId?: string | null;
 };
 
-function buildCell(input: CellInput): JsonNode {
+function buildCell(input: CellInput, defaultName?: string): JsonNode {
   const signed = input.status === "signed";
   const rejected = input.status === "rejected";
+  const name = (input.name ?? defaultName ?? "Belum ada penandatangan").trim();
   const paragraphs: JsonNode[] = [
     paragraph(input.label, { bold: true, center: true }),
-    paragraph(input.name.trim() || "Belum ada penandatangan", { center: true }),
-    paragraph(signatureCapLabel(input.status), { bold: true, center: true }),
+    paragraph(name, { center: true }),
+    paragraph(signatureCapLabel(input.status, input.status === "pending" ? undefined : undefined), { bold: true, center: true }),
   ];
   const meta: string[] = [];
   if (signed) {

@@ -490,7 +490,7 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
 
       {/* Main Content Area */}
       <div className="app-main-col flex-1 flex flex-col min-w-0 relative z-10">
-        <header className={`sticky top-0 z-30 flex min-h-[56px] items-center justify-between gap-3 border-b border-slate-200/80 bg-surface/85 px-4 py-2 backdrop-blur-xl dark:border-white/[0.06] dark:bg-deep/85 print:hidden sm:px-5 lg:px-6 ${isReportEditor ? "lg:hidden" : ""}`}>
+<header className={`sticky top-0 z-30 flex min-h-[56px] items-center justify-between gap-3 border-b border-slate-200/80 bg-surface/85 px-4 py-2 backdrop-blur-xl dark:border-white/[0.06] dark:bg-deep/85 print:hidden sm:px-5 lg:px-6`}>
           <div className="flex min-w-0 items-center gap-3">
             <button type="button" onClick={() => setSidebarOpen(true)} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-slate-900/[0.04] text-slate-900 transition-all duration-150 hover:bg-slate-900/[0.09] active:scale-[0.98] dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white dark:hover:bg-white/[0.1] lg:hidden" aria-label="Buka menu" aria-expanded={sidebarOpen} aria-controls="sidebar-drawer"><AppIcon name="menu" className="h-5 w-5" /></button>
             <div className="min-w-0">
