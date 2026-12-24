@@ -15,10 +15,33 @@ import type { ReportContext, ReportOptions } from "../lib/reportHtml";
 import { REPORT_CSS, buildReportPages } from "../lib/reportHtml";
 import PhotoAnnotator from "../components/PhotoAnnotator";
 import ReportA4Editor, { FindingDraftPanel } from "../components/ReportA4Editor";
-import type { Editor } from "@tiptap/core";
+import { generateHTML, type Editor } from "@tiptap/core";
+import StarterKit from "@tiptap/starter-kit";
+import Underline from "@tiptap/extension-underline";
+import TextAlign from "@tiptap/extension-text-align";
+import Table from "@tiptap/extension-table";
+import TableRow from "@tiptap/extension-table-row";
+import TableHeader from "@tiptap/extension-table-header";
+import TableCell from "@tiptap/extension-table-cell";
+import TipTapLink from "@tiptap/extension-link";
+import TipTapImage from "@tiptap/extension-image";
+import { CommentMark } from "../lib/commentMark";
 import { printHtmlDocument } from "../lib/printHtml";
 import VersionA4Preview from "../components/VersionA4Preview";
 import { diffLines, type DiffLine } from "../lib/textDiff";
+
+const TIP_TAP_PREVIEW_EXTENSIONS = [
+  StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
+  Underline,
+  TextAlign.configure({ types: ["heading", "paragraph"] }),
+  Table.configure({ resizable: false }),
+  TableRow,
+  TableHeader,
+  TableCell,
+  TipTapLink.configure({ openOnClick: false }),
+  TipTapImage.configure({ inline: false }),
+  CommentMark,
+];
 
 type CollabSection = {
   section_key: string;
@@ -504,6 +527,22 @@ export default function LaporanDetail({ user }: { user: User }) {
   const [annotateTarget, setAnnotateTarget] = useState<{ findingId: string; photoKey: string; src: string } | null>(null);
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
   const [a4Editor, setA4Editor] = useState<Editor | null>(null);
+  const [tipTapJson, setTipTapJson] = useState<unknown>(null);
+  useEffect(() => {
+    if (!a4Editor) { setTipTapJson(null); return; }
+    let timer = 0;
+    const update = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setTipTapJson(a4Editor.getJSON()), 400);
+    };
+    update();
+    a4Editor.on("update", update);
+    return () => { window.clearTimeout(timer); a4Editor.off("update", update); };
+  }, [a4Editor]);
+  const tipTapPreviewHtml = useMemo(() => {
+    if (!tipTapJson) return "";
+    try { return generateHTML(tipTapJson as never, TIP_TAP_PREVIEW_EXTENSIONS); } catch { return ""; }
+  }, [tipTapJson]);
   const [onlineById, setOnlineById] = useState<Record<string, boolean>>({});
   useEffect(() => {
     let active = true;
@@ -1071,8 +1110,25 @@ export default function LaporanDetail({ user }: { user: User }) {
 
   useEffect(() => { void loadVersions(); }, [loadVersions]);
 
+  async function flushEditorToD1(): Promise<boolean> {
+    if (!a4Editor) return true;
+    try {
+      const contentJson = a4Editor.getJSON();
+      const cur = await api<{ data: { version: number } | null }>(`/api/laporan/${reportId}/a4-content`);
+      await api(`/api/laporan/${reportId}/a4-content`, {
+        method: "PUT",
+        body: JSON.stringify({ content_json: contentJson, expected_version: cur.data?.version ?? 0 }),
+      });
+      return true;
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal menyelaraskan editor ke server");
+      return false;
+    }
+  }
+
   async function createVersion() {
     try {
+      if (!(await flushEditorToD1())) return;
       const res = await api<{ message?: string }>(`/api/laporan/${reportId}/versions`, { method: "POST", body: JSON.stringify({ label: versionLabel }) });
       notify.success(res.message || "Versi dibuat");
       setVersionLabel("");
@@ -1095,8 +1151,8 @@ export default function LaporanDetail({ user }: { user: User }) {
   async function compareVersion() {
     if (!viewVersion) return;
     try {
-      const current = await api<{ data: { content_json: unknown } | null }>(`/api/laporan/${reportId}/a4-content`);
-      setVersionDiff(diffLines(tiptapPlainText(viewVersion.content_json), tiptapPlainText(current.data?.content_json)));
+      const currentJson = a4Editor?.getJSON() ?? (await api<{ data: { content_json: unknown } | null }>(`/api/laporan/${reportId}/a4-content`)).data?.content_json;
+      setVersionDiff(diffLines(tiptapPlainText(viewVersion.content_json), tiptapPlainText(currentJson)));
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal membandingkan versi");
     }
@@ -1105,8 +1161,15 @@ export default function LaporanDetail({ user }: { user: User }) {
   async function restoreVersion(versionId: string, versionNo: number) {
     if (!window.confirm(`Pulihkan versi ${versionNo}? Konten saat ini disimpan sebagai versi baru dulu.`)) return;
     try {
+      if (!(await flushEditorToD1())) return;
       const res = await api<{ message?: string }>(`/api/laporan/${reportId}/versions/${versionId}/restore`, { method: "POST", body: JSON.stringify({}) });
       notify.success(res.message || "Versi dipulihkan");
+      if (a4Editor) {
+        try {
+          const restored = await api<{ data: { content_json: unknown } | null }>(`/api/laporan/${reportId}/a4-content`);
+          if (restored.data?.content_json) a4Editor.commands.setContent(restored.data.content_json as never, false);
+        } catch { /* konten versi tetap bisa dimuat dengan menyegarkan halaman */ }
+      }
       setViewVersion(null);
       await loadVersions();
     } catch (e) {
@@ -1149,6 +1212,22 @@ export default function LaporanDetail({ user }: { user: User }) {
 
   function focusCommentAnchor(anchorId: string | null) {
     if (!anchorId) { notify.info("Komentar ini tidak memiliki anchor teks"); return; }
+    if (a4Editor) {
+      let found: { from: number; to: number } | null = null;
+      a4Editor.state.doc.descendants((node, pos) => {
+        if (!found && node.isText && node.marks.some((m) => m.type.name === "comment" && (m.attrs as { anchorId?: string }).anchorId === anchorId)) {
+          found = { from: pos, to: pos + node.nodeSize };
+        }
+        return true;
+      });
+      const target = found as { from: number; to: number } | null;
+      if (target) {
+        a4Editor.commands.setTextSelection({ from: target.from, to: target.to });
+        a4Editor.view.dispatch(a4Editor.state.tr.scrollIntoView());
+        a4Editor.commands.focus();
+        return;
+      }
+    }
     const element = document.querySelector(`[data-anchor-id="${CSS.escape(anchorId)}"]`);
     if (!element) { notify.info("Teks anchor tidak ditemukan (mungkin sudah dihapus dari editor)"); return; }
     element.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1236,6 +1315,77 @@ export default function LaporanDetail({ user }: { user: User }) {
       await loadCollaborators();
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal menghapus kolaborator");
+    }
+  }
+
+  async function syncFindingsFromEditor() {
+    if (!a4Editor || busyKey === "sync-editor") return;
+    setBusyKey("sync-editor");
+    try {
+      type EditorDraft = { finding_key: string; title: string; risk_level: string; cause: string; impact: string; recommendation: string; management_response: string; action_plan: string; pic_user_id: string; pic_name: string; target_date: string; sort_order?: number };
+      const existingRes = await api<{ data: EditorDraft[] }>(`/api/laporan/${reportId}/finding-drafts`).catch(() => ({ data: [] as EditorDraft[] }));
+      const existingByKey = new Map((existingRes.data ?? []).map((d) => [d.finding_key, d]));
+      const detectedRes = await api<{ data: EditorDraft[]; warnings?: string[] }>(`/api/laporan/${reportId}/finding-drafts/detect`, {
+        method: "POST",
+        body: JSON.stringify({ content_json: a4Editor.getJSON() }),
+      });
+      const detected = [...(detectedRes.data ?? [])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+      if (!detected.length) {
+        notify.info("Tidak ada temuan terbaca dari isi editor saat ini");
+        return;
+      }
+      const mergedDrafts = detected.map((d) => {
+        const prev = existingByKey.get(d.finding_key);
+        return {
+          ...d,
+          pic_user_id: prev?.pic_user_id || d.pic_user_id || "",
+          pic_name: prev?.pic_name || d.pic_name || "",
+          target_date: prev?.target_date || d.target_date || "",
+        };
+      });
+      await api(`/api/laporan/${reportId}/finding-drafts`, {
+        method: "PUT",
+        body: JSON.stringify({ drafts: mergedDrafts.map((d, i) => ({ ...d, sort_order: i })) }),
+      });
+      setReportFindings((prev) => {
+        const byTitle = new Map(prev.map((f) => [f.judul.trim().toLowerCase(), f]));
+        const mapped: ReportFindingData[] = mergedDrafts.map((d) => {
+          const ex = byTitle.get((d.title || "").trim().toLowerCase());
+          return {
+            id: ex?.id ?? crypto.randomUUID(),
+            finding_id: ex?.finding_id ?? null,
+            judul: d.title || ex?.judul || "(tanpa judul)",
+            indikasi: d.risk_level === "Tinggi" || d.risk_level === "Menengah" || d.risk_level === "Rendah" ? d.risk_level : ex?.indikasi ?? "Menengah",
+            kondisi: ex?.kondisi || d.title || "",
+            kriteria: ex?.kriteria ?? "",
+            kategori: ex?.kategori ?? "",
+            faktor: d.cause ? [d.cause] : ex?.faktor ?? [],
+            indikasi_risiko: d.impact ? [d.impact] : ex?.indikasi_risiko ?? [],
+            rekomendasi: d.recommendation ? [d.recommendation] : ex?.rekomendasi ?? [],
+            konfirmasi_nama: ex?.konfirmasi_nama ?? "",
+            konfirmasi_jabatan: ex?.konfirmasi_jabatan ?? "",
+            konfirmasi_isi: d.management_response || ex?.konfirmasi_isi || "",
+            sub_temuan: ex?.sub_temuan ?? [],
+            data_table: ex?.data_table ?? { headers: [], rows: [] },
+            sumber_data: ex?.sumber_data ?? "",
+            sumber_foto: ex?.sumber_foto ?? "",
+            foto: ex?.foto ?? [],
+            action_plans: ex?.action_plans?.length
+              ? ex.action_plans
+              : d.action_plan || d.pic_user_id
+                ? [{ id: crypto.randomUUID(), text: d.action_plan || "", pic_id: d.pic_user_id || null, pic_jabatan: "", due_date: d.target_date || "", created_action_plan_id: null }]
+                : [],
+          };
+        });
+        const mappedIds = new Set(mapped.map((f) => f.id));
+        const orphanManual = prev.filter((f) => !mappedIds.has(f.id));
+        return [...mapped, ...orphanManual];
+      });
+      notify.success(`${mergedDrafts.length} draft dari editor ditarik ke kartu temuan — klik Simpan Temuan untuk menyimpan`);
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Gagal menarik temuan dari editor");
+    } finally {
+      setBusyKey(null);
     }
   }
 
@@ -1523,13 +1673,14 @@ export default function LaporanDetail({ user }: { user: User }) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">Temuan Laporan ({reportFindings.length})</h3>
             <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn-primary px-3" disabled={busyKey === "sync-editor" || !a4Editor} onClick={() => void syncFindingsFromEditor()}>{busyKey === "sync-editor" ? "Menarik…" : "Tarik dari Editor (TipTap)"}</button>
               <button type="button" className="btn-secondary px-3" onClick={() => setReportFindings((prev) => [...prev, emptyFinding()])}>+ Temuan Manual</button>
               <button type="button" className="btn-secondary px-3" disabled={!contextData || !reportHeader} onClick={() => void addFindingsFromAssignment()}>+ Dari Penugasan</button>
               <button type="button" className="btn-primary px-3" disabled={busyKey === "save-content"} onClick={() => void saveContent()}>{busyKey === "save-content" ? "Menyimpan…" : "Simpan Temuan"}</button>
             </div>
           </div>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Temuan yang diketik di sini akan menjadi findings resmi saat laporan difinalisasi (footer Finalisasi).
+            Kartu ini sumber findings resmi saat finalisasi. Isinya bisa ditarik langsung dari dokumen editor (Tarik dari Editor), ditambah manual, atau dari penugasan — lalu klik Simpan Temuan.
           </p>
           {reportFindings.length === 0 ? (
             <p className="mt-2 text-sm italic text-slate-500 dark:text-slate-400">Belum ada temuan pada laporan ini.</p>
@@ -1682,9 +1833,17 @@ export default function LaporanDetail({ user }: { user: User }) {
       {tab === "info" && (
         <section aria-label="Preview A4" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-            <p className="text-sm text-slate-500 dark:text-slate-400">Preview A4 memakai renderer yang sama dengan hasil cetak.</p>
+            <p className="text-sm text-slate-500 dark:text-slate-400">Preview cetak resmi memakai renderer metadata; preview editor di bawah langsung dari dokumen TipTap.</p>
             <button type="button" className="btn-primary px-4" onClick={printPreview}>Cetak / Simpan PDF</button>
           </div>
+          {tipTapPreviewHtml && (
+            <div className="print:hidden">
+              <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Preview Editor (TipTap) — isi dokumen saat ini</p>
+              <div className="mt-2 overflow-x-auto rounded-xl bg-[#EEF1F5] p-3 dark:bg-white/[0.03] sm:p-4">
+                <div className="report-editor-content mx-auto w-full max-w-[794px] rounded-[4px] bg-white px-5 py-8 shadow-panel dark:text-slate-900 sm:px-12" style={{ minHeight: "auto" }} dangerouslySetInnerHTML={{ __html: tipTapPreviewHtml }} />
+              </div>
+            </div>
+          )}
           {previewHtml ? (
             <>
               <style>{REPORT_CSS}</style>
@@ -2196,7 +2355,7 @@ export default function LaporanDetail({ user }: { user: User }) {
       <footer className="sticky bottom-0 z-30 flex flex-wrap items-center justify-end gap-2 rounded-xl border border-slate-900/10 bg-surface/95 p-2 backdrop-blur dark:border-white/[0.1] dark:bg-surface/95 print:hidden" aria-label="Aksi laporan">
         {effectiveReportStatus === "draft" && (
           <>
-            <button type="button" className="btn-secondary px-3" onClick={() => void saveContent()}>Simpan Draft</button>
+            <button type="button" className="btn-secondary px-3" onClick={() => void saveContent()}>Simpan Metadata &amp; Temuan</button>
             <button type="button" className="btn-secondary px-3" onClick={() => void changeReportStatus("in_review")}>Ajukan Review</button>
           </>
         )}
