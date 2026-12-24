@@ -272,12 +272,47 @@ type FindingDraft = {
 
 type PicOption = { id: string; nama: string };
 
+import { applyDraftToDocJson, removeBlockFromDocJson } from "../lib/findingDocSync";
+
 export function FindingDraftPanel({ reportId, editor }: { reportId: string; editor: Editor }) {
   const [drafts, setDrafts] = useState<FindingDraft[]>([]);
   const [pics, setPics] = useState<PicOption[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const draftsRef = useRef<FindingDraft[]>([]);
+  const writeTimersRef = useRef<Map<number, number>>(new Map());
+  useEffect(() => { draftsRef.current = drafts; }, [drafts]);
+  useEffect(() => {
+    const timers = writeTimersRef.current;
+    return () => { for (const t of timers.values()) window.clearTimeout(t); timers.clear(); };
+  }, []);
+
+  function syncDraftToDoc(index: number) {
+    const draft = draftsRef.current[index];
+    if (!draft) return;
+    const next = applyDraftToDocJson(editor.getJSON(), draft, index);
+    if (next) editor.commands.setContent(next as never, true);
+  }
+
+  function scheduleWriteBack(index: number) {
+    const timers = writeTimersRef.current;
+    const prev = timers.get(index);
+    if (prev) window.clearTimeout(prev);
+    timers.set(index, window.setTimeout(() => {
+      timers.delete(index);
+      syncDraftToDoc(index);
+    }, 800));
+  }
+
+  function removeDraft(index: number) {
+    const timers = writeTimersRef.current;
+    const pending = timers.get(index);
+    if (pending) { window.clearTimeout(pending); timers.delete(index); }
+    const next = removeBlockFromDocJson(editor.getJSON(), index);
+    editor.commands.setContent(next as never, true);
+    setDrafts((prev) => prev.filter((_, i) => i !== index));
+  }
 
   useEffect(() => {
     let active = true;
@@ -295,6 +330,7 @@ export function FindingDraftPanel({ reportId, editor }: { reportId: string; edit
 
   function patch(index: number, next: Partial<FindingDraft>) {
     setDrafts((prev) => prev.map((draft, i) => (i === index ? { ...draft, ...next } : draft)));
+    scheduleWriteBack(index);
   }
 
   async function detect() {
@@ -312,7 +348,7 @@ export function FindingDraftPanel({ reportId, editor }: { reportId: string; edit
         let added = 0;
         for (const draft of detected) {
           if (byKey.has(draft.finding_key)) continue;
-          byKey.set(draft.finding_key, { ...draft, kategori: draft.kategori ?? "", pic_user_id: "", pic_name: "", target_date: "" });
+          byKey.set(draft.finding_key, { ...draft, kategori: draft.kategori ?? "", pic_name: draft.pic_name ?? "", target_date: draft.target_date ?? "", pic_user_id: draft.pic_user_id || pics.find((pic) => pic.nama.trim().toLowerCase() === String(draft.pic_name ?? "").trim().toLowerCase())?.id || "" });
           added++;
         }
         if (!added) notify.info("Tidak ada temuan baru dari editor");
@@ -344,6 +380,7 @@ export function FindingDraftPanel({ reportId, editor }: { reportId: string; edit
   }
 
   function addManual() {
+    scheduleWriteBack(drafts.length);
     setDrafts((prev) => [...prev, {
       finding_key: `fk-manual-${crypto.randomUUID().slice(0, 8)}`,
       title: "Temuan manual baru", risk_level: "", cause: "", impact: "", recommendation: "",
@@ -434,7 +471,7 @@ export function FindingDraftPanel({ reportId, editor }: { reportId: string; edit
                   {pics.map((pic) => <option key={pic.id} value={pic.id}>{pic.nama}</option>)}
                 </select>
                 <input aria-label="Target tanggal" type="date" className="field" value={draft.target_date} onChange={(e) => patch(index, { target_date: e.target.value })} />
-                <button type="button" className="btn-secondary justify-self-start px-2 text-xs text-red-700" onClick={() => setDrafts((prev) => prev.filter((_, i) => i !== index))}>Hapus Temuan</button>
+                <button type="button" className="btn-secondary justify-self-start px-2 text-xs text-red-700" onClick={() => removeDraft(index)}>Hapus Temuan</button>
               </div>
             </details>
           ))}

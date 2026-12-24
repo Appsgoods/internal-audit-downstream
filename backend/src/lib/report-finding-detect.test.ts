@@ -39,6 +39,64 @@ test("detectFindingDrafts mengabaikan heading tanpa label temuan dan konten koso
   assert.deepEqual(detectFindingDrafts({ type: "doc", content: [heading("Pendahuluan"), paragraph("biasa saja")] }), []);
 });
 
+test("detectFindingDrafts membaca struktur template terbaru (heading per bagian + tabel action plan)", () => {
+  const cell = (v: string) => ({ type: "tableCell", content: [paragraph(v)] });
+  const json = {
+    type: "doc",
+    content: [
+      heading("LAPORAN HASIL AUDIT", 1),
+      heading("1. Temuan Audit"),
+      paragraph("Pemisahan area bahan baku tidak jelas"),
+      paragraph("Kategori: Operasional — Gudang"),
+      heading("2. Faktor Penyebab"),
+      paragraph("Belum ada penanda batas area"),
+      heading("3. Indikasi Risiko"),
+      paragraph("Material tercampur dan sulit dilacak"),
+      paragraph("Risiko: Tinggi"),
+      heading("4. Rekomendasi"),
+      paragraph("Pasang line marking"),
+      heading("5. Tanggapan Manajemen"),
+      paragraph("Manajemen menyetujui"),
+      heading("6. Action Plan"),
+      {
+        type: "table",
+        content: [
+          { type: "tableRow", content: [cell("No"), cell("Tindakan"), cell("PIC"), cell("Target Selesai"), cell("Status")] },
+          { type: "tableRow", content: [cell("1"), cell("Pasang line marking"), cell("Budi Santoso"), cell("13 Jun 2026"), cell("Berjalan")] },
+        ],
+      },
+    ],
+  };
+  const drafts = detectFindingDrafts(json);
+  assert.equal(drafts.length, 1);
+  assert.equal(drafts[0].title, "Pemisahan area bahan baku tidak jelas");
+  assert.equal(drafts[0].kategori, "Operasional — Gudang");
+  assert.equal(drafts[0].cause, "Belum ada penanda batas area");
+  assert.equal(drafts[0].impact, "Material tercampur dan sulit dilacak");
+  assert.equal(drafts[0].risk_level, "Tinggi");
+  assert.equal(drafts[0].recommendation, "Pasang line marking");
+  assert.equal(drafts[0].management_response, "Manajemen menyetujui");
+  assert.equal(drafts[0].action_plan, "Pasang line marking");
+  assert.equal(drafts[0].pic_name, "Budi Santoso");
+  assert.equal(drafts[0].target_date, "2026-06-13");
+});
+
+test("detectFindingDrafts mengabaikan placeholder template kosong", () => {
+  const json = {
+    type: "doc",
+    content: [
+      heading("1. Temuan Audit"),
+      paragraph("[Uraian temuan audit]"),
+      heading("2. Faktor Penyebab"),
+      paragraph("[Faktor penyebab]"),
+    ],
+  };
+  const drafts = detectFindingDrafts(json);
+  assert.equal(drafts.length, 1);
+  assert.equal(drafts[0].title, "");
+  assert.equal(drafts[0].cause, "");
+});
+
 test("detectFindingDrafts memberi risiko kosong bila Indikasi Risiko tidak lengkap", () => {
   const drafts = detectFindingDrafts({
     type: "doc",
