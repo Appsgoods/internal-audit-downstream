@@ -143,6 +143,21 @@ test("accordion sidebar default tertutup kecuali grup yang berisi route aktif", 
   assert.equal(layout.includes("collapsedSections"), false);
 });
 
+test("Staff memakai menu ringkas 8 item tanpa label Report/Followup; role lain tetap NAV_TREE", () => {
+  const layout = read("src/components/Layout.tsx");
+  assert.match(layout, /import \{ STAFF_NAV \} from "\.\.\/lib\/staffNav";/);
+  assert.match(layout, /usesStaffSidebar \} from "\.\.\/lib\/roles";/);
+  assert.match(layout, /const isStaffSidebar = usesStaffSidebar\(user\);/);
+  assert.match(layout, /const railLeaves = isStaffSidebar \? STAFF_NAV : NAV_LEAVES;/);
+  assert.match(layout, /\{STAFF_NAV\.filter\(navAllowed\)\.map/);
+  assert.match(layout, /NAV_TREE\.map\(\(section\) => \{/);
+  assert.equal(layout.includes("flatMenu"), false);
+  assert.equal(layout.includes('label: "Report"'), false);
+  assert.equal(layout.includes('label: "Followup"'), false);
+  assert.equal(layout.includes(">Progres Report<"), false);
+  assert.match(layout, />Progres Laporan</);
+});
+
 test("panel aria-controls selalu ada di DOM dengan hidden + aria-hidden", () => {
   const layout = read("src/components/Layout.tsx");
   assert.match(layout, /aria-controls=\{panelId\}/);
@@ -279,4 +294,27 @@ test("Format Laporan hanya konfigurasi; pembuatan laporan nyata di /laporan", ()
   const detail = read("src/pages/LaporanDetail.tsx");
   assert.match(detail, /TAB_ITEMS/);
   assert.match(detail, /Penandatangan/);
+});
+
+test("panel laporan memakai 5 tab (Temuan/TTD/Komentar/Versi/Aktivitas) dengan ARIA tabpanel", () => {
+  const detail = read("src/pages/LaporanDetail.tsx");
+  const tabBlock = detail.slice(detail.indexOf("const TAB_ITEMS"), detail.indexOf("];", detail.indexOf("const TAB_ITEMS")));
+  for (const key of ["temuan", "ttd", "komentar", "versi", "aktivitas"]) {
+    assert.ok(tabBlock.includes(`key: "${key}"`), `tab ${key} hilang`);
+  }
+  assert.equal(tabBlock.includes('key: "info"'), false, "tab Info tidak boleh lagi");
+  // Tautan lama dimetak.
+  assert.match(detail, /penandatangan: "ttd"/);
+  assert.match(detail, /catatan: "komentar"/);
+  assert.match(detail, /info: "temuan"/);
+  // Tab button: id + aria-controls menuju tabpanel.
+  assert.match(detail, /id=\{`tab-\$\{item\.key\}`\}/);
+  assert.match(detail, /aria-controls=\{`panel-\$\{item\.key\}`\}/);
+  // Satu tabpanel per tab dengan role/aria-labelledby yang sesuai.
+  for (const key of ["temuan", "ttd", "komentar", "versi", "aktivitas"]) {
+    assert.ok(detail.includes(`<section id="panel-${key}" role="tabpanel" aria-labelledby="tab-${key}"`), `tabpanel ${key} tidak ditemukan`);
+  }
+  // Hanya satu daftar aktivitas (di tab Aktivitas).
+  assert.equal(detail.split("Aktivitas Terakhir").length - 1, 1);
+  assert.equal(detail.includes("Aktivitas Ter Last"), false);
 });

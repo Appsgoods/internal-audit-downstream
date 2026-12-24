@@ -70,6 +70,5 @@ export function buildSeedHtmlFromHeader(header: ReportSeedHeader | null | undefi
     "<h2>4. Rekomendasi</h2><p>[Rekomendasi]</p>",
     "<h2>5. Tanggapan Manajemen</h2><p>[Tanggapan manajemen]</p>",
     "<h2>6. Action Plan</h2><table><thead><tr><th>No</th><th>Tindakan</th><th>PIC</th><th>Target Selesai</th><th>Status</th></tr></thead><tbody><tr><td>1</td><td>[Tindakan]</td><td>[PIC]</td><td>[Target selesai]</td><td>[Status]</td></tr></tbody></table>",
-    "<table><tbody><tr><td>Disusun oleh</td><td>Diketahui oleh</td></tr><tr><td>[Nama Auditor]</td><td>[Nama Penyetuju]</td></tr></tbody></table>",
   ].join("");
 }

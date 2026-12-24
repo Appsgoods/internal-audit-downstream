@@ -8,9 +8,10 @@ import AppIcon, { type IconName } from "./icons";
 import ErrorBoundary from "./ErrorBoundary";
 import type { User } from "../types";
 import { useBranding } from "../lib/branding";
-import { CANONICAL_ROLE_LABELS, canonicalRole, effectiveRole, isReadOnly } from "../lib/roles";
+import { CANONICAL_ROLE_LABELS, canonicalRole, effectiveRole, isReadOnly, usesStaffSidebar } from "../lib/roles";
 import { useUserPreferences } from "../lib/userPreferences";
 import { useMenuPermissions, type MenuKey } from "../lib/menuPermissions";
+import { STAFF_NAV } from "../lib/staffNav";
 import SignatureSetup from "./SignatureSetup";
 import { useTheme } from "../lib/theme";
 
@@ -241,17 +242,12 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
   const userInitials = user.nama.split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
   const userRoleLabel = isReadOnly(user) ? "Manajemen" : CANONICAL_ROLE_LABELS[canonicalRole(user)];
   // Route editor report (/laporan/:id): chrome aplikasi mengikuti mockup editor -
-  // menu sidebar flat, kartu progres report asli, header global tersembunyi di
-  // desktop (header editor menjadi header halaman), konten full-bleed.
+  // header global tersembunyi di desktop, konten full-bleed, kartu progres laporan.
+  // Staff Internal Audit memakai 8 menu ringkas di semua route; role lain
+  // memakai NAV_TREE bergrup agar menu lengkap tetap tersedia.
   const isReportEditor = /^\/laporan\/[^/]+$/.test(location.pathname) && location.pathname !== "/laporan/baru";
-  const flatMenu: NavLeaf[] = [
-    { to: "/", label: "Dashboard", icon: "grid", end: true, roles: ALL_ROLES, menuKey: "dashboard" },
-    { to: "/findings", label: "Temuan", icon: "list", roles: ALL_ROLES, menuKey: "findings" },
-    { to: "/laporan", label: "Report", icon: "folder", roles: ["Admin", "Auditor"], menuKey: "reports" },
-    { to: "/findings", search: "status=open", label: "Followup", icon: "check", roles: ALL_ROLES, menuKey: "findings" },
-    { to: "/profil-auditor", label: "Pengaturan", icon: "sliders", roles: ALL_ROLES, menuKey: "profile" },
-  ];
-  const railLeaves = isReportEditor ? flatMenu : NAV_LEAVES;
+  const isStaffSidebar = usesStaffSidebar(user);
+  const railLeaves = isStaffSidebar ? STAFF_NAV : NAV_LEAVES;
   const [reportProgress, setReportProgress] = useState<{ pct: number; done: number; total: number; status: string } | null>(null);
   useEffect(() => {
     if (!isReportEditor) { setReportProgress(null); return; }
@@ -392,9 +388,9 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
                 </Link>
               ))}
             </div>
-          ) : isReportEditor ? (
+          ) : isStaffSidebar ? (
             <div className="space-y-1">
-              {flatMenu.filter(navAllowed).map((leaf) => (
+              {STAFF_NAV.filter(navAllowed).map((leaf) => (
                 <Link key={leafHref(leaf)} to={leafHref(leaf)} onClick={() => setSidebarOpen(false)} className={leafClass(leafActive(leaf))}>
                   <AppIcon name={leaf.icon} className="h-[18px] w-[18px] shrink-0" />
                   <span>{leaf.label}</span>
@@ -419,6 +415,7 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
                 );
               }
               // Default tertutup; grup yang memuat route aktif otomatis terbuka.
+              // (Grup ini hanya dirender untuk role non-Staff.)
               const sectionActive = children.some((leaf) => leafActive(leaf));
               const expanded = openSections[section.key] ?? sectionActive;
               const panelId = `sidebar-panel-${section.key}`;
@@ -466,10 +463,10 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
           {isReportEditor && (
             <div className="mb-3 rounded-xl border border-slate-200/80 p-3 dark:border-white/[0.08]">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-slate-800 dark:text-white">Progres Report</span>
+                <span className="text-xs font-bold text-slate-800 dark:text-white">Progres Laporan</span>
                 <span className="text-xs font-bold" style={{ color: "var(--brand)" }}>{reportProgress ? `${reportProgress.pct}%` : "-"}</span>
               </div>
-              <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10" role="progressbar" aria-valuenow={reportProgress?.pct ?? 0} aria-valuemin={0} aria-valuemax={100} aria-label="Progres report">
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10" role="progressbar" aria-valuenow={reportProgress?.pct ?? 0} aria-valuemin={0} aria-valuemax={100} aria-label="Progres laporan">
                 <span className="block h-full rounded-full" style={{ width: `${reportProgress?.pct ?? 0}%`, backgroundColor: "var(--brand)" }} />
               </div>
               <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">{reportProgress ? `${reportProgress.done} dari ${reportProgress.total} draft lengkap` : "Progres belum tersedia"}</p>

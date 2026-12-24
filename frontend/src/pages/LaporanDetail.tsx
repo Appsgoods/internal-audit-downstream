@@ -27,6 +27,7 @@ import { CommentMark } from "../lib/commentMark";
 import { printHtmlDocument } from "../lib/printHtml";
 import VersionA4Preview from "../components/VersionA4Preview";
 import { diffLines, type DiffLine } from "../lib/textDiff";
+import { syncSignatureTableDoc, type SignatureTableSignature } from "../lib/signatureTable";
 
 const TIP_TAP_PREVIEW_EXTENSIONS = [
   StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
@@ -199,6 +200,7 @@ type SignatureRow = {
   signer_name: string;
   signer_role: string;
   acting_as?: string | null;
+  delegation_id?: string | null;
   status: string;
   signed_at: string | null;
   signature_method: string | null;
@@ -209,10 +211,24 @@ const SLOT_RANK: Record<string, number> = { prepared: 1, reviewed: 2, verified: 
 // Section yang juga tersimpan di header laporan (dipakai preview A4 & cetak).
 const TAB_ITEMS: Array<{ key: string; label: string }> = [
   { key: "temuan", label: "Temuan" },
+  { key: "ttd", label: "TTD" },
   { key: "komentar", label: "Komentar" },
   { key: "versi", label: "Versi" },
-  { key: "info", label: "Info" },
+  { key: "aktivitas", label: "Aktivitas" },
 ];
+// Alias tautan lama: penandatangan→ttd, catatan→komentar, info/preview/konten→temuan.
+const TAB_KEYS = ["temuan", "ttd", "komentar", "versi", "aktivitas"] as const;
+const LEGACY_TAB_ALIASES: Record<string, string> = {
+  penandatangan: "ttd",
+  catatan: "komentar",
+  info: "temuan",
+  preview: "temuan",
+  konten: "temuan",
+};
+function resolveTabParam(raw: string | null | undefined): string {
+  if (raw && (TAB_KEYS as readonly string[]).includes(raw)) return raw;
+  return LEGACY_TAB_ALIASES[raw ?? ""] ?? "temuan";
+}
 const SECTION_LABELS: Record<string, string> = {
   overview: "Ringkasan / Overview",
   dasar: "Dasar Pemeriksaan",
@@ -339,12 +355,8 @@ export default function LaporanDetail({ user }: { user: User }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get("tab") || "temuan";
-  // Kompatibilitas tautan lama: penandatangan/aktivitas → Info, catatan → Komentar.
-  const tab = rawTab === "penandatangan" || rawTab === "aktivitas" ? "info"
-    : rawTab === "catatan" ? "komentar"
-    : rawTab === "konten" ? "temuan"
-    : rawTab === "preview" ? "info"
-    : rawTab;
+  // Tautan lama dimetak (penandatangan→TTD, catatan→Komentar, info/preview/konten→Temuan).
+  const tab = resolveTabParam(rawTab);
   const setTab = (next: string) => {
     const params = new URLSearchParams(searchParams);
     params.set("tab", next);
@@ -574,6 +586,44 @@ export default function LaporanDetail({ user }: { user: User }) {
     }
   }
 
+  // Mapping tanda tangan untuk tabel TipTap dinamis (sumber: document_signatures).
+  const signatureRowsForTable = useMemo<SignatureTableSignature[]>(() => signatures.map((r) => ({
+    slot: r.slot ?? "prepared",
+    sign_order: r.sign_order,
+    signer_name: r.signer_name,
+    signer_role: r.signer_role,
+    status: r.status,
+    signed_at: r.signed_at,
+    signature_method: r.signature_method,
+    acting_as: r.acting_as,
+    delegation_id: r.delegation_id,
+  })), [signatures]);
+  const signatureSlotsForTable = useMemo(() => slotConfigs.map((c) => ({
+    slot: c.slot,
+    label: c.label,
+    sort_order: c.sort_order,
+    min_signers: c.min_signers,
+    max_signers: c.max_signers,
+  })), [slotConfigs]);
+
+  // Ganti tabel tanda tangan statis (placeholder) di dokumen editor dengan
+  // tabel dinamis dari data document_signatures; tidak menimpa konten lain.
+  useEffect(() => {
+    if (!a4Editor) return;
+    if (!signatureRowsForTable.length && !signatureSlotsForTable.length) return;
+    const apply = () => {
+      const json = a4Editor.getJSON();
+      const next = syncSignatureTableDoc(json, signatureRowsForTable, signatureSlotsForTable);
+      if (next === json) return;
+      a4Editor.commands.setContent(next as never, true);
+    };
+    apply();
+    // Dokumen bisa dimuat setelah editor siap (seed/d1/localStorage);
+    // sinkron ulang setiap perubahan agar tabel TTD tetap sesuai data.
+    a4Editor.on("update", apply);
+    return () => { a4Editor.off("update", apply); };
+  }, [a4Editor, signatureRowsForTable, signatureSlotsForTable]);
+
   function slotTotal(slot: string): number {
     if (signersLocked) return signatures.filter((sig) => (sig.slot ?? "prepared") === slot).length;
     return selection.filter((item) => item.slot === slot).length;
@@ -630,7 +680,19 @@ export default function LaporanDetail({ user }: { user: User }) {
   }
 
   const effectiveReportStatus = collab?.report_status ?? reportStatus;
+  const [finalizeReadiness, setFinalizeReadiness] = useState<{ ready: boolean; errors: string[] } | null>(null);
+  const finalizeReady = finalizeReadiness ? finalizeReadiness.ready : null;
   const [distributionText, setDistributionText] = useState("");
+
+  // Readiness finalisasi: laporan harus disetujui Manager + semua TTD selesai.
+  useEffect(() => {
+    if (!canCollab || !reportId) return;
+    let cancelled = false;
+    api<{ data: { ready: boolean; errors: string[] } }>(`/api/report-format/reports/${reportId}/finalize-readiness`)
+      .then((res) => { if (!cancelled) setFinalizeReadiness(res.data ?? null); })
+      .catch(() => { if (!cancelled) setFinalizeReadiness(null); });
+    return () => { cancelled = true; };
+  }, [canCollab, reportId, effectiveReportStatus]);
 
   const loadVersions = useCallback(async () => {
     if (!reportId) return;
@@ -907,6 +969,7 @@ export default function LaporanDetail({ user }: { user: User }) {
             onEditorReady={setA4Editor}
             onFinalize={["approved", "final"].includes(effectiveReportStatus) ? () => void finalizeReport() : undefined}
             finalizeBusy={finalizeBusy}
+            finalizeReadiness={finalizeReadiness}
             editable={canEditDrafts}
             realtimeEnabled={canEditDrafts}
             seedHtml={seedHtml || undefined}
@@ -920,12 +983,14 @@ export default function LaporanDetail({ user }: { user: User }) {
         </div>
         <aside className="min-w-0 space-y-4 border-t border-slate-200/80 bg-surface px-4 pb-6 pt-3 dark:border-white/[0.08] xl:sticky xl:top-0 xl:h-screen xl:self-start xl:overflow-y-auto xl:border-l xl:border-t-0 xl:py-4">
       <nav className="sticky top-0 z-30 -mx-4 overflow-x-auto px-4 border-b border-slate-200/80 bg-surface/95 backdrop-blur dark:border-white/[0.08]" aria-label="Tab laporan">
-        <div className="flex min-w-max gap-1" role="tablist">
+        <div className="flex min-w-max gap-1" role="tablist" aria-label="Tab laporan">
           {TAB_ITEMS.map((item) => (
             <button
               key={item.key}
               type="button"
               role="tab"
+              id={`tab-${item.key}`}
+              aria-controls={`panel-${item.key}`}
               aria-selected={tab === item.key}
               style={tab === item.key ? { color: "var(--brand)", borderColor: "var(--brand)" } : undefined}
               className={`-mb-px inline-flex min-h-[44px] shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 text-sm font-semibold transition-colors ${tab === item.key ? "" : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"}`}
@@ -939,7 +1004,7 @@ export default function LaporanDetail({ user }: { user: User }) {
           ))}
         </div>
       </nav>
-      {tab === "info" && (
+      <section id="panel-temuan" role="tabpanel" aria-labelledby="tab-temuan" hidden={tab !== "temuan"} aria-hidden={tab !== "temuan"} className="space-y-3">
         <section className="space-y-3" aria-label="Informasi dokumen">
           <div className="rounded-xl border border-slate-900/10 p-3 dark:border-white/[0.1]">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1019,8 +1084,6 @@ export default function LaporanDetail({ user }: { user: User }) {
           </div>
 
         </section>
-      )}
-      {tab === "temuan" && (
         <section className="glass-panel rounded-xl p-5" aria-label="Temuan laporan">
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">Temuan Laporan</h3>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -1032,9 +1095,6 @@ export default function LaporanDetail({ user }: { user: User }) {
             <p className="mt-2 text-sm italic text-slate-500 dark:text-slate-400">Editor belum siap.</p>
           )}
         </section>
-      )}
-
-      {tab === "info" && (
         <section aria-label="Preview A4" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
             <p className="text-sm text-slate-500 dark:text-slate-400">Preview langsung dari dokumen editor (TipTap). Cetak memakai isi editor yang sama.</p>
@@ -1050,9 +1110,10 @@ export default function LaporanDetail({ user }: { user: User }) {
           )}
           
         </section>
-      )}
+      </section>
 
-<section hidden={tab !== "info"} aria-hidden={tab !== "info"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Penandatangan laporan">
+      <section id="panel-ttd" role="tabpanel" aria-labelledby="tab-ttd" hidden={tab !== "ttd"} aria-hidden={tab !== "ttd"}>
+        <section className="glass-panel rounded-xl p-5 print:hidden" aria-label="Penandatangan laporan">
         {effectiveReportStatus !== "approved" && (
           <p role="note" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200">
             Tanda tangan baru dapat dilakukan setelah laporan disetujui Manager (review Supervisor selesai).
@@ -1178,8 +1239,10 @@ export default function LaporanDetail({ user }: { user: User }) {
           })}
         </div>
       </section>
+      </section>
 
-      <section hidden={tab !== "komentar"} aria-hidden={tab !== "komentar"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Komentar laporan">
+      <section id="panel-komentar" role="tabpanel" aria-labelledby="tab-komentar" hidden={tab !== "komentar"} aria-hidden={tab !== "komentar"}>
+        <section className="glass-panel rounded-xl p-5 print:hidden" aria-label="Komentar laporan">
         <h3 className="text-sm font-bold text-slate-900 dark:text-white">Komentar Laporan ({reportComments.length})</h3>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Blok teks yang dikomentari ditandai kuning di editor. Balas atau selesaikan komentar di sini.</p>
         {reportComments.length === 0 ? (
@@ -1262,22 +1325,8 @@ export default function LaporanDetail({ user }: { user: User }) {
             setNewCommentBody("");
           }}>Kirim</button>
         </div>
-        {(collab?.activity ?? []).length > 0 && (
-          <div className="mt-4 border-t border-slate-900/[0.07] pt-3 dark:border-white/[0.08]">
-            <h4 className="text-xs font-bold text-slate-800 dark:text-slate-100">Aktivitas Terakhir</h4>
-            <ul className="mt-2 space-y-1.5">
-              {(collab?.activity ?? []).slice(0, 5).map((a, i) => (
-                <li key={`${a.created_at}-${i}`} className="flex items-start gap-2 text-xs text-slate-600 dark:text-slate-300">
-                  <span aria-hidden="true" className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: "var(--brand)" }} />
-                  <span><span className="font-semibold">{a.user_nama}</span> — {a.details} <span className="text-slate-400">{fmtDateTime(a.created_at)}</span></span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
       </section>
-
-      <section hidden={tab !== "komentar"} aria-hidden={tab !== "komentar"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Catatan review">
+      <section className="glass-panel rounded-xl p-5 print:hidden" aria-label="Catatan review">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">Catatan Review ({collab?.review_notes.open ?? notes.filter((n) => n.status === "open").length} terbuka · {collab?.review_notes.blocker ?? 0} blocker)</h3>
           <div className="flex gap-1" role="group" aria-label="Filter catatan">
@@ -1348,8 +1397,10 @@ export default function LaporanDetail({ user }: { user: User }) {
           </ul>
         )}
       </section>
+      </section>
 
-      <section hidden={tab !== "versi"} aria-hidden={tab !== "versi"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Riwayat versi laporan">
+      <section id="panel-versi" role="tabpanel" aria-labelledby="tab-versi" hidden={tab !== "versi"} aria-hidden={tab !== "versi"}>
+        <section className="glass-panel rounded-xl p-5 print:hidden" aria-label="Riwayat versi laporan">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">Riwayat Versi ({versions.length})</h3>
           <div className="flex flex-wrap items-end gap-2">
@@ -1400,8 +1451,10 @@ export default function LaporanDetail({ user }: { user: User }) {
           </div>
         )}
       </section>
+      </section>
 
-      <section hidden={tab !== "info"} aria-hidden={tab !== "info"} className="glass-panel rounded-xl p-5 print:hidden" aria-label="Aktivitas kolaborasi">
+      <section id="panel-aktivitas" role="tabpanel" aria-labelledby="tab-aktivitas" hidden={tab !== "aktivitas"} aria-hidden={tab !== "aktivitas"}>
+        <section className="glass-panel rounded-xl p-5 print:hidden" aria-label="Aktivitas kolaborasi">
         <h3 className="text-sm font-bold text-slate-900 dark:text-white">Aktivitas Terakhir</h3>
         {(collab?.activity ?? []).length === 0 ? (
           <p className="mt-2 text-sm italic text-slate-500 dark:text-slate-400">Belum ada aktivitas kolaborasi.</p>
@@ -1417,40 +1470,35 @@ export default function LaporanDetail({ user }: { user: User }) {
           </ul>
         )}
       </section>
+      </section>
 
         </aside>
       </div>
 
       <footer className="sticky bottom-0 z-30 flex flex-wrap items-center justify-end gap-2 rounded-xl border border-slate-900/10 bg-surface/95 p-2 backdrop-blur dark:border-white/[0.1] dark:bg-surface/95 print:hidden" aria-label="Aksi laporan">
         {effectiveReportStatus === "draft" && (
+          <button type="button" className="btn-secondary px-3" onClick={() => void changeReportStatus("in_review")}>Ajukan Review</button>
+        )}
+        {effectiveReportStatus === "in_review" && isSupervisorOrManager && (
           <>
-            <button type="button" className="btn-secondary px-3" onClick={() => void changeReportStatus("in_review")}>Ajukan Review</button>
+            <button type="button" className="btn-secondary px-3" onClick={() => { void (async () => { await reviewAction("return"); await changeReportStatus("draft"); })(); }}>Kembalikan untuk Revisi</button>
+            <button
+              type="button"
+              className="btn-secondary px-3"
+              disabled={(collab?.review_notes.blocker ?? 0) > 0}
+              title={(collab?.review_notes.blocker ?? 0) > 0 ? `${(collab?.review_notes.blocker ?? 0)} blocker belum selesai` : undefined}
+              onClick={() => void reviewAction("complete")}
+            >
+              Selesaikan Review
+            </button>
           </>
         )}
-        {effectiveReportStatus === "in_review" && (
-          <>
-            {isSupervisorOrManager && (
-              <button type="button" className="btn-secondary px-3" onClick={() => { void (async () => { await reviewAction("return"); await changeReportStatus("draft"); })(); }}>Kembalikan untuk Revisi</button>
-            )}
-            {isSupervisorOrManager && (
-              <button
-                type="button"
-                className="btn-secondary px-3"
-                disabled={(collab?.review_notes.blocker ?? 0) > 0}
-                title={(collab?.review_notes.blocker ?? 0) > 0 ? `${collab?.review_notes.blocker} blocker belum selesai` : undefined}
-                onClick={() => void reviewAction("complete")}
-              >
-                Selesaikan Review
-              </button>
-            )}
-            {isManagerUser(user) && (
-              <button type="button" className="btn-primary px-3" onClick={() => void changeReportStatus("approved")}>Setujui Laporan</button>
-            )}
-          </>
+        {effectiveReportStatus === "in_review" && isManagerUser(user) && (
+          <button type="button" className="btn-primary px-3" onClick={() => void changeReportStatus("approved")}>Setujui Laporan</button>
         )}
         {["approved", "final"].includes(effectiveReportStatus) && (
           <>
-            <button type="button" className="btn-primary px-3" disabled={finalizeBusy} title="Wajib semua section approved, laporan disetujui Manager, dan seluruh TTD selesai" onClick={() => void finalizeReport()}>{finalizeBusy ? "Memfinalisasi…" : "Finalisasi & Kirim ke Temuan"}</button>
+            <button type="button" className="btn-primary px-3" disabled={finalizeBusy || finalizeReady === false} title={finalizeReady === false ? `Finalisasi belum tersedia: ${finalizeReadiness?.errors.join("; ")}` : "Wajib semua section approved, laporan disetujui Manager, dan seluruh TTD selesai"} onClick={() => void finalizeReport()}>{finalizeBusy ? "Memfinalisasi…" : "Finalisasi & Kirim ke Temuan"}</button>
             <input aria-label="Penerima distribusi" className="field max-w-[260px]" placeholder="Penerima, pisah koma" value={distributionText} onChange={(e) => setDistributionText(e.target.value)} />
             <button type="button" className="btn-primary px-3" onClick={() => {
               const recipients = distributionText.split(",").map((n) => ({ nama: n.trim(), metode: "email" })).filter((r) => r.nama);

@@ -70,7 +70,6 @@ const TEMPLATE_HTML = `
   <thead><tr><th>No</th><th>Tindakan</th><th>PIC</th><th>Target Selesai</th><th>Status</th></tr></thead>
   <tbody><tr><td>1</td><td>[Tindakan]</td><td>[PIC]</td><td>[Target selesai]</td><td>[Status]</td></tr></tbody>
 </table>
-<table><tbody><tr><td>Disusun oleh</td><td>Diketahui oleh</td></tr><tr><td>[Nama Auditor]</td><td>[Nama Penyetuju]</td></tr></tbody></table>
 `.trim();
 
 type StoredDraft = { version: number; contentJson: unknown; updatedAt: string };
@@ -541,7 +540,7 @@ export function FindingDraftPanel({ reportId, editor, readOnly }: { reportId: st
   );
 }
 
-export default function ReportA4Editor({ reportId, status, reportTitle, collaborators, onFinalize, finalizeBusy, onEditorReady, collabUser, editable, realtimeEnabled, seedHtml, onCreateComment }: { reportId: string; status?: string; reportTitle?: string; collaborators?: Array<{ nama: string; online?: boolean }>; collabUser?: { name: string; color: string }; editable?: boolean; realtimeEnabled?: boolean; seedHtml?: string; onFinalize?: () => void; finalizeBusy?: boolean; onEditorReady?: (editor: Editor | null) => void; onCreateComment?: (input: { anchorId: string; quotedText: string; body: string }) => void }) {
+export default function ReportA4Editor({ reportId, status, reportTitle, collaborators, onFinalize, finalizeBusy, finalizeReadiness, onEditorReady, collabUser, editable, realtimeEnabled, seedHtml, onCreateComment }: { reportId: string; status?: string; reportTitle?: string; collaborators?: Array<{ nama: string; online?: boolean }>; collabUser?: { name: string; color: string }; editable?: boolean; realtimeEnabled?: boolean; seedHtml?: string; onFinalize?: () => void; finalizeBusy?: boolean; finalizeReadiness?: { ready: boolean; errors: string[] } | null; onEditorReady?: (editor: Editor | null) => void; onCreateComment?: (input: { anchorId: string; quotedText: string; body: string }) => void }) {
   const storageKey = `ia_report_editor_${reportId}`;
   const initial = useMemo(() => readStored(storageKey), [storageKey]);
   const [initialContent] = useState<unknown>(() => initial?.contentJson ?? TEMPLATE_HTML);
@@ -809,9 +808,15 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
   }
 
   const draftStatus = status === "draft" || !status;
+  const finalizeAllowed = Boolean(onFinalize) && !finalizeBusy && !(finalizeReadiness && !finalizeReadiness.ready);
 
   return (
     <div aria-label="Editor A4">
+      {onFinalize && finalizeReadiness && !finalizeReadiness.ready && (
+        <p role="note" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200">
+          Finalisasi belum tersedia — {finalizeReadiness.errors.join("; ")}
+        </p>
+      )}
       <header className="flex flex-wrap items-start justify-between gap-3 pb-3">
         <div className="flex min-w-0 items-start gap-1">
           <Link to="/laporan" className="btn-ghost px-2 text-lg leading-none" aria-label="Kembali ke daftar laporan">{"\u2190"}</Link>
@@ -855,8 +860,12 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
           <button
             type="button"
             className="btn-primary px-3"
-            disabled={!onFinalize || finalizeBusy}
-            title={onFinalize ? "Finalisasi & kirim ke Temuan" : "Finalisasi tersedia setelah laporan disetujui Manager dan seluruh tanda tangan selesai"}
+            disabled={!finalizeAllowed}
+            title={!onFinalize
+              ? "Finalisasi tersedia setelah laporan disetujui Manager dan seluruh tanda tangan selesai"
+              : finalizeReadiness && !finalizeReadiness.ready
+                ? `Finalisasi belum tersedia: ${finalizeReadiness.errors.join("; ")}`
+                : "Finalisasi & kirim ke Temuan"}
             onClick={onFinalize}
           >
             {finalizeBusy ? "Memfinalisasi…" : "Finalisasi"}

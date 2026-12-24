@@ -54,6 +54,11 @@ export function isSupervisorUser(user: Pick<User, "role" | "job_level" | "canoni
   return canonicalRole(user) === "supervisor";
 }
 
+/** Sidebar ringkas 8 menu hanya untuk Staff Internal Audit non-readonly. */
+export function usesStaffSidebar(user: Pick<User, "role" | "job_level" | "canonical_role" | "access_mode">): boolean {
+  return !isReadOnly(user) && canonicalRole(user) === "staff_auditor";
+}
+
 /** Akun audit yang boleh menangani konten audit (bukan Admin Sistem/PIC). */
 export function canAuditContent(user: Pick<User, "role" | "job_level" | "canonical_role"> | null | undefined): boolean {
   const role = canonicalRole(user);
