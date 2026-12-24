@@ -358,12 +358,14 @@ app.get("/:id/comments", async (c) => {
   if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
   const rows = await c.env.DB.prepare(
     `SELECT rc.*, u.nama AS author_nama, u.role AS author_role, u.job_level AS author_job_level,
-            u.canonical_role AS author_canonical, ru.nama AS resolved_by_nama
+            u.canonical_role AS author_canonical, ru.nama AS resolved_by_nama,
+            (SELECT COUNT(*) FROM report_comment_likes l WHERE l.comment_id = rc.id) AS like_count,
+            EXISTS(SELECT 1 FROM report_comment_likes l WHERE l.comment_id = rc.id AND l.user_id = ?) AS liked_by_me
      FROM report_comments rc
      LEFT JOIN users u ON u.id = rc.author_id
      LEFT JOIN users ru ON ru.id = rc.resolved_by
      WHERE rc.report_id = ? AND rc.deleted_at IS NULL ORDER BY rc.created_at ASC LIMIT 500`
-  ).bind(report.id).all();
+  ).bind(report.id, gate.user.id).all();
   return c.json({ data: rows.results ?? [] });
 });
 
@@ -441,6 +443,29 @@ async function setCommentStatus(c: any, resolved: boolean) {
 
 app.post("/:id/comments/:commentId/resolve", (c) => setCommentStatus(c, true));
 app.post("/:id/comments/:commentId/reopen", (c) => setCommentStatus(c, false));
+
+app.post("/:id/comments/:commentId/like", async (c) => {
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const { user } = gate;
+  const report = await loadReport(c.env.DB, user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  const comment = await loadComment(c.env.DB, report.id, c.req.param("commentId") ?? "");
+  if (!comment || comment.deleted_at) return c.json({ message: "Komentar tidak ditemukan" }, 404);
+  const existing = await c.env.DB.prepare("SELECT 1 AS one FROM report_comment_likes WHERE comment_id = ? AND user_id = ?")
+    .bind(comment.id, user.id).first();
+  let liked: boolean;
+  if (existing) {
+    await c.env.DB.prepare("DELETE FROM report_comment_likes WHERE comment_id = ? AND user_id = ?").bind(comment.id, user.id).run();
+    liked = false;
+  } else {
+    await c.env.DB.prepare("INSERT INTO report_comment_likes (comment_id, user_id, created_at) VALUES (?, ?, ?)")
+      .bind(comment.id, user.id, new Date().toISOString()).run();
+    liked = true;
+  }
+  const row = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM report_comment_likes WHERE comment_id = ?").bind(comment.id).first<{ n: number }>();
+  return c.json({ data: { liked, like_count: row?.n ?? 0 } });
+});
 
 app.patch("/:id/comments/:commentId", async (c) => {
   const gate = requireAuditContent(c);
@@ -649,6 +674,31 @@ app.delete("/:id/collaborators/:userId", async (c) => {
   await c.env.DB.prepare("DELETE FROM report_collaborators WHERE report_id = ? AND user_id = ?").bind(report.id, targetId).run();
   await writeCollabLog(c.env.DB, user, "COLLABORATOR_REMOVED", `Menghapus kolaborator ${targetId}`, report.id, { version: report.content_version });
   return c.json({ message: "Kolaborator dihapus" });
+});
+
+// ---------------------------------------------------------------------------
+// Realtime editor A4 (Langkah 8): upgrade WebSocket ke Durable Object room
+// per laporan. Gerbang sama dengan PUT a4-content (hak editor + status draft).
+// ---------------------------------------------------------------------------
+
+app.get("/:id/realtime", async (c) => {
+  if ((c.req.header("Upgrade") ?? "").toLowerCase() !== "websocket") {
+    return c.json({ message: "Realtime membutuhkan WebSocket" }, 426);
+  }
+  const gate = requireAuditContent(c);
+  if (gate instanceof Response) return gate;
+  const { user } = gate;
+  const report = await loadReport(c.env.DB, user, c.req.param("id") ?? "");
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+  if (report.status !== "draft") return c.json({ message: "Laporan terkunci; realtime hanya untuk draft" }, 409);
+  const myCollabRole = await collaboratorRole(c.env.DB, report.id, user.id);
+  if (!canManageCollaborators(user, report) && myCollabRole !== "editor") {
+    return c.json({ message: "Anda tidak memiliki akses editor pada laporan ini" }, 403);
+  }
+  const namespace = c.env.REPORT_COLLAB;
+  if (!namespace) return c.json({ message: "Realtime belum aktif di server ini" }, 503);
+  const stub = namespace.get(namespace.idFromName(`report:${report.id}`));
+  return stub.fetch(c.req.url, { headers: c.req.header() });
 });
 
 // ---------------------------------------------------------------------------

@@ -114,6 +114,7 @@ export default function WordReportUpload({ user }: { user: User }) {
       indikasi: finding.risk || "Menengah",
       kondisi: finding.condition,
       kriteria: finding.criteria,
+      kategori: "",
       faktor: splitLines(finding.cause),
       indikasi_risiko: splitLines(finding.indication),
       rekomendasi: splitLines(finding.recommendation),

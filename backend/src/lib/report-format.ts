@@ -304,6 +304,7 @@ export type ReportFindingData = {
   indikasi: string;
   kondisi: string;
   kriteria: string;
+  kategori: string;
   faktor: string[];
   indikasi_risiko: string[];
   rekomendasi: string[];
@@ -454,6 +455,7 @@ export function sanitizeReportFinding(input: unknown): ReportFindingData {
     indikasi: ["Tinggi", "Menengah", "Rendah"].includes(String(src.indikasi)) ? String(src.indikasi) : "Menengah",
     kondisi: cleanStr(src.kondisi),
     kriteria: cleanStr(src.kriteria),
+    kategori: cleanStr(src.kategori, 120),
     faktor: cleanList(src.faktor),
     indikasi_risiko: cleanList(src.indikasi_risiko),
     rekomendasi: cleanList(src.rekomendasi),
@@ -493,7 +495,7 @@ export function reportPayloadHashInput(payload: ReportPayload): string {
     },
     findings: payload.findings.map((f) => ({
       id: f.id, finding_id: f.finding_id, judul: f.judul, indikasi: f.indikasi, kondisi: f.kondisi,
-      kriteria: f.kriteria, faktor: f.faktor, indikasi_risiko: f.indikasi_risiko, rekomendasi: f.rekomendasi,
+      kriteria: f.kriteria, kategori: f.kategori, faktor: f.faktor, indikasi_risiko: f.indikasi_risiko, rekomendasi: f.rekomendasi,
       konfirmasi_nama: f.konfirmasi_nama, konfirmasi_jabatan: f.konfirmasi_jabatan, konfirmasi_isi: f.konfirmasi_isi,
       sub_temuan: f.sub_temuan, data_table: f.data_table, sumber_data: f.sumber_data, foto: f.foto,
       action_plans: f.action_plans.map((p) => ({ id: p.id, text: p.text, pic_id: p.pic_id, pic_jabatan: p.pic_jabatan, due_date: p.due_date })),

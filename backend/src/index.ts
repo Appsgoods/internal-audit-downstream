@@ -388,4 +388,6 @@ const worker = {
   },
 };
 
+export { ReportCollabDO } from "./collab";
+
 export default worker;

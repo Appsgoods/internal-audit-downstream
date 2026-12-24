@@ -240,6 +240,33 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
   const meta = pageMeta ?? branding.app_name;
   const userInitials = user.nama.split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
   const userRoleLabel = isReadOnly(user) ? "Manajemen" : CANONICAL_ROLE_LABELS[canonicalRole(user)];
+  // Route editor report (/laporan/:id): chrome aplikasi mengikuti mockup editor -
+  // menu sidebar flat, kartu progres report asli, header global tersembunyi di
+  // desktop (header editor menjadi header halaman), konten full-bleed.
+  const isReportEditor = /^\/laporan\/[^/]+$/.test(location.pathname) && location.pathname !== "/laporan/baru";
+  const flatMenu: NavLeaf[] = [
+    { to: "/", label: "Dashboard", icon: "grid", end: true, roles: ALL_ROLES, menuKey: "dashboard" },
+    { to: "/findings", label: "Temuan", icon: "list", roles: ALL_ROLES, menuKey: "findings" },
+    { to: "/laporan", label: "Report", icon: "folder", roles: ["Admin", "Auditor"], menuKey: "reports" },
+    { to: "/findings", search: "status=open", label: "Followup", icon: "check", roles: ALL_ROLES, menuKey: "findings" },
+    { to: "/profil-auditor", label: "Pengaturan", icon: "sliders", roles: ALL_ROLES, menuKey: "profile" },
+  ];
+  const railLeaves = isReportEditor ? flatMenu : NAV_LEAVES;
+  const [reportProgress, setReportProgress] = useState<{ pct: number; done: number; total: number; status: string } | null>(null);
+  useEffect(() => {
+    if (!isReportEditor) { setReportProgress(null); return; }
+    const id = location.pathname.split("/")[2];
+    let active = true;
+    api<{ data: { sections?: Array<{ status: string }>; report_status?: string } }>(`/api/laporan/${encodeURIComponent(id)}/collab`)
+      .then((res) => {
+        if (!active) return;
+        const secs = res.data?.sections ?? [];
+        const done = secs.filter((x) => x.status === "approved").length;
+        setReportProgress({ done, total: secs.length, pct: secs.length ? Math.round((done / secs.length) * 100) : 0, status: res.data?.report_status ?? "" });
+      })
+      .catch(() => { if (active) setReportProgress(null); });
+    return () => { active = false; };
+  }, [isReportEditor, location.pathname]);
 
   // Judul tab dinamis per rute: "Dashboard | IA - System", dst.
   useEffect(() => {
@@ -346,7 +373,7 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
         <nav className="relative z-10 flex-1 overflow-y-auto px-2.5 py-3" aria-label="Navigasi utama">
           {collapsedRail ? (
             <div className="space-y-1">
-              {[...new Map(NAV_LEAVES.filter(navAllowed).map((leaf) => [leafHref(leaf), leaf])).values()].map((leaf) => (
+              {[...new Map(railLeaves.filter(navAllowed).map((leaf) => [leafHref(leaf), leaf])).values()].map((leaf) => (
                 <Link
                   key={leafHref(leaf)}
                   to={leafHref(leaf)}
@@ -360,6 +387,16 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
                   }`}
                 >
                   <AppIcon name={leaf.icon} className="h-[18px] w-[18px]" />
+                </Link>
+              ))}
+            </div>
+          ) : isReportEditor ? (
+            <div className="space-y-1">
+              {flatMenu.filter(navAllowed).map((leaf) => (
+                <Link key={leafHref(leaf)} to={leafHref(leaf)} onClick={() => setSidebarOpen(false)} className={leafClass(leafActive(leaf))}>
+                  <AppIcon name={leaf.icon} className="h-[18px] w-[18px] shrink-0" />
+                  <span>{leaf.label}</span>
+                  {leafBadge(leaf)}
                 </Link>
               ))}
             </div>
@@ -424,6 +461,22 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
         </nav>
 
         <div className={`relative z-10 border-t border-slate-200/80 px-4 py-3 text-[10px] leading-relaxed text-slate-500 dark:border-white/[0.06] dark:text-slate-400 ${sidebarCollapsed ? "lg:hidden" : ""}`}>
+          {isReportEditor && (
+            <div className="mb-3 rounded-xl border border-slate-200/80 p-3 dark:border-white/[0.08]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-800 dark:text-white">Progres Report</span>
+                <span className="text-xs font-bold" style={{ color: "var(--brand)" }}>{reportProgress ? `${reportProgress.pct}%` : "-"}</span>
+              </div>
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10" role="progressbar" aria-valuenow={reportProgress?.pct ?? 0} aria-valuemin={0} aria-valuemax={100} aria-label="Progres report">
+                <span className="block h-full rounded-full" style={{ width: `${reportProgress?.pct ?? 0}%`, backgroundColor: "var(--brand)" }} />
+              </div>
+              <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">{reportProgress ? `${reportProgress.done} dari ${reportProgress.total} bagian selesai` : "Progres belum tersedia"}</p>
+              <div className="mt-2 space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+                <span className="flex items-center gap-2"><input type="checkbox" readOnly checked={Boolean(reportProgress && reportProgress.total > 0 && reportProgress.done === reportProgress.total)} className="h-3.5 w-3.5" style={{ accentColor: "var(--brand)" }} />Struktur lengkap</span>
+                <span className="flex items-center gap-2"><input type="checkbox" readOnly checked={["approved", "final", "distributed"].includes(reportProgress?.status ?? "")} className="h-3.5 w-3.5" style={{ accentColor: "var(--brand)" }} />Siap difinalisasi</span>
+              </div>
+            </div>
+          )}
           <button type="button" onClick={() => setShowProfile(true)} aria-label="Profil saya" className="mb-2 flex min-h-[44px] w-full items-center gap-2.5 rounded-lg px-1 py-1 text-left transition-colors hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06]">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" style={{ backgroundColor: "var(--brand)" }}>{userInitials}</span>
             <span className="min-w-0">
@@ -438,7 +491,7 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
 
       {/* Main Content Area */}
       <div className="app-main-col flex-1 flex flex-col min-w-0 relative z-10">
-        <header className="sticky top-0 z-30 flex min-h-[56px] items-center justify-between gap-3 border-b border-slate-200/80 bg-surface/85 px-4 py-2 backdrop-blur-xl dark:border-white/[0.06] dark:bg-deep/85 print:hidden sm:px-5 lg:px-6">
+        <header className={`sticky top-0 z-30 flex min-h-[56px] items-center justify-between gap-3 border-b border-slate-200/80 bg-surface/85 px-4 py-2 backdrop-blur-xl dark:border-white/[0.06] dark:bg-deep/85 print:hidden sm:px-5 lg:px-6 ${isReportEditor ? "lg:hidden" : ""}`}>
           <div className="flex min-w-0 items-center gap-3">
             <button type="button" onClick={() => setSidebarOpen(true)} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-slate-900/[0.04] text-slate-900 transition-all duration-150 hover:bg-slate-900/[0.09] active:scale-[0.98] dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white dark:hover:bg-white/[0.1] lg:hidden" aria-label="Buka menu" aria-expanded={sidebarOpen} aria-controls="sidebar-drawer"><AppIcon name="menu" className="h-5 w-5" /></button>
             <div className="min-w-0">
@@ -473,7 +526,7 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
         </header>
 
         <main id="konten-utama" tabIndex={-1} className="flex-1 overflow-y-auto outline-none">
-          <div key={location.pathname} className="mx-auto w-full max-w-[1440px] p-4 pb-24 sm:p-5 lg:p-6">
+          <div key={location.pathname} className={isReportEditor ? "mx-auto w-full max-w-none p-0 pb-24 lg:pb-0" : "mx-auto w-full max-w-[1440px] p-4 pb-24 sm:p-5 lg:p-6"}>
             <ErrorBoundary resetKeys={[location.pathname]}>
               {children}
             </ErrorBoundary>

@@ -229,12 +229,15 @@ app.post("/presence", auth, async (c) => {
 
 // Status online PIC yang aktif (untuk pemilih PIC & daftar pengguna).
 // Online = denyut terakhir kurang dari 6 menit yang lalu (denyut dikirim tiap 5 menit).
+// ?scope=all: semua user aktif satu dunia demo (untuk indikator online kolaborator
+// report). Tanpa parameter perilaku lama (PIC saja) tidak berubah.
 app.get("/presence", auth, async (c) => {
   const user = c.get("user");
+  const scopeAll = c.req.query("scope") === "all";
   const rows = await c.env.DB.prepare(
     `SELECT u.id, u.nama, u.departemen, u.email, p.last_seen_at
      FROM users u LEFT JOIN user_presence p ON p.user_id = u.id
-     WHERE u.role = 'PIC' AND u.is_active = 1 AND u.is_demo = ?
+     WHERE ${scopeAll ? "u.is_active = 1" : "u.role = 'PIC' AND u.is_active = 1"} AND u.is_demo = ?
      ORDER BY u.nama ASC`
   ).bind(demoFlag(user)).all<{ id: string; nama: string; departemen: string | null; email: string; last_seen_at: string | null }>();
   const now = Date.now();

@@ -7,6 +7,7 @@ export type Env = {
   Bindings: {
     DB: D1Database;
     EVIDENCE_BUCKET: R2Bucket;
+    REPORT_COLLAB?: DurableObjectNamespace;
     JWT_SECRET: string;
     ALLOWED_ORIGINS?: string;
     // Opsional: URL frontend untuk tautan reset password (default origin Pages).
@@ -48,13 +49,21 @@ export async function auth(c: Context<Env>, next: Next) {
     return c.json({ message: "Konfigurasi keamanan server belum lengkap" }, 503);
   }
   const header = c.req.header("Authorization");
-  if (!header?.startsWith("Bearer ")) {
+  // Browser tidak dapat menyematkan header Authorization pada WebSocket;
+  // khusus upgrade realtime laporan, token diterima dari query ?token=.
+  // Pola jalurnya dibatasi ketat ke /api/laporan/:id/realtime.
+  const isRealtimeWs = (c.req.header("Upgrade") ?? "").toLowerCase() === "websocket"
+    && /^\/api\/laporan\/[^/]+\/realtime$/.test(c.req.path);
+  const token = header?.startsWith("Bearer ")
+    ? header.slice(7)
+    : isRealtimeWs ? (c.req.query("token") ?? null) : null;
+  if (!token) {
     return c.json({ message: "Silakan login" }, 401);
   }
 
   let payload: { id?: unknown; sv?: unknown };
   try {
-    payload = (await verify(header.slice(7), c.env.JWT_SECRET, "HS256")) as { id?: unknown; sv?: unknown };
+    payload = (await verify(token, c.env.JWT_SECRET, "HS256")) as { id?: unknown; sv?: unknown };
   } catch {
     return c.json({ message: "Sesi tidak valid atau sudah berakhir" }, 401);
   }
@@ -76,7 +85,7 @@ export async function auth(c: Context<Env>, next: Next) {
     return c.json({ message: "Sesi berakhir. Silakan login kembali." }, 401);
   }
   const sessionCacheKey = isSafeMethod && cachedEpoch !== null
-    ? sessionRowKey(payload.id, cachedEpoch, await tokenHash(header.slice(7)))
+    ? sessionRowKey(payload.id, cachedEpoch, await tokenHash(token))
     : null;
   const cachedRow = sessionCacheKey
     ? await cacheGetJson<UserRow>(c, sessionCacheKey)
@@ -97,7 +106,7 @@ export async function auth(c: Context<Env>, next: Next) {
     }
     if (isSafeMethod) {
       await cachePutJson(c, epochKey, row.session_version, 60);
-      await cachePutJson(c, sessionRowKey(payload.id, row.session_version, await tokenHash(header.slice(7))), row, 60);
+      await cachePutJson(c, sessionRowKey(payload.id, row.session_version, await tokenHash(token)), row, 60);
     }
   }
 

@@ -19,6 +19,7 @@ export type ReportFindingData = {
   indikasi: string;
   kondisi: string;
   kriteria: string;
+  kategori: string;
   faktor: string[];
   indikasi_risiko: string[];
   rekomendasi: string[];
@@ -73,6 +74,7 @@ export function contextToDraft(ctx: ReportContext, header: ReportHeaderData): Re
       indikasi: finding.indikasi_label,
       kondisi: finding.deskripsi,
       kriteria: finding.kriteria || "",
+      kategori: finding.tipe_risiko || "",
       faktor: toPoints(finding.faktor_penyebab),
       indikasi_risiko: toPoints(finding.indikasi_risiko),
       rekomendasi: toPoints(finding.rekomendasi || finding.action_plan),
@@ -149,7 +151,7 @@ export function draftToContext(
 
 export function emptyFinding(): ReportFindingData {
   return {
-    id: newId(), finding_id: null, judul: "", indikasi: "Menengah", kondisi: "", kriteria: "",
+    id: newId(), finding_id: null, judul: "", indikasi: "Menengah", kondisi: "", kriteria: "", kategori: "",
     faktor: [], indikasi_risiko: [], rekomendasi: [], konfirmasi_nama: "", konfirmasi_jabatan: "",
     konfirmasi_isi: "", sub_temuan: [], data_table: { headers: [], rows: [], merges: [], aligns: [], widths: [] }, sumber_data: "",
     sumber_foto: "", foto: [], action_plans: [],

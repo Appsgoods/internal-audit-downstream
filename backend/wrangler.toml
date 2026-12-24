@@ -23,3 +23,12 @@ bucket_name = "internal-audit-evidence"
 #   BOOTSTRAP_ADMIN_EMAIL
 #   BOOTSTRAP_ADMIN_PASSWORD
 #
+
+# Durable Object realtime editor laporan (Blueprint Langkah 8; keputusan eksplisit
+# pemilik aplikasi): satu room Yjs per laporan. Binding lain tetap D1 + R2 saja.
+[durable_objects]
+bindings = [{ name = "REPORT_COLLAB", class_name = "ReportCollabDO" }]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ReportCollabDO"]

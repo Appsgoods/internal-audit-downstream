@@ -10,8 +10,16 @@ import TableRow from "@tiptap/extension-table-row";
 import TableHeader from "@tiptap/extension-table-header";
 import TableCell from "@tiptap/extension-table-cell";
 import Placeholder from "@tiptap/extension-placeholder";
+import TipTapLink from "@tiptap/extension-link";
+import TipTapImage from "@tiptap/extension-image";
+import AppIcon from "./icons";
 import { CommentMark } from "../lib/commentMark";
-import { api, saveBlob } from "../lib/api";
+import { api, apiPublicUrl, getToken, saveBlob } from "../lib/api";
+import * as Y from "yjs";
+import { Awareness } from "y-protocols/awareness";
+import { ySyncPlugin, yCursorPlugin, yUndoPlugin, yUndoPluginKey, undo as yUndo, redo as yRedo } from "y-prosemirror";
+import { Extension } from "@tiptap/core";
+import { ReportCollabProvider } from "../lib/yProvider";
 import { notify } from "../lib/toast";
 import { buildDocxFromTiptap } from "../lib/exportDocx";
 
@@ -22,13 +30,15 @@ const STORAGE_VERSION = 1;
 
 const TEMPLATE_HTML = `
 <h1>LAPORAN HASIL AUDIT</h1>
+<p style="text-align: center; font-size: 9pt; letter-spacing: 0.2em; color: #64748b;">INTERNAL USE ONLY</p>
 <table>
   <tbody>
-    <tr><th>PT</th><td>[Nama PT]</td></tr>
+    <tr><th>Perusahaan</th><td>[Nama PT]</td></tr>
     <tr><th>Plant / Area</th><td>[Plant / Area]</td></tr>
     <tr><th>Periode Audit</th><td>[Periode Audit]</td></tr>
     <tr><th>Auditor</th><td>[Auditor]</td></tr>
     <tr><th>Tanggal Report</th><td>[Tanggal Report]</td></tr>
+    <tr><th>No. Dokumen</th><td>[No. Dokumen]</td></tr>
   </tbody>
 </table>
 <h2>1. Temuan Audit</h2>
@@ -46,6 +56,7 @@ const TEMPLATE_HTML = `
   <thead><tr><th>No</th><th>Tindakan</th><th>PIC</th><th>Target Selesai</th><th>Status</th></tr></thead>
   <tbody><tr><td>1</td><td>[Tindakan]</td><td>[PIC]</td><td>[Target selesai]</td><td>[Status]</td></tr></tbody>
 </table>
+<table><tbody><tr><td>Disusun oleh</td><td>Diketahui oleh</td></tr><tr><td>[Nama Auditor]</td><td>[Nama Penyetuju]</td></tr></tbody></table>
 `.trim();
 
 type StoredDraft = { version: number; contentJson: unknown; updatedAt: string };
@@ -121,10 +132,13 @@ function Toolbar({ editor, onCreateComment, onExportWord, onResetTemplate }: {
   const headingLevel = ([1, 2, 3] as const).find((level) => editor.isActive("heading", { level }));
   const blockValue = headingLevel ? `h${headingLevel}` : "paragraph";
   const divider = <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-slate-200 dark:bg-white/10" />;
+  const yUndoState = (() => { try { return yUndoPluginKey.getState(editor.state) as { undoManager?: { canUndo?: () => boolean; canRedo?: () => boolean } } | undefined; } catch { return undefined; } })();
+  const canYUndo = yUndoState?.undoManager?.canUndo ? yUndoState.undoManager.canUndo() : false;
+  const canYRedo = yUndoState?.undoManager?.canRedo ? yUndoState.undoManager.canRedo() : false;
   return (
     <>
-      <ToolButton label="Undo" disabled={!editor.can().undo()} onClick={() => editor.chain().focus().undo().run()}>{"\u21B6"}</ToolButton>
-      <ToolButton label="Redo" disabled={!editor.can().redo()} onClick={() => editor.chain().focus().redo().run()}>{"\u21B7"}</ToolButton>
+      <ToolButton label="Undo" disabled={!canYUndo} onClick={() => { yUndo(editor.state); editor.view.focus(); }}>{"\u21B6"}</ToolButton>
+      <ToolButton label="Redo" disabled={!canYRedo} onClick={() => { yRedo(editor.state); editor.view.focus(); }}>{"\u21B7"}</ToolButton>
       <select
         aria-label="Gaya paragraf"
         className="field min-h-[36px] w-[132px] shrink-0 !py-1 text-xs"
@@ -155,8 +169,30 @@ function Toolbar({ editor, onCreateComment, onExportWord, onResetTemplate }: {
       ))}
       {divider}
       <ToolButton label="Sisipkan tabel" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><span aria-hidden="true">{"\u25A6"}</span> Insert Table</ToolButton>
-      <ToolButton label="Tautan belum tersedia" title="Tautan belum tersedia di editor A4" disabled onClick={() => undefined}>Tautan</ToolButton>
-      <ToolButton label="Gambar belum tersedia" title="Gambar belum tersedia di editor teks ini; foto pendukung dikelola pada tab Temuan" disabled onClick={() => undefined}>Gambar</ToolButton>
+      <ToolButton
+        label="Sisipkan tautan"
+        active={editor.isActive("link")}
+        onClick={() => {
+          const current = editor.getAttributes("link").href as string | undefined;
+          const url = window.prompt("URL tautan (kosongkan untuk melepas tautan):", current ?? "");
+          if (url === null) return;
+          if (!url.trim()) { editor.chain().focus().unsetLink().run(); return; }
+          const href = /^(https?:|mailto:)/i.test(url.trim()) ? url.trim() : `https://${url.trim()}`;
+          if (editor.state.selection.empty) editor.chain().focus().insertContent(`<a href="${href}">${href}</a>`).run();
+          else editor.chain().focus().extendMarkRange("link").setLink({ href }).run();
+        }}
+      >
+        <AppIcon name="link" className="h-4 w-4" />
+      </ToolButton>
+      <ToolButton
+        label="Sisipkan gambar dari URL"
+        onClick={() => {
+          const url = window.prompt("URL gambar (https://…):");
+          if (url?.trim()) editor.chain().focus().setImage({ src: url.trim() }).run();
+        }}
+      >
+        <AppIcon name="image" className="h-4 w-4" />
+      </ToolButton>
       {onCreateComment && (
         <ToolButton
           label="Komentar pada teks terpilih"
@@ -197,6 +233,21 @@ function TableControls({ editor }: { editor: Editor }) {
     </div>
   );
 }
+
+const YSyncExtension = Extension.create({
+  name: "ySync",
+  addOptions() { return { fragment: null as unknown as Y.XmlFragment }; },
+  addProseMirrorPlugins() { return [ySyncPlugin(this.options.fragment)]; },
+});
+const YCursorExtension = Extension.create({
+  name: "yCursor",
+  addOptions() { return { awareness: null as unknown as Awareness }; },
+  addProseMirrorPlugins() { return [yCursorPlugin(this.options.awareness)]; },
+});
+const YUndoExtension = Extension.create({
+  name: "yUndo",
+  addProseMirrorPlugins() { return [yUndoPlugin()]; },
+});
 
 type FindingDraft = {
   finding_key: string;
@@ -352,7 +403,7 @@ export function FindingDraftPanel({ reportId, editor }: { reportId: string; edit
   );
 }
 
-export default function ReportA4Editor({ reportId, status, reportTitle, collaborators, onFinalize, finalizeBusy, onEditorReady, onCreateComment }: { reportId: string; status?: string; reportTitle?: string; collaborators?: Array<{ nama: string }>; onFinalize?: () => void; finalizeBusy?: boolean; onEditorReady?: (editor: Editor | null) => void; onCreateComment?: (input: { anchorId: string; quotedText: string; body: string }) => void }) {
+export default function ReportA4Editor({ reportId, status, reportTitle, collaborators, onFinalize, finalizeBusy, onEditorReady, collabUser, onCreateComment }: { reportId: string; status?: string; reportTitle?: string; collaborators?: Array<{ nama: string; online?: boolean }>; collabUser?: { name: string; color: string }; onFinalize?: () => void; finalizeBusy?: boolean; onEditorReady?: (editor: Editor | null) => void; onCreateComment?: (input: { anchorId: string; quotedText: string; body: string }) => void }) {
   const storageKey = `ia_report_editor_${reportId}`;
   const initial = useMemo(() => readStored(storageKey), [storageKey]);
   const [initialContent] = useState<unknown>(() => initial?.contentJson ?? TEMPLATE_HTML);
@@ -368,6 +419,15 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
     serverVersionRef.current = value;
     setServerVersion(value);
   };
+  const ydocRef = useRef<Y.Doc | null>(null);
+  if (!ydocRef.current) ydocRef.current = new Y.Doc();
+  const yFragmentRef = useRef<Y.XmlFragment | null>(null);
+  if (!yFragmentRef.current) yFragmentRef.current = ydocRef.current.getXmlFragment("default");
+  const awarenessRef = useRef<Awareness | null>(null);
+  if (!awarenessRef.current) awarenessRef.current = new Awareness(ydocRef.current);
+  const realtimeRef = useRef(true);
+  const d1ContentRef = useRef<unknown>(null);
+  const d1ReadyRef = useRef<Promise<void> | null>(null);
 
   const persist = useCallback((contentJson: unknown) => {
     const updatedAt = new Date().toISOString();
@@ -382,7 +442,7 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
 
   const editor = useEditor({
     extensions: [
-      StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
+      StarterKit.configure({ heading: { levels: [1, 2, 3] }, history: false }),
       Underline,
       TextAlign.configure({ types: ["heading", "paragraph"] }),
       Table.configure({ resizable: true }),
@@ -390,9 +450,14 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
       TableHeader,
       TableCell,
       Placeholder.configure({ placeholder: "Mulai menulis laporan…" }),
+      TipTapLink.configure({ openOnClick: false, HTMLAttributes: { rel: "noopener noreferrer", target: "_blank" } }),
+      TipTapImage.configure({ inline: false }),
       CommentMark,
+      YSyncExtension.configure({ fragment: yFragmentRef.current as Y.XmlFragment }),
+      YCursorExtension.configure({ awareness: awarenessRef.current as Awareness }),
+      YUndoExtension,
     ],
-    content: initialContent as never,
+    content: "",
     editorProps: {
       attributes: { class: "report-editor-content focus:outline-none" },
     },
@@ -414,29 +479,103 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
     };
   }, [editor]);
 
-  // Langkah 2: D1 adalah sumber utama; localStorage hanya cadangan darurat.
+  // D1 adalah cermin dokumen (preview/cetak/versi). Kontennya dimuat ke
+  // referensi: dipakai menanam room realtime yang masih kosong, atau langsung
+  // ke editor bila realtime tidak tersedia (fallback satu sesi).
   useEffect(() => {
-    if (!editor) return;
     let active = true;
-    api<{ data: { content_json: unknown; version: number } | null; report_status: string }>(`/api/laporan/${reportId}/a4-content`)
+    const request = api<{ data: { content_json: unknown; version: number } | null; report_status: string }>(`/api/laporan/${reportId}/a4-content`)
       .then((res) => {
         if (!active) return;
         if (res.data?.content_json) {
-          editor.commands.setContent(res.data.content_json as never, false);
+          d1ContentRef.current = res.data.content_json;
           updateServerVersion(res.data.version);
-          setSyncState("saved");
         } else {
           updateServerVersion(0);
         }
       })
       .catch(() => { if (active) updateServerVersion(null); });
+    d1ReadyRef.current = request.then(() => undefined, () => undefined);
     return () => { active = false; };
+  }, [reportId]);
+
+  // Realtime Yjs (Langkah 8): hubungkan provider; server yang mengarbitrase
+  // siapa menanam dokumen kosong. Bila 4 detik belum tersinkron/tertanam,
+  // jatuh ke mode lokal+D1 seperti sebelumnya.
+  useEffect(() => {
+    if (!editor) return;
+    const ydoc = ydocRef.current as Y.Doc;
+    const awareness = awarenessRef.current as Awareness;
+    awareness.setLocalStateField("user", collabUser ?? { name: "Pengguna", color: "#2563eb" });
+    const base = apiPublicUrl(`/api/laporan/${encodeURIComponent(reportId)}/realtime`);
+    const absolute = new URL(base, window.location.origin).toString();
+    const url = `${absolute.replace(/^http/, "ws")}${absolute.includes("?") ? "&" : "?"}token=${encodeURIComponent(getToken() ?? "")}`;
+    let disposed = false;
+    let fallbackTimer = 0;
+    const wordCountSync = () => setWordCount(countWords(editor.getText()));
+    ydoc.on("update", wordCountSync);
+    const provider = new ReportCollabProvider(ydoc, awareness, url, {
+      onSynced: () => {
+        if (disposed) return;
+        if (yFragmentRef.current && yFragmentRef.current.length > 0) {
+          realtimeRef.current = true;
+          setSyncState("saved");
+          window.clearTimeout(fallbackTimer);
+        }
+      },
+      onSeedRequest: () => {
+        void (async () => {
+          await d1ReadyRef.current;
+          if (disposed || !realtimeRef.current) return;
+          const seed = d1ContentRef.current ?? initialContent;
+          editor.commands.setContent(seed as never, false);
+          provider.sendSeedDone();
+          realtimeRef.current = true;
+          setSyncState("saved");
+          window.clearTimeout(fallbackTimer);
+        })();
+      },
+    });
+    fallbackTimer = window.setTimeout(() => {
+      if (disposed) return;
+      if (yFragmentRef.current && yFragmentRef.current.length === 0) {
+        realtimeRef.current = false;
+        provider.destroy();
+        const seed = d1ContentRef.current ?? initialContent;
+        editor.commands.setContent(seed as never, false);
+        persist(editor.getJSON());
+        setWordCount(countWords(editor.getText()));
+      }
+    }, 4000);
+    provider.connect();
+    return () => {
+      disposed = true;
+      window.clearTimeout(fallbackTimer);
+      ydoc.off("update", wordCountSync);
+      provider.destroy();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, reportId]);
 
   useEffect(() => { onEditorReady?.(editor); }, [editor, onEditorReady]);
 
   async function saveToServer(contentJson: unknown) {
+    if (realtimeRef.current) {
+      setSyncState("saving");
+      try {
+        const cur = await api<{ data: { version: number } | null }>(`/api/laporan/${reportId}/a4-content`);
+        const version = cur.data?.version ?? 0;
+        const res = await api<{ data: { version: number } }>(`/api/laporan/${reportId}/a4-content`, {
+          method: "PUT",
+          body: JSON.stringify({ content_json: contentJson, expected_version: version }),
+        });
+        updateServerVersion(res.data.version);
+        setSyncState("saved");
+      } catch {
+        setSyncState("saved");
+      }
+      return;
+    }
     const version = serverVersionRef.current;
     if (version === null) return;
     setSyncState("saving");
@@ -516,8 +655,9 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
             <div className="flex items-center" aria-label={`${collaborators.length} kolaborator laporan`} title={collaborators.map((c) => c.nama).join(", ")}>
               <span className="flex -space-x-2">
                 {collaborators.slice(0, 3).map((c) => (
-                  <span key={c.nama} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-surface text-[10px] font-bold text-white dark:border-deep" style={{ backgroundColor: "var(--brand)" }}>
+                  <span key={c.nama} title={c.online ? `${c.nama} (online)` : c.nama} className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-surface text-[10px] font-bold text-white dark:border-deep" style={{ backgroundColor: "var(--brand)" }}>
                     {initialsOf(c.nama)}
+                    {c.online && <span aria-hidden="true" className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-surface bg-emerald-500 dark:border-deep" />}
                   </span>
                 ))}
                 {collaborators.length > 3 && (
@@ -526,7 +666,7 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
                   </span>
                 )}
               </span>
-              <span className="ml-2 hidden text-xs font-medium text-slate-500 dark:text-slate-400 lg:inline">{collaborators.length} kolaborator</span>
+              <span className="ml-2 hidden text-xs font-medium text-slate-500 dark:text-slate-400 lg:inline">{collaborators.some((c) => c.online) ? `${collaborators.filter((c) => c.online).length} online` : `${collaborators.length} kolaborator`}</span>
             </div>
           )}
           <button type="button" className="btn-secondary px-3" onClick={saveNow}>Simpan Draft</button>
