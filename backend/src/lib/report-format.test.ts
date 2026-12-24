@@ -1,11 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildTipTapDocFromPayload,
   DEFAULT_REPORT_TEMPLATE,
   fillTemplate,
   formatTanggalId,
   riskLabel,
   sanitizeReportFinding,
+  sanitizeReportPayload,
   sanitizeReportTemplate,
 } from "./report-format.ts";
 
@@ -67,4 +69,26 @@ test("sanitize data_table merges: header horizontal, clamp batas, anti-overlap",
     { r: -1, c: 0, rowspan: 1, colspan: 2 },
     { r: 1, c: 1, rowspan: 1, colspan: 1 },
   ]);
+});
+
+test("buildTipTapDocFromPayload menanam dokumen dari header + temuan", () => {
+  const payload = sanitizeReportPayload({
+    header: { nomor_laporan: "IA-1", audit_title: "Audit Gudang", periode: "Jan 2026", tanggal: "2026-01-05", dari: "Auditor A", dasar: "Surat Tugas 1" },
+    findings: [{
+      judul: "Temuan X", indikasi: "Tinggi", kondisi: "Kondisi X", kategori: "Operasional",
+      faktor: ["Penyebab X"], indikasi_risiko: ["Dampak X"], rekomendasi: ["Perbaiki X"],
+      konfirmasi_isi: "Setuju",
+      action_plans: [{ text: "Lakukan X", pic_id: "11111111-1111-1111-1111-111111111111", due_date: "2026-02-03" }],
+    }],
+  });
+  const doc = buildTipTapDocFromPayload(payload, new Map([["11111111-1111-1111-1111-111111111111", "Budi"]])) as { type: string; content: unknown[] };
+  const flat = JSON.stringify(doc);
+  assert.equal(doc.type, "doc");
+  assert.match(flat, /Audit Gudang/);
+  assert.match(flat, /Surat Tugas 1/);
+  assert.match(flat, /Kondisi X/);
+  assert.match(flat, /Kategori: Operasional/);
+  assert.match(flat, /Risiko: Tinggi/);
+  assert.match(flat, /Budi/);
+  assert.match(flat, /3 Feb 2026/);
 });

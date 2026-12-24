@@ -482,6 +482,84 @@ export function sanitizeReportPayload(input: unknown): ReportPayload {
   return { header: sanitizeReportHeader(src.header), findings };
 }
 
+const ID_MONTHS_SHORT_BUILDER = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+export function formatTargetShort(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso ?? "").trim());
+  if (!m) return String(iso ?? "").trim();
+  return `${Number(m[3])} ${ID_MONTHS_SHORT_BUILDER[Number(m[2]) - 1] ?? m[2]} ${m[1]}`;
+}
+
+type TipTapNode = Record<string, unknown>;
+function ttText(text: string): TipTapNode { return { type: "text", text }; }
+function ttPara(text: string): TipTapNode { return { type: "paragraph", content: text ? [ttText(text)] : [] }; }
+function ttHeading(level: number, text: string): TipTapNode { return { type: "heading", attrs: { level }, content: text ? [ttText(text)] : [] }; }
+function ttCell(text: string, header = false): TipTapNode { return { type: header ? "tableHeader" : "tableCell", content: [ttPara(text)] }; }
+function ttRow(cells: string[], header = false): TipTapNode { return { type: "tableRow", content: cells.map((c) => ttCell(c, header)) }; }
+function ttTable(rows: TipTapNode[]): TipTapNode { return { type: "table", content: rows }; }
+function splitPayloadItems(items: string[]): string[] {
+  return items.flatMap((it) => String(it ?? "").split(/\r?\n/).map((x) => x.trim().replace(/^[-\u2022]\s*/, "")).filter(Boolean));
+}
+
+/**
+ * Tanam dokumen TipTap awal dari header+temuan payload saat laporan dibuat.
+ * Struktur mengikuti template editor terbaru (heading per bagian + tabel
+ * Action Plan) agar panel draft dapat mendeteksinya langsung.
+ */
+export function buildTipTapDocFromPayload(payload: ReportPayload, picNames: Map<string, string> = new Map()): unknown {
+  const h = payload.header;
+  const content: TipTapNode[] = [];
+  content.push(ttHeading(1, "LAPORAN HASIL AUDIT"));
+  content.push({ type: "paragraph", attrs: { textAlign: "center" }, content: [ttText("INTERNAL USE ONLY")] });
+  const infoRows: Array<[string, string]> = [
+    ["Judul Audit", h.audit_title], ["No. Dokumen", h.nomor_laporan], ["Periode Audit", h.periode],
+    ["Tanggal Pemeriksaan", h.tanggal_pemeriksaan], ["Tanggal Report", h.tanggal], ["Auditor", h.dari],
+  ];
+  const infoBody = infoRows.filter(([, v]) => String(v ?? "").trim()).map(([k, v]) => ({ type: "tableRow", content: [ttCell(k, true), ttCell(String(v))] }));
+  if (infoBody.length) content.push(ttTable(infoBody));
+  const narratives: Array<[string, string]> = [
+    ["Dasar Pemeriksaan", h.dasar], ["Ruang Lingkup", h.scope], ["Tujuan Pemeriksaan", h.tujuan],
+    ["Teknik Pemeriksaan", h.teknik], ["Latar Belakang", h.latar], ["Overview", h.overview], ["Sumber Data", h.sumber_data],
+  ];
+  for (const [title, value] of narratives) {
+    const lines = splitPayloadItems([value ?? ""]);
+    if (!lines.length) continue;
+    content.push(ttHeading(2, title));
+    for (const line of lines) content.push(ttPara(line));
+  }
+  const findings: Array<ReportFindingData | null> = payload.findings.length ? payload.findings : [null];
+  findings.forEach((finding, fi) => {
+    content.push(ttHeading(2, `${fi + 1}. Temuan Audit`));
+    content.push(ttPara(finding ? (finding.kondisi || finding.judul || "[Uraian temuan audit]") : "[Uraian temuan audit]"));
+    if (finding?.kategori?.trim()) content.push(ttPara(`Kategori: ${finding.kategori.trim()}`));
+    content.push(ttHeading(2, "Faktor Penyebab"));
+    const causes = finding ? splitPayloadItems(finding.faktor) : [];
+    if (causes.length) causes.forEach((c) => content.push(ttPara(c))); else content.push(ttPara("[Faktor penyebab]"));
+    content.push(ttHeading(2, "Indikasi Risiko"));
+    const impacts = finding ? splitPayloadItems(finding.indikasi_risiko) : [];
+    if (impacts.length) impacts.forEach((c) => content.push(ttPara(c))); else content.push(ttPara("[Indikasi risiko]"));
+    if (finding && ["Tinggi", "Menengah", "Rendah"].includes(finding.indikasi)) content.push(ttPara(`Risiko: ${finding.indikasi}`));
+    content.push(ttHeading(2, "Rekomendasi"));
+    const recs = finding ? splitPayloadItems(finding.rekomendasi) : [];
+    if (recs.length) recs.forEach((c) => content.push(ttPara(c))); else content.push(ttPara("[Rekomendasi]"));
+    content.push(ttHeading(2, "Tanggapan Manajemen"));
+    content.push(ttPara(finding?.konfirmasi_isi?.trim() || "[Tanggapan manajemen]"));
+    content.push(ttHeading(2, "Action Plan"));
+    const plans = finding?.action_plans ?? [];
+    const rows: TipTapNode[] = [ttRow(["No", "Tindakan", "PIC", "Target Selesai", "Status"], true)];
+    if (plans.length) {
+      plans.forEach((plan, pi) => rows.push(ttRow([
+        String(pi + 1), plan.text, plan.pic_id ? (picNames.get(plan.pic_id) ?? "") : "",
+        plan.due_date ? formatTargetShort(plan.due_date) : "", "Belum Mulai",
+      ])));
+    } else {
+      rows.push(ttRow(["1", "[Tindakan]", "[PIC]", "[Target selesai]", "[Status]"]));
+    }
+    content.push(ttTable(rows));
+  });
+  content.push(ttTable([ttRow(["Disusun oleh", "Diketahui oleh"], true), ttRow(["[Nama Auditor]", "[Nama Penyetuju]"])]));
+  return { type: "doc", content };
+}
+
 /** Representasi tetap untuk hash dokumen final (urutan kunci stabil). */
 export function reportPayloadHashInput(payload: ReportPayload): string {
   const header = payload.header;

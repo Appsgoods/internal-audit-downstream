@@ -3,7 +3,7 @@ import type { Env } from "../middleware/auth";
 import { writeLog } from "../lib/audit";
 import { canAccessCreatorWorld } from "../lib/demo-scope";
 import { canonicalRole } from "../lib/access-control";
-import { sanitizeReportPayload } from "../lib/report-format";
+import { sanitizeReportPayload, buildTipTapDocFromPayload } from "../lib/report-format";
 import { MAX_UPLOAD_BYTES, sanitizeFileName } from "../lib/validation";
 
 const app = new Hono<Env>();
@@ -94,6 +94,14 @@ app.post("/drafts", async (c) => {
     }
   }
 
+  const picIds = [...new Set(payload.findings.flatMap((f) => f.action_plans.map((p) => p.pic_id).filter(Boolean) as string[]))];
+  const picNames = new Map<string, string>();
+  if (picIds.length) {
+    const ph = picIds.map(() => "?").join(",");
+    const picRows = await c.env.DB.prepare(`SELECT id, nama FROM users WHERE id IN (${ph})`).bind(...picIds).all<{ id: string; nama: string }>();
+    for (const r of picRows.results ?? []) picNames.set(r.id, r.nama);
+  }
+  const docJson = JSON.stringify(buildTipTapDocFromPayload(payload, picNames));
   const reportId = crypto.randomUUID();
   const fileId = crypto.randomUUID();
   const now = new Date().toISOString();
@@ -118,6 +126,26 @@ app.post("/drafts", async (c) => {
         `INSERT INTO report_source_files (id, report_id, file_name, content_type, size_bytes, sha256, r2_key, uploaded_by, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(fileId, reportId, safeName, DOCX_MIME, file.size, hash, r2Key, user.id, now),
+      c.env.DB.prepare(
+        `INSERT INTO report_sections (id, report_id, section_key, section_type, owner_user_id, content_json, status, version, updated_by, updated_at)
+         VALUES (?, ?, ?, 'editor', ?, ?, 'draft', 1, ?, ?)`
+      ).bind(crypto.randomUUID(), reportId, "a4_content", "editor", user.id, docJson, user.id, now),
+      ...payload.findings.map((f, i) => {
+        const firstPlan = f.action_plans[0];
+        return c.env.DB.prepare(
+          `INSERT INTO report_finding_drafts
+            (id, report_id, finding_key, finding_id, sort_order, title, cause, impact, risk_level, kategori, amount, recommendation, management_response, action_plan, pic_user_id, pic_name, target_date, created_by, created_at, updated_at)
+           VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).bind(
+          crypto.randomUUID(), reportId, `fk-${i + 1}`, i, f.judul,
+          f.faktor.join("\n") || null, f.indikasi_risiko.join("\n") || null,
+          ["Tinggi", "Menengah", "Rendah"].includes(f.indikasi) ? f.indikasi : null,
+          f.kategori || null, f.rekomendasi.join("\n") || null, f.konfirmasi_isi || null,
+          f.action_plans.map((p) => p.text).filter(Boolean).join("\n") || null,
+          firstPlan?.pic_id || null, firstPlan?.pic_id ? (picNames.get(firstPlan.pic_id) ?? null) : null,
+          firstPlan?.due_date || null, user.id, now, now
+        );
+      }),
     ]);
   } catch (error) {
     await c.env.EVIDENCE_BUCKET.delete(r2Key).catch(() => undefined);

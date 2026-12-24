@@ -261,8 +261,9 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
       .then((res) => {
         if (!active) return;
         const secs = res.data?.sections ?? [];
-        const done = res.data?.drafts_total ? (res.data.drafts_complete ?? 0) : secs.filter((x) => x.status === "approved").length;
-        const total = res.data?.drafts_total ? res.data.drafts_total : secs.length;
+        const hasDraftCounts = res.data?.drafts_total !== undefined;
+        const done = hasDraftCounts ? (res.data?.drafts_complete ?? 0) : secs.filter((x) => x.status === "approved").length;
+        const total = hasDraftCounts ? (res.data?.drafts_total ?? 0) : secs.length;
         setReportProgress({ done, total, pct: total ? Math.round((done / total) * 100) : 0, status: res.data?.report_status ?? "" });
       })
       .catch(() => { if (active) setReportProgress(null); });
@@ -471,7 +472,7 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
               <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10" role="progressbar" aria-valuenow={reportProgress?.pct ?? 0} aria-valuemin={0} aria-valuemax={100} aria-label="Progres report">
                 <span className="block h-full rounded-full" style={{ width: `${reportProgress?.pct ?? 0}%`, backgroundColor: "var(--brand)" }} />
               </div>
-              <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">{reportProgress ? `${reportProgress.done} dari ${reportProgress.total} bagian selesai` : "Progres belum tersedia"}</p>
+              <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">{reportProgress ? `${reportProgress.done} dari ${reportProgress.total} draft lengkap` : "Progres belum tersedia"}</p>
               <div className="mt-2 space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
                 <span className="flex items-center gap-2"><input type="checkbox" readOnly checked={Boolean(reportProgress && reportProgress.total > 0 && reportProgress.done === reportProgress.total)} className="h-3.5 w-3.5" style={{ accentColor: "var(--brand)" }} />Struktur lengkap</span>
                 <span className="flex items-center gap-2"><input type="checkbox" readOnly checked={["approved", "final", "distributed"].includes(reportProgress?.status ?? "")} className="h-3.5 w-3.5" style={{ accentColor: "var(--brand)" }} />Siap difinalisasi</span>

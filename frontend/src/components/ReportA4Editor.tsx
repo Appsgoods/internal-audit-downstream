@@ -274,7 +274,7 @@ type PicOption = { id: string; nama: string };
 
 import { applyDraftToDocJson, removeBlockFromDocJson } from "../lib/findingDocSync";
 
-export function FindingDraftPanel({ reportId, editor }: { reportId: string; editor: Editor }) {
+export function FindingDraftPanel({ reportId, editor, readOnly }: { reportId: string; editor: Editor; readOnly?: boolean }) {
   const [drafts, setDrafts] = useState<FindingDraft[]>([]);
   const [pics, setPics] = useState<PicOption[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -289,6 +289,7 @@ export function FindingDraftPanel({ reportId, editor }: { reportId: string; edit
   }, []);
 
   function syncDraftToDoc(index: number) {
+    if (readOnly) return;
     const draft = draftsRef.current[index];
     if (!draft) return;
     const next = applyDraftToDocJson(editor.getJSON(), draft, index);
@@ -296,6 +297,7 @@ export function FindingDraftPanel({ reportId, editor }: { reportId: string; edit
   }
 
   function scheduleWriteBack(index: number) {
+    if (readOnly) return;
     const timers = writeTimersRef.current;
     const prev = timers.get(index);
     if (prev) window.clearTimeout(prev);
@@ -306,9 +308,10 @@ export function FindingDraftPanel({ reportId, editor }: { reportId: string; edit
   }
 
   function removeDraft(index: number) {
+    if (readOnly) return;
     const timers = writeTimersRef.current;
-    const pending = timers.get(index);
-    if (pending) { window.clearTimeout(pending); timers.delete(index); }
+    for (const t of timers.values()) window.clearTimeout(t);
+    timers.clear();
     const next = removeBlockFromDocJson(editor.getJSON(), index);
     editor.commands.setContent(next as never, true);
     setDrafts((prev) => prev.filter((_, i) => i !== index));
@@ -329,12 +332,78 @@ export function FindingDraftPanel({ reportId, editor }: { reportId: string; edit
   }, [reportId]);
 
   function patch(index: number, next: Partial<FindingDraft>) {
+    if (readOnly) return;
     setDrafts((prev) => prev.map((draft, i) => (i === index ? { ...draft, ...next } : draft)));
     scheduleWriteBack(index);
   }
 
+  function resolvePicId(name?: string): string {
+    const n = String(name ?? "").trim().toLowerCase();
+    if (!n) return "";
+    return pics.find((pic) => pic.nama.trim().toLowerCase() === n)?.id || "";
+  }
+
+  // Gabung hasil deteksi dokumen ke state panel: field dari dokumen menang,
+  // nilai panel dipertahankan bila dokumen kosong untuk field itu.
+  function mergeDetected(detected: FindingDraft[]): number {
+    const prev = draftsRef.current;
+    const byKey = new Map(detected.map((d) => [d.finding_key, d]));
+    const merged = prev.map((d) => {
+      const det = byKey.get(d.finding_key);
+      if (!det) return d;
+      return {
+        ...d,
+        title: det.title || d.title,
+        kategori: det.kategori || d.kategori,
+        cause: det.cause || d.cause,
+        impact: det.impact || d.impact,
+        risk_level: det.risk_level || d.risk_level,
+        recommendation: det.recommendation || d.recommendation,
+        management_response: det.management_response || d.management_response,
+        action_plan: det.action_plan || d.action_plan,
+        pic_name: det.pic_name || d.pic_name,
+        target_date: det.target_date || d.target_date,
+        pic_user_id: resolvePicId(det.pic_name) || d.pic_user_id,
+      };
+    });
+    const prevKeys = new Set(prev.map((d) => d.finding_key));
+    const additions = detected
+      .filter((d) => !prevKeys.has(d.finding_key))
+      .map((d) => ({ ...d, kategori: d.kategori ?? "", pic_name: d.pic_name ?? "", target_date: d.target_date ?? "", pic_user_id: d.pic_user_id || resolvePicId(d.pic_name) }));
+    const next = [...merged, ...additions].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+    draftsRef.current = next;
+    setDrafts(next);
+    return additions.length;
+  }
+
+  // Auto-deteksi: perubahan dokumen (ketikan di editor) menyegarkan panel
+  // tanpa klik manual, dengan jeda agar tidak bertabrakan dengan write-back panel.
+  useEffect(() => {
+    if (readOnly) return;
+    let cancelled = false;
+    let timer = 0;
+    const run = async () => {
+      try {
+        const res = await api<{ data: FindingDraft[] }>(`/api/laporan/${reportId}/finding-drafts/detect`, {
+          method: "POST",
+          body: JSON.stringify({ content_json: editor.getJSON() }),
+        });
+        if (cancelled) return;
+        const detected = res.data ?? [];
+        if (detected.length) mergeDetected(detected);
+      } catch { /* deteksi otomatis bersifat informatif */ }
+    };
+    const onUpdate = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void run(), 1500);
+    };
+    editor.on("update", onUpdate);
+    return () => { cancelled = true; window.clearTimeout(timer); editor.off("update", onUpdate); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, readOnly, pics, reportId]);
+
   async function detect() {
-    if (busy) return;
+    if (busy || readOnly) return;
     setBusy("detect");
     setWarnings([]);
     try {
@@ -343,17 +412,9 @@ export function FindingDraftPanel({ reportId, editor }: { reportId: string; edit
         body: JSON.stringify({ content_json: editor.getJSON() }),
       });
       const detected = res.data ?? [];
-      setDrafts((prev) => {
-        const byKey = new Map(prev.map((draft) => [draft.finding_key, draft]));
-        let added = 0;
-        for (const draft of detected) {
-          if (byKey.has(draft.finding_key)) continue;
-          byKey.set(draft.finding_key, { ...draft, kategori: draft.kategori ?? "", pic_name: draft.pic_name ?? "", target_date: draft.target_date ?? "", pic_user_id: draft.pic_user_id || pics.find((pic) => pic.nama.trim().toLowerCase() === String(draft.pic_name ?? "").trim().toLowerCase())?.id || "" });
-          added++;
-        }
-        if (!added) notify.info("Tidak ada temuan baru dari editor");
-        return [...byKey.values()].sort((a, b) => a.sort_order - b.sort_order);
-      });
+      const added = mergeDetected(detected);
+      if (!detected.length) notify.info("Tidak ada temuan terbaca dari isi editor saat ini");
+      else if (!added) notify.info("Draft temuan disegarkan dari isi editor");
       setWarnings(res.warnings ?? []);
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal mendeteksi temuan");
@@ -363,7 +424,10 @@ export function FindingDraftPanel({ reportId, editor }: { reportId: string; edit
   }
 
   async function save() {
-    if (busy) return;
+    if (busy || readOnly) return;
+    for (const t of writeTimersRef.current.values()) window.clearTimeout(t);
+    writeTimersRef.current.clear();
+    draftsRef.current.forEach((_, i) => syncDraftToDoc(i));
     setBusy("save");
     try {
       const res = await api<{ data: FindingDraft[] }>(`/api/laporan/${reportId}/finding-drafts`, {
@@ -380,6 +444,7 @@ export function FindingDraftPanel({ reportId, editor }: { reportId: string; edit
   }
 
   function addManual() {
+    if (readOnly) return;
     scheduleWriteBack(drafts.length);
     setDrafts((prev) => [...prev, {
       finding_key: `fk-manual-${crypto.randomUUID().slice(0, 8)}`,
@@ -391,6 +456,7 @@ export function FindingDraftPanel({ reportId, editor }: { reportId: string; edit
 
   return (
     <aside className="glass-panel h-fit rounded-xl p-3" aria-label="Panel temuan">
+      <fieldset disabled={readOnly} className="m-0 min-w-0 border-0 p-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-bold text-slate-800 dark:text-white">Draft Temuan dari Editor ({drafts.length})</h3>
         <div className="flex flex-wrap gap-1">
@@ -478,11 +544,12 @@ export function FindingDraftPanel({ reportId, editor }: { reportId: string; edit
         </div>
       )}
       <button type="button" className="btn-secondary mt-2 px-2 text-xs" onClick={addManual}>+ Tambah Manual</button>
+      </fieldset>
     </aside>
   );
 }
 
-export default function ReportA4Editor({ reportId, status, reportTitle, collaborators, onFinalize, finalizeBusy, onEditorReady, collabUser, onCreateComment }: { reportId: string; status?: string; reportTitle?: string; collaborators?: Array<{ nama: string; online?: boolean }>; collabUser?: { name: string; color: string }; onFinalize?: () => void; finalizeBusy?: boolean; onEditorReady?: (editor: Editor | null) => void; onCreateComment?: (input: { anchorId: string; quotedText: string; body: string }) => void }) {
+export default function ReportA4Editor({ reportId, status, reportTitle, collaborators, onFinalize, finalizeBusy, onEditorReady, collabUser, editable, realtimeEnabled, seedHtml, onCreateComment }: { reportId: string; status?: string; reportTitle?: string; collaborators?: Array<{ nama: string; online?: boolean }>; collabUser?: { name: string; color: string }; editable?: boolean; realtimeEnabled?: boolean; seedHtml?: string; onFinalize?: () => void; finalizeBusy?: boolean; onEditorReady?: (editor: Editor | null) => void; onCreateComment?: (input: { anchorId: string; quotedText: string; body: string }) => void }) {
   const storageKey = `ia_report_editor_${reportId}`;
   const initial = useMemo(() => readStored(storageKey), [storageKey]);
   const [initialContent] = useState<unknown>(() => initial?.contentJson ?? TEMPLATE_HTML);
@@ -517,6 +584,9 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
   const bridgePendingRef = useRef<unknown>(null);
   const d1ContentRef = useRef<unknown>(null);
   const d1ReadyRef = useRef<Promise<void> | null>(null);
+  const seedHtmlRef = useRef<string | undefined>(seedHtml);
+  useEffect(() => { seedHtmlRef.current = seedHtml; }, [seedHtml]);
+  const seedForDoc = () => d1ContentRef.current ?? (initial ? initialContent : (seedHtmlRef.current ?? initialContent));
 
   const persist = useCallback((contentJson: unknown) => {
     const updatedAt = new Date().toISOString();
@@ -550,6 +620,7 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
       YSyncExtension.configure({ fragment: yFragmentRef.current as Y.XmlFragment }),
     ],
     content: "",
+    editable: editable ?? true,
     editorProps: {
       attributes: { class: "report-editor-content focus:outline-none" },
     },
@@ -596,6 +667,16 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
   // jatuh ke mode lokal+D1 seperti sebelumnya.
   useEffect(() => {
     if (!editor) return;
+    if (realtimeEnabled === false) {
+      realtimeRef.current = false;
+      let disposed = false;
+      void d1ReadyRef.current?.then(() => {
+        if (disposed) return;
+        editor.commands.setContent(seedForDoc() as never, false);
+        setWordCount(countWords(editor.getText()));
+      });
+      return () => { disposed = true; };
+    }
     const ydoc = ydocRef.current as Y.Doc;
     const awareness = awarenessRef.current as Awareness;
     awareness.setLocalStateField("user", collabUser ?? { name: "Pengguna", color: "#2563eb" });
@@ -619,8 +700,7 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
         void (async () => {
           await d1ReadyRef.current;
           if (disposed || !realtimeRef.current) return;
-          const seed = d1ContentRef.current ?? initialContent;
-          editor.commands.setContent(seed as never, false);
+          editor.commands.setContent(seedForDoc() as never, true);
           provider.sendSeedDone();
           realtimeRef.current = true;
           setSyncState("saved");
@@ -633,8 +713,7 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
       if (yFragmentRef.current && yFragmentRef.current.length === 0) {
         realtimeRef.current = false;
         provider.destroy();
-        const seed = d1ContentRef.current ?? initialContent;
-        editor.commands.setContent(seed as never, false);
+        editor.commands.setContent(seedForDoc() as never, true);
         persist(editor.getJSON());
         setWordCount(countWords(editor.getText()));
       }
@@ -650,6 +729,7 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
   }, [editor, reportId]);
 
   useEffect(() => { onEditorReady?.(editor); }, [editor, onEditorReady]);
+  useEffect(() => { if (editor) editor.setEditable(editable ?? true); }, [editor, editable]);
 
   async function saveToServer(contentJson: unknown) {
     if (realtimeRef.current) {
@@ -727,7 +807,7 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
   function resetTemplate() {
     if (!editor) return;
     if (!window.confirm("Reset ke template awal? Draft lokal saat ini akan ditimpa.")) return;
-    editor.commands.setContent(TEMPLATE_HTML);
+    editor.commands.setContent((seedHtmlRef.current ?? TEMPLATE_HTML) as never);
     persist(editor.getJSON());
     void saveToServer(editor.getJSON());
   }

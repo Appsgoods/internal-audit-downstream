@@ -9,6 +9,7 @@ import {
   reportPayloadHashInput,
   riskLabel,
   sanitizeReportPayload,
+  buildTipTapDocFromPayload,
   sanitizeReportTemplate,
   saveReportTemplate,
   type ReportPayload,
@@ -379,10 +380,24 @@ app.post("/reports", allow("Admin", "Auditor"), async (c) => {
   if (!payload.header.nomor_laporan) payload.header.nomor_laporan = await nextReportNumber(c.env.DB);
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
-  await c.env.DB.prepare(
-    `INSERT INTO audit_reports (id, assignment_id, parent_id, version, status, header_json, findings_json, document_hash, created_by, created_at, updated_at, locked_at)
-     VALUES (?, ?, NULL, 1, 'draft', ?, ?, NULL, ?, ?, ?, NULL)`
-  ).bind(id, assignmentId, JSON.stringify(payload.header), JSON.stringify(payload.findings), user.id, now, now).run();
+  const picIds = [...new Set(payload.findings.flatMap((f) => f.action_plans.map((p) => p.pic_id).filter(Boolean) as string[]))];
+  const picNames = new Map<string, string>();
+  if (picIds.length) {
+    const ph = picIds.map(() => "?").join(",");
+    const picRows = await c.env.DB.prepare(`SELECT id, nama FROM users WHERE id IN (${ph})`).bind(...picIds).all<{ id: string; nama: string }>();
+    for (const r of picRows.results ?? []) picNames.set(r.id, r.nama);
+  }
+  const docJson = JSON.stringify(buildTipTapDocFromPayload(payload, picNames));
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO audit_reports (id, assignment_id, parent_id, version, status, header_json, findings_json, document_hash, created_by, created_at, updated_at, locked_at)
+       VALUES (?, ?, NULL, 1, 'draft', ?, ?, NULL, ?, ?, ?, NULL)`
+    ).bind(id, assignmentId, JSON.stringify(payload.header), JSON.stringify(payload.findings), user.id, now, now),
+    c.env.DB.prepare(
+      `INSERT INTO report_sections (id, report_id, section_key, section_type, owner_user_id, content_json, status, version, updated_by, updated_at)
+       VALUES (?, ?, ?, 'editor', ?, ?, 'draft', 1, ?, ?)`
+    ).bind(crypto.randomUUID(), id, A4_SECTION_KEY, user.id, docJson, user.id, now),
+  ]);
   await writeLog(c.env.DB, user, "REPORT_DRAFT_CREATED", `Membuat draft report ${payload.header.nomor_laporan || "(tanpa nomor)"} dengan ${payload.findings.length} temuan`);
   return c.json({ id, message: "Draft report dibuat" }, 201);
 });

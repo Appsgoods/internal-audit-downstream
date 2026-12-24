@@ -13,6 +13,7 @@ import type { ReportContext } from "../lib/reportHtml";
 import { REPORT_CSS } from "../lib/reportHtml";
 import ReportA4Editor, { FindingDraftPanel } from "../components/ReportA4Editor";
 import { generateHTML, type Editor } from "@tiptap/core";
+import { buildSeedHtmlFromHeader, type ReportSeedHeader } from "../lib/reportSeed";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
 import TextAlign from "@tiptap/extension-text-align";
@@ -282,6 +283,7 @@ export default function LaporanDetail({ user }: { user: User }) {
   const [error, setError] = useState<string | null>(null);
   const [reportTitle, setReportTitle] = useState("");
   const [reportStatus, setReportStatus] = useState("");
+  const [seedHeader, setSeedHeader] = useState<ReportSeedHeader | null>(null);
   const [sourceMeta, setSourceMeta] = useState<{ id: string; file_name: string; size_bytes: number; created_at: string; uploaded_by_nama?: string | null; sha256?: string } | null>(null);
   const [finalizeBusy, setFinalizeBusy] = useState(false);
   const [a4Editor, setA4Editor] = useState<Editor | null>(null);
@@ -295,8 +297,10 @@ export default function LaporanDetail({ user }: { user: User }) {
     };
     update();
     a4Editor.on("update", update);
-    return () => { window.clearTimeout(timer); a4Editor.off("update", update); };
+    a4Editor.on("transaction", update);
+    return () => { window.clearTimeout(timer); a4Editor.off("update", update); a4Editor.off("transaction", update); };
   }, [a4Editor]);
+  const seedHtml = useMemo(() => buildSeedHtmlFromHeader(seedHeader), [seedHeader]);
   const tipTapPreviewHtml = useMemo(() => {
     if (!tipTapJson) return "";
     try { return generateHTML(tipTapJson as never, TIP_TAP_PREVIEW_EXTENSIONS); } catch { return ""; }
@@ -416,10 +420,11 @@ export default function LaporanDetail({ user }: { user: User }) {
     (async () => {
       setLoading(true);
       try {
-        const reportRes = await api<{ data: { title?: string; status?: string; assignment_id?: string | null } }>(`/api/report-format/reports/${reportId}`);
+        const reportRes = await api<{ data: { title?: string; status?: string; assignment_id?: string | null; header?: ReportSeedHeader } }>(`/api/report-format/reports/${reportId}`);
         if (cancelled) return;
         setReportTitle(reportRes.data?.title ?? "Laporan");
         setReportStatus(reportRes.data?.status ?? "");
+        setSeedHeader(reportRes.data?.header ?? null);
         api<{ data: typeof sourceMeta }>(`/api/report-import/${reportId}/source/meta`)
           .then((r) => { if (!cancelled) setSourceMeta(r.data); })
           .catch(() => { if (!cancelled) setSourceMeta(null); });
@@ -678,7 +683,7 @@ export default function LaporanDetail({ user }: { user: User }) {
       if (a4Editor) {
         try {
           const restored = await api<{ data: { content_json: unknown } | null }>(`/api/laporan/${reportId}/a4-content`);
-          if (restored.data?.content_json) a4Editor.commands.setContent(restored.data.content_json as never, false);
+          if (restored.data?.content_json) a4Editor.commands.setContent(restored.data.content_json as never, true);
         } catch { /* konten versi tetap bisa dimuat dengan menyegarkan halaman */ }
       }
       setViewVersion(null);
@@ -878,6 +883,7 @@ export default function LaporanDetail({ user }: { user: User }) {
     ? { done: collab.drafts_complete, total: collab.drafts_total, pct: Math.round((collab.drafts_complete / collab.drafts_total) * 100) }
     : null;
   const openCommentCount = reportComments.filter((c) => c.status === "open").length + notes.filter((n) => n.status === "open").length;
+  const canEditDrafts = effectiveReportStatus === "draft" && !collab?.locked_by_review;
 
   return (
     <div className="animate-fadeIn">
@@ -901,6 +907,9 @@ export default function LaporanDetail({ user }: { user: User }) {
             onEditorReady={setA4Editor}
             onFinalize={["approved", "final"].includes(effectiveReportStatus) ? () => void finalizeReport() : undefined}
             finalizeBusy={finalizeBusy}
+            editable={canEditDrafts}
+            realtimeEnabled={canEditDrafts}
+            seedHtml={seedHtml || undefined}
             onCreateComment={(input) => void createReportComment(input)}
           />
 
@@ -1018,7 +1027,7 @@ export default function LaporanDetail({ user }: { user: User }) {
             Draft temuan terdeteksi langsung dari dokumen editor (TipTap). Lengkapi risiko, kategori, PIC, dan target pada tiap kartu lalu klik Simpan Draft Temuan — draft inilah yang menjadi temuan resmi saat finalisasi.
           </p>
           {a4Editor ? (
-            <div className="mt-3"><FindingDraftPanel reportId={reportId} editor={a4Editor} /></div>
+            <div className="mt-3"><FindingDraftPanel reportId={reportId} editor={a4Editor} readOnly={!canEditDrafts} /></div>
           ) : (
             <p className="mt-2 text-sm italic text-slate-500 dark:text-slate-400">Editor belum siap.</p>
           )}
