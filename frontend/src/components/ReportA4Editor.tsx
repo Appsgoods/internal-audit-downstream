@@ -702,8 +702,7 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
       // Estimasi halaman: setiap baris rata-rata 12px height
       // A4 height ~ 1123px, jadi ~93 baris per halaman
       // Hitung baris dari content
-      const lines = text.split(/
-/).length;
+      const lines = text.split("\\n").length;
       const estimatedPages = Math.max(1, Math.ceil(lines / 93));
       setPageCount(estimatedPages);
     };
