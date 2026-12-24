@@ -998,7 +998,7 @@ export default function LaporanDetail({ user }: { user: User }) {
         </div>
         <aside className="min-w-0 space-y-4 border-t border-slate-200/80 bg-surface px-4 pb-6 pt-3 dark:border-white/[0.08] xl:sticky xl:top-0 xl:h-screen xl:self-start xl:overflow-y-auto xl:border-l xl:border-t-0 xl:py-4">
       <nav className="sticky top-0 z-30 -mx-4 overflow-x-auto px-4 border-b border-slate-200/80 bg-surface/95 backdrop-blur dark:border-white/[0.08]" aria-label="Tab laporan">
-        <div className="flex min-w-max gap-1" role="tablist" aria-label="Tab laporan">
+        <div className="flex min-w-max gap-2" role="tablist" aria-label="Tab laporan">
           {TAB_ITEMS.map((item) => (
             <button
               key={item.key}
@@ -1056,7 +1056,10 @@ export default function LaporanDetail({ user }: { user: User }) {
               )}
             </p>
           </div>
-          <Link to="/report-format" className="btn-secondary px-4"><AppIcon name="fileText" className="h-4 w-4" /> Format Laporan</Link>
+          <div className="mt-3 pt-3 border-t border-slate-900/10 dark:border-white/[0.1]">
+        <Link to="/report-format" className="btn-secondary px-4"><AppIcon name="fileText" className="h-4 w-4" /> Format Laporan</Link>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Atur template manual, nomor sekertaris, dan pola laporan</p>
+      </div>
         </div>
           </div>
           <div className="rounded-xl border border-slate-900/10 p-3 dark:border-white/[0.1]">
@@ -1418,6 +1421,7 @@ export default function LaporanDetail({ user }: { user: User }) {
         <section className="glass-panel rounded-xl p-5 print:hidden" aria-label="Riwayat versi laporan">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">Riwayat Versi ({versions.length})</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Catat perubahan dan versi laporan</p>
           <div className="flex flex-wrap items-end gap-2">
             <input aria-label="Label versi" className="field max-w-[240px]" placeholder="Label versi (opsional)" value={versionLabel} onChange={(e) => setVersionLabel(e.target.value)} />
             <button type="button" className="btn-primary px-3" onClick={() => void createVersion()}>Simpan Versi Sekarang</button>
@@ -1471,6 +1475,7 @@ export default function LaporanDetail({ user }: { user: User }) {
       <section id="panel-aktivitas" role="tabpanel" aria-labelledby="tab-aktivitas" hidden={tab !== "aktivitas"} aria-hidden={tab !== "aktivitas"}>
         <section className="glass-panel rounded-xl p-5 print:hidden" aria-label="Aktivitas kolaborasi">
         <h3 className="text-sm font-bold text-slate-900 dark:text-white">Aktivitas Terakhir</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Catatan aktivitas kolaborasi realtime</p>
         {(collab?.activity ?? []).length === 0 ? (
           <p className="mt-2 text-sm italic text-slate-500 dark:text-slate-400">Belum ada aktivitas kolaborasi.</p>
         ) : (
