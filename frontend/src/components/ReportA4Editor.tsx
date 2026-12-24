@@ -17,7 +17,7 @@ import { CommentMark } from "../lib/commentMark";
 import { api, apiPublicUrl, getToken, saveBlob } from "../lib/api";
 import * as Y from "yjs";
 import { Awareness } from "y-protocols/awareness";
-import { ySyncPlugin, yCursorPlugin, yUndoPlugin, yUndoPluginKey, undo as yUndo, redo as yRedo } from "y-prosemirror";
+import { ySyncPlugin, ySyncPluginKey, yCursorPlugin, yUndoPlugin, yUndoPluginKey, undo as yUndo, redo as yRedo, defaultDeleteFilter, defaultProtectedNodes } from "y-prosemirror";
 import { Extension } from "@tiptap/core";
 import { ReportCollabProvider } from "../lib/yProvider";
 import { notify } from "../lib/toast";
@@ -246,7 +246,11 @@ const YCursorExtension = Extension.create({
 });
 const YUndoExtension = Extension.create({
   name: "yUndo",
-  addProseMirrorPlugins() { return [yUndoPlugin()]; },
+  addOptions() { return { undoManager: null as unknown as Y.UndoManager }; },
+  // UndoManager dibuat eksplisit per editor: init plugin undo tidak boleh
+  // bergantung pada urutan plugin sinkronisasi (ystate.type bisa undefined
+  // bila plugin undo ter-init lebih dulu oleh ExtensionManager TipTap).
+  addProseMirrorPlugins() { return [yUndoPlugin({ undoManager: this.options.undoManager })]; },
 });
 
 type FindingDraft = {
@@ -425,6 +429,14 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
   if (!yFragmentRef.current) yFragmentRef.current = ydocRef.current.getXmlFragment("default");
   const awarenessRef = useRef<Awareness | null>(null);
   if (!awarenessRef.current) awarenessRef.current = new Awareness(ydocRef.current);
+  const undoManagerRef = useRef<Y.UndoManager | null>(null);
+  if (!undoManagerRef.current) {
+    undoManagerRef.current = new Y.UndoManager(yFragmentRef.current as Y.XmlFragment, {
+      trackedOrigins: new Set([ySyncPluginKey]),
+      captureTransaction: (tr) => tr.meta.get("addToHistory") !== false,
+      deleteFilter: (item) => defaultDeleteFilter(item, defaultProtectedNodes),
+    });
+  }
   const realtimeRef = useRef(true);
   const d1ContentRef = useRef<unknown>(null);
   const d1ReadyRef = useRef<Promise<void> | null>(null);
@@ -453,9 +465,12 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
       TipTapLink.configure({ openOnClick: false, HTMLAttributes: { rel: "noopener noreferrer", target: "_blank" } }),
       TipTapImage.configure({ inline: false }),
       CommentMark,
-      YSyncExtension.configure({ fragment: yFragmentRef.current as Y.XmlFragment }),
+      // Urutan dibalik dari urutan init yang diinginkan (sync -> cursor -> undo)
+      // karena ExtensionManager TipTap menginisialisasi plugin ekstensi dalam
+      // urutan terbalik dari array; plugin cursor/undo membaca state sinkronisasi.
+      YUndoExtension.configure({ undoManager: undoManagerRef.current as Y.UndoManager }),
       YCursorExtension.configure({ awareness: awarenessRef.current as Awareness }),
-      YUndoExtension,
+      YSyncExtension.configure({ fragment: yFragmentRef.current as Y.XmlFragment }),
     ],
     content: "",
     editorProps: {
