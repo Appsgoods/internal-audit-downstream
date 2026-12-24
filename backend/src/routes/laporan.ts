@@ -15,6 +15,12 @@ import {
   slotRank,
   type SignatureSlot,
 } from "../lib/document-signatures";
+import {
+  buildKCPReportFormat,
+  extractAssignment,
+  parseFindings,
+  generateReportNo,
+} from "../lib/kcp-report-format";
 
 const app = new Hono<Env>();
 
@@ -32,6 +38,7 @@ type ReportRow = {
   findings_json: string;
   assignment_id: string | null;
   creator_is_demo?: number | null;
+  collab_id?: string;
 };
 
 const SECTION_KEY_RE = /^[a-z0-9_-]{1,64}$/;
@@ -1216,5 +1223,81 @@ app.post("/:id/versions/:versionId/restore", async (c) => {
     `Memulihkan versi ${version.version_no} sebagai konten baru`, report.id, { version: version.version_no });
   return c.json({ message: `Versi ${version.version_no} dipulihkan sebagai konten baru` });
 });
+
+// GET /api/laporan/:id/render — ambil data lengkap untuk render format KCP 100%
+app.get("/laporan/:id/render", async (c: Context<Env, "route">) => {
+  const user = c.get("user");
+  const reportId = c.req.param("id") as string;
+
+  // Load laporan
+  const report = await loadReport(c.env.DB, user, reportId);
+  if (!report) return c.json({ message: "Laporan tidak ditemukan" }, 404);
+
+  // Cek akses sederhana
+  if (user) {
+    const canonical = canonicalOf(user);
+    const isSuper = isSupervisor(user);
+    const isMan = isManager(user);
+    const isAdmin = canonical === "admin";
+    if (!isSuper && !isMan && !isAdmin) {
+      return c.json({ message: "Akses ditolak" }, 403);
+    }
+  }
+
+  // Load assignment
+  let assignment: any = null;
+  if (report.assignment_id) {
+    const assignmentRow = await c.env.DB.prepare(
+      "SELECT * FROM audit_assignments WHERE id = ? AND deleted_at IS NULL"
+    ).bind(report.assignment_id).first<{ [key: string]: any }>();
+    assignment = assignmentRow ?? null;
+  }
+
+  // Load findings
+  let findings: any[] = [];
+  if (report.findings_json) {
+    try {
+      findings = JSON.parse(report.findings_json);
+    } catch { findings = []; }
+  }
+
+  // Load signatures
+  let signatures: any[] = [];
+  if (report.signers_draft_json) {
+    try {
+      signatures = JSON.parse(report.signers_draft_json);
+    } catch { signatures = []; }
+  }
+
+  // Load collab
+  let collab: any = null;
+  if (report.collab_id) {
+    collab = await getCollabSnapshot(c.env.DB, report.collab_id);
+  }
+
+  // Bangun format KCP menggunakan modul terpisah
+  const kcpData = buildKCPReportFormat({
+    report,
+    assignment,
+    findings,
+    signatures,
+    collab,
+    user,
+    canonicalRole: () => canonicalOf(user),
+  });
+  return c.json(kcpData);
+});
+
+// Fungsi bantu: GET Assignment dari DB
+async function getAssignment(db: D1Database, id: string): Promise<any | null> {
+  const row = await db.prepare("SELECT * FROM audit_assignments WHERE id = ? AND deleted_at IS NULL").bind(id).first<{ [key: string]: any }>();
+  return row ?? null;
+}
+
+// Fungsi bantu: GET Collab Snapshot dari DB
+async function getCollabSnapshot(db: D1Database, collab_id: string): Promise<any> {
+  const row = await db.prepare("SELECT * FROM report_collab WHERE id = ?").bind(collab_id).first<{ [key: string]: any }>();
+  return row ?? null;
+}
 
 export default app;
