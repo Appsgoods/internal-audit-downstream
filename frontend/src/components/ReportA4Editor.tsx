@@ -139,7 +139,7 @@ function AlignGlyph({ align }: { align: "left" | "center" | "right" | "justify" 
 
 function Toolbar({ editor, onCreateComment, onExportWord, onResetTemplate }: {
   editor: Editor;
-  onCreateComment?: (input: { anchorId: string; quotedText: string; body: string }) => void;
+  onCreateComment?: (input: { anchorId: string; quotedText: string; body: string; onCommentSaved?: () => void }) => void;
   onExportWord?: () => void;
   onResetTemplate?: () => void;
 }) {
@@ -225,7 +225,7 @@ function Toolbar({ editor, onCreateComment, onExportWord, onResetTemplate }: {
           Komentar
         </ToolButton>
       )}
-      {onExportWord && <ToolButton label="Export Word" onClick={onExportWord}>Export Word</ToolButton>}
+      {onExportWord && <ToolButton label="Export .docx" onClick={onExportWord}>Export .docx</ToolButton>}
       {onResetTemplate && <ToolButton label="Reset ke template awal" onClick={onResetTemplate}>Reset Template</ToolButton>}
       <ToolButton label="Hapus format" onClick={() => { if (!window.confirm("Bersihkan akan menghapus semua format (teks menebal, daftar, tabel, dan elemen non-teks)? Konten teks tetap ada.")) return; editor.chain().focus().unsetAllMarks().clearNodes().run(); }}>Bersihkan</ToolButton>
     </>

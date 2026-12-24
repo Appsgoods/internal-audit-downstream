@@ -813,6 +813,28 @@ export default function LaporanDetail({ user }: { user: User }) {
     window.setTimeout(() => element.classList.remove("report-comment-anchor-focus"), 2200);
   }
 
+  function openKomentarTabAndFocus(anchorId: string | null) {
+    if (!anchorId) return;
+    // Switch sidebar to Komentar tab
+    setTab("komentar");
+    // Focus the mention/input area and scroll to it
+    const input = document.querySelector('textarea[aria-label="Isi komentar laporan"]') as HTMLTextAreaElement | null;
+    if (input) {
+      input.focus();
+      input.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    // Optionally, we could also highlight the anchor in the editor
+    if (a4Editor && anchorId) {
+      a4Editor.state.doc.descendants((node, pos) => {
+        if (node.isText && node.marks.some((m) => m.type.name === "comment" && (m.attrs as { anchorId?: string }).anchorId === anchorId)) {
+          a4Editor.commands.setTextSelection({ from: pos, to: pos + node.nodeSize });
+          a4Editor.view.dispatch(a4Editor.state.tr.scrollIntoView());
+        }
+        return true;
+      });
+    }
+  }
+
   async function editReportComment(comment: ReportComment) {
     const next = window.prompt("Edit komentar:", comment.body);
     if (next === null || !next.trim() || next.trim() === comment.body) return;
@@ -966,7 +988,7 @@ export default function LaporanDetail({ user }: { user: User }) {
             editable={canEditDrafts}
             realtimeEnabled={canEditDrafts}
             seedHtml={seedHtml || undefined}
-            onCreateComment={(input) => void createReportComment(input)}
+            onCreateComment={(input) => { void createReportComment(input); void openKomentarTabAndFocus(input.anchorId); }}
           />
 
         </section>
