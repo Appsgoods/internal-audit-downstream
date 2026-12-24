@@ -238,6 +238,8 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
   const pageMeta = PAGE_META[location.pathname]
     ?? (location.pathname.startsWith("/laporan/") ? "Laporan Hasil Audit" : location.pathname.startsWith("/verify/") ? "Verifikasi Dokumen" : undefined);
   const meta = pageMeta ?? branding.app_name;
+  const userInitials = user.nama.split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+  const userRoleLabel = isReadOnly(user) ? "Manajemen" : CANONICAL_ROLE_LABELS[canonicalRole(user)];
 
   // Judul tab dinamis per rute: "Dashboard | IA - System", dst.
   useEffect(() => {
@@ -422,6 +424,13 @@ export default function Layout({ user, onLogout, onUserUpdated, children }: { us
         </nav>
 
         <div className={`relative z-10 border-t border-slate-200/80 px-4 py-3 text-[10px] leading-relaxed text-slate-500 dark:border-white/[0.06] dark:text-slate-400 ${sidebarCollapsed ? "lg:hidden" : ""}`}>
+          <button type="button" onClick={() => setShowProfile(true)} aria-label="Profil saya" className="mb-2 flex min-h-[44px] w-full items-center gap-2.5 rounded-lg px-1 py-1 text-left transition-colors hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06]">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" style={{ backgroundColor: "var(--brand)" }}>{userInitials}</span>
+            <span className="min-w-0">
+              <span className="block truncate text-[13px] font-semibold leading-tight text-slate-900 dark:text-white">{user.nama}</span>
+              <span className="block truncate text-[11px] leading-tight text-slate-500 dark:text-slate-400">{userRoleLabel}{user.departemen ? ` \u00B7 ${user.departemen}` : ""}</span>
+            </span>
+          </button>
           <span className="font-medium tracking-wide text-slate-500 dark:text-slate-400">{branding.footer_text}</span>
           <span className="block text-slate-500 dark:text-slate-400">{branding.company_name || branding.app_subtitle}</span>
         </div>

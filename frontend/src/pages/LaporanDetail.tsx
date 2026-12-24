@@ -14,7 +14,8 @@ import { contextToDraft, draftToContext, emptyFinding, type ReportFindingData } 
 import type { ReportContext, ReportOptions } from "../lib/reportHtml";
 import { REPORT_CSS, buildReportPages } from "../lib/reportHtml";
 import PhotoAnnotator from "../components/PhotoAnnotator";
-import ReportA4Editor from "../components/ReportA4Editor";
+import ReportA4Editor, { FindingDraftPanel } from "../components/ReportA4Editor";
+import type { Editor } from "@tiptap/core";
 import { printHtmlDocument } from "../lib/printHtml";
 import VersionA4Preview from "../components/VersionA4Preview";
 import { diffLines, type DiffLine } from "../lib/textDiff";
@@ -500,6 +501,7 @@ export default function LaporanDetail({ user }: { user: User }) {
   const [finalizeBusy, setFinalizeBusy] = useState(false);
   const [annotateTarget, setAnnotateTarget] = useState<{ findingId: string; photoKey: string; src: string } | null>(null);
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
+  const [a4Editor, setA4Editor] = useState<Editor | null>(null);
   const [collaborators, setCollaborators] = useState<Array<{ user_id: string; access_role: string; nama: string; jabatan?: string | null }>>([]);
   const [canManageCollab, setCanManageCollab] = useState(false);
   const [newCollabUser, setNewCollabUser] = useState("");
@@ -1318,13 +1320,30 @@ export default function LaporanDetail({ user }: { user: User }) {
     return true;
   });
 
+  const sectionProgress = (() => {
+    const secs = collab?.sections ?? [];
+    if (!secs.length) return null;
+    const done = secs.filter((x) => x.status === "approved").length;
+    return { done, total: secs.length, pct: Math.round((done / secs.length) * 100) };
+  })();
+  const openCommentCount = reportComments.filter((c) => c.status === "open").length + notes.filter((n) => n.status === "open").length;
+
   return (
     <div className="space-y-5 animate-fadeIn">
-      <section className="glass-panel p-5 sm:p-6 print:hidden">
+      <section className="print:hidden">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wide text-teal-700 dark:text-teal-300">Kolaborasi Laporan</p>
-            <h2 className="mt-1 text-xl font-semibold text-slate-900 dark:text-white">{reportTitle || "Laporan"}</h2>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-3">
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">{reportTitle || "Laporan"}</h2>
+              {sectionProgress && (
+                <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300" title={`${sectionProgress.done} dari ${sectionProgress.total} bagian disetujui`}>
+                  <span aria-hidden="true" className="h-2 w-28 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
+                    <span className="block h-full rounded-full" style={{ width: `${sectionProgress.pct}%`, backgroundColor: "var(--brand)" }} />
+                  </span>
+                  Progres {sectionProgress.pct}% · {sectionProgress.done}/{sectionProgress.total} bagian
+                </span>
+              )}
+            </div>
             {teamLine && <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{teamLine}</p>}
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               Status dokumen: {reportStatus || "-"} · Versi konten {collab?.content_version ?? "-"} · TTD {totalSignersAll ? `${signedSignersAll}/${totalSignersAll}` : "Belum Ditetapkan"}
@@ -1333,7 +1352,7 @@ export default function LaporanDetail({ user }: { user: User }) {
               Sumber: {sourceMeta ? "Upload Word" : "Manual / aplikasi"}
               {sourceMeta ? ` · ${sourceMeta.file_name} · ${(sourceMeta.size_bytes / 1024).toFixed(0)} KB · ${fmtDateTime(sourceMeta.created_at)}${sourceMeta.uploaded_by_nama ? ` · oleh ${sourceMeta.uploaded_by_nama}` : ""}` : ""}
               {sourceMeta && (
-                <> · <button type="button" className="font-bold text-teal-700 underline dark:text-teal-300" onClick={() => {
+                <> · <button type="button" className="font-bold underline" style={{ color: "var(--brand)" }} onClick={() => {
                   void (async () => {
                     try {
                       const blob = await apiFetchBlob(`/api/report-import/${reportId}/source`);
@@ -1359,16 +1378,18 @@ export default function LaporanDetail({ user }: { user: User }) {
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 space-y-5">
       {(
-        <section className="glass-panel rounded-xl p-5" aria-label="Konten laporan">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">Editor Laporan A4</h3>
-            <button type="button" className="btn-primary px-3" disabled={!reportHeader || busyKey === "save-content"} onClick={() => void saveContent()}>
-              {busyKey === "save-content" ? "Menyimpan…" : "Simpan Konten"}
-            </button>
-          </div>
-          <div className="mt-4">
-            <ReportA4Editor key={reportId} reportId={reportId} status={collab?.report_status ?? reportStatus} onCreateComment={(input) => void createReportComment(input)} />
-          </div>
+        <section aria-label="Konten laporan">
+          <ReportA4Editor
+            key={reportId}
+            reportId={reportId}
+            status={collab?.report_status ?? reportStatus}
+            reportTitle={reportTitle}
+            collaborators={collaborators}
+            onEditorReady={setA4Editor}
+            onFinalize={["approved", "final"].includes(effectiveReportStatus) ? () => void finalizeReport() : undefined}
+            finalizeBusy={finalizeBusy}
+            onCreateComment={(input) => void createReportComment(input)}
+          />
 
           <div className="mt-3 rounded-xl border border-slate-900/10 p-3 dark:border-white/[0.1]">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1439,8 +1460,8 @@ export default function LaporanDetail({ user }: { user: User }) {
 
 
         </div>
-        <aside className="min-w-0 space-y-4 xl:sticky xl:top-4 xl:self-start">
-      <nav className="sticky top-0 z-30 -mx-1 overflow-x-auto rounded-xl border border-slate-900/10 bg-surface/95 p-1 backdrop-blur dark:border-white/[0.1] dark:bg-surface/95" aria-label="Tab laporan">
+        <aside className="min-w-0 space-y-4 rounded-xl border border-slate-200/80 bg-surface p-4 shadow-panel dark:border-white/[0.08] xl:sticky xl:top-4 xl:self-start">
+      <nav className="sticky top-0 z-30 overflow-x-auto border-b border-slate-200/80 bg-surface/95 backdrop-blur dark:border-white/[0.08]" aria-label="Tab laporan">
         <div className="flex min-w-max gap-1" role="tablist">
           {TAB_ITEMS.map((item) => (
             <button
@@ -1448,10 +1469,14 @@ export default function LaporanDetail({ user }: { user: User }) {
               type="button"
               role="tab"
               aria-selected={tab === item.key}
-              className={`min-h-[44px] rounded-lg px-3 text-sm font-bold transition-colors ${tab === item.key ? "bg-teal-700 text-white" : "text-slate-600 hover:bg-slate-900/[0.05] dark:text-slate-300 dark:hover:bg-white/[0.06]"}`}
+              style={tab === item.key ? { color: "var(--brand)", borderColor: "var(--brand)" } : undefined}
+              className={`-mb-px inline-flex min-h-[44px] shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 text-sm font-semibold transition-colors ${tab === item.key ? "" : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"}`}
               onClick={() => setTab(item.key)}
             >
               {item.label}
+              {item.key === "komentar" && openCommentCount > 0 && (
+                <span className="rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none" style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}>{openCommentCount}</span>
+              )}
             </button>
           ))}
         </div>
@@ -1469,14 +1494,25 @@ export default function LaporanDetail({ user }: { user: User }) {
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Temuan yang diketik di sini akan menjadi findings resmi saat laporan difinalisasi (footer Finalisasi).
           </p>
+          {a4Editor && <div className="mt-3"><FindingDraftPanel reportId={reportId} editor={a4Editor} /></div>}
           {reportFindings.length === 0 ? (
             <p className="mt-2 text-sm italic text-slate-500 dark:text-slate-400">Belum ada temuan pada laporan ini.</p>
           ) : (
             <div className="mt-3 space-y-3">
               {reportFindings.map((finding, index) => (
                 <details key={finding.id} className="rounded-xl border border-slate-900/10 dark:border-white/[0.1] p-3">
-                  <summary className="cursor-pointer text-sm font-bold text-slate-800 dark:text-slate-100">
-                    {index + 1}. {finding.judul || "(tanpa judul)"} · {finding.indikasi} · {finding.action_plans.length} plan
+                  <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-100">
+                    <span>{index + 1}. {finding.judul || "(tanpa judul)"}</span>
+                    {finding.indikasi && (
+                      <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${finding.indikasi === "Tinggi" ? "border-red-200 bg-red-50 text-red-700 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-200" : finding.indikasi === "Menengah" ? "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/40 dark:bg-blue-500/15 dark:text-blue-200" : "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-200"}`}>
+                        {finding.indikasi === "Tinggi" ? "Risiko Tinggi" : finding.indikasi === "Menengah" ? "Risiko Menengah" : "Risiko Rendah"}
+                      </span>
+                    )}
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                      {finding.action_plans.length} plan
+                      {candidates.find((c) => c.id === finding.action_plans[0]?.pic_id)?.nama ? ` · PIC ${candidates.find((c) => c.id === finding.action_plans[0]?.pic_id)?.nama}` : ""}
+                      {finding.action_plans[0]?.due_date ? ` · ${finding.action_plans[0].due_date}` : ""}
+                    </span>
                   </summary>
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
                     <div className="sm:col-span-2">
@@ -1850,12 +1886,14 @@ export default function LaporanDetail({ user }: { user: User }) {
           <ul className="mt-3 space-y-2">
             {reportComments.filter((comment) => !comment.parent_id).map((comment) => {
               const replies = reportComments.filter((reply) => reply.parent_id === comment.id);
-              const roleLabelText = CANONICAL_ROLE_LABELS[canonicalRole({ role: (comment.author_role ?? "Auditor") as never, job_level: comment.author_job_level, canonical_role: comment.author_canonical })];
+              const authorCanonical = canonicalRole({ role: (comment.author_role ?? "Auditor") as never, job_level: comment.author_job_level, canonical_role: comment.author_canonical });
+              const roleLabelText = CANONICAL_ROLE_LABELS[authorCanonical];
+              const roleBadgeClass = authorCanonical === "manager" || authorCanonical === "supervisor" ? "bg-purple-50 text-purple-700 dark:bg-purple-500/15 dark:text-purple-200" : authorCanonical === "auditee_pic" ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-200" : "bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-200";
               return (
                 <li key={comment.id} className="rounded-xl border border-slate-900/10 px-3 py-2 dark:border-white/[0.1]">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <span className="font-semibold text-slate-700 dark:text-slate-200">{comment.author_nama ?? comment.author_id}</span>
-                    <span className="rounded-full bg-teal-50 px-2 py-0.5 font-bold text-teal-800 dark:bg-teal-500/15 dark:text-teal-200">{roleLabelText}</span>
+                    <span className={`rounded-full px-2 py-0.5 font-bold ${roleBadgeClass}`}>{roleLabelText}</span>
                     <span className={`rounded-full px-2 py-0.5 font-bold ${comment.status === "resolved" ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-200" : "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200"}`}>{comment.status === "resolved" ? "Selesai" : "Terbuka"}</span>
                     <span className="text-slate-400">{fmtDateTime(comment.created_at)}</span>
                   </div>
@@ -1867,7 +1905,7 @@ export default function LaporanDetail({ user }: { user: User }) {
                   <p className="mt-1 text-sm text-slate-700 dark:text-slate-200 whitespace-pre-wrap break-words">{comment.body}</p>
                   <div className="mt-1 flex flex-wrap items-center gap-2">
                     {comment.status === "open"
-                      ? <button type="button" className="min-h-[36px] rounded-lg px-2 text-xs font-bold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300" onClick={() => void setReportCommentStatus(comment.id, true)}>Tandai selesai</button>
+                      ? <button type="button" className="min-h-[36px] rounded-lg border border-emerald-600/40 px-2 text-xs font-bold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-500/10" onClick={() => void setReportCommentStatus(comment.id, true)}>Tandai selesai</button>
                       : <button type="button" className="min-h-[36px] rounded-lg px-2 text-xs font-bold text-slate-600 hover:bg-slate-100 dark:text-slate-300" onClick={() => void setReportCommentStatus(comment.id, false)}>Buka lagi</button>}
                     {comment.author_id === user.id && (
                       <>

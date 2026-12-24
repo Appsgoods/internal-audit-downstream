@@ -31,18 +31,21 @@ const TEMPLATE_HTML = `
     <tr><th>Tanggal Report</th><td>[Tanggal Report]</td></tr>
   </tbody>
 </table>
-<h2>Temuan Audit</h2>
+<h2>1. Temuan Audit</h2>
 <p>[Uraian temuan audit]</p>
-<h3>Faktor Penyebab</h3>
+<h2>2. Faktor Penyebab</h2>
 <p>[Faktor penyebab]</p>
-<h3>Indikasi Risiko</h3>
+<h2>3. Indikasi Risiko</h2>
 <p>[Indikasi risiko]</p>
-<h3>Rekomendasi</h3>
+<h2>4. Rekomendasi</h2>
 <p>[Rekomendasi]</p>
-<h3>Tanggapan Manajemen</h3>
+<h2>5. Tanggapan Manajemen</h2>
 <p>[Tanggapan manajemen]</p>
-<h3>Action Plan</h3>
-<p>[Action plan, PIC, target selesai]</p>
+<h2>6. Action Plan</h2>
+<table>
+  <thead><tr><th>No</th><th>Tindakan</th><th>PIC</th><th>Target Selesai</th><th>Status</th></tr></thead>
+  <tbody><tr><td>1</td><td>[Tindakan]</td><td>[PIC]</td><td>[Target selesai]</td><td>[Status]</td></tr></tbody>
+</table>
 `.trim();
 
 type StoredDraft = { version: number; contentJson: unknown; updatedAt: string };
@@ -62,24 +65,26 @@ function countWords(text: string): number {
   return trimmed ? trimmed.split(/\s+/).length : 0;
 }
 
-function ToolButton({ onClick, active, disabled, label, children }: {
+function ToolButton({ onClick, active, disabled, label, title, children }: {
   onClick: () => void;
   active?: boolean;
   disabled?: boolean;
   label: string;
+  title?: string;
   children: React.ReactNode;
 }) {
   return (
     <button
       type="button"
       aria-label={label}
-      title={label}
+      title={title ?? label}
+      style={active ? { backgroundColor: "var(--brand)" } : undefined}
       aria-pressed={active}
       disabled={disabled}
       onClick={onClick}
       className={`min-h-[36px] shrink-0 rounded-lg px-2 text-xs font-bold transition-colors ${
         active
-          ? "bg-teal-700 text-white"
+          ? "text-white"
           : "bg-slate-900/[0.05] text-slate-700 hover:bg-slate-900/[0.1] dark:bg-white/[0.08] dark:text-slate-200 dark:hover:bg-white/[0.14]"
       } disabled:opacity-40`}
     >
@@ -88,27 +93,70 @@ function ToolButton({ onClick, active, disabled, label, children }: {
   );
 }
 
-function Toolbar({ editor, onCreateComment }: { editor: Editor; onCreateComment?: (input: { anchorId: string; quotedText: string; body: string }) => void }) {
+function initialsOf(nama: string): string {
+  return nama.split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase() || "?";
+}
+
+function AlignGlyph({ align }: { align: "left" | "center" | "right" | "justify" }) {
+  const d = align === "left"
+    ? "M3 6h18M3 12h18M3 18h11"
+    : align === "center"
+      ? "M6 6h12M3 12h18M8 18h8"
+      : align === "right"
+        ? "M3 6h18M3 12h18M13 18h8"
+        : "M3 6h18M3 12h18M3 18h18";
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+}
+
+function Toolbar({ editor, onCreateComment, onExportWord, onResetTemplate }: {
+  editor: Editor;
+  onCreateComment?: (input: { anchorId: string; quotedText: string; body: string }) => void;
+  onExportWord?: () => void;
+  onResetTemplate?: () => void;
+}) {
+  const headingLevel = ([1, 2, 3] as const).find((level) => editor.isActive("heading", { level }));
+  const blockValue = headingLevel ? `h${headingLevel}` : "paragraph";
+  const divider = <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-slate-200 dark:bg-white/10" />;
   return (
     <>
-      <ToolButton label="Undo" disabled={!editor.can().undo()} onClick={() => editor.chain().focus().undo().run()}>↶</ToolButton>
-      <ToolButton label="Redo" disabled={!editor.can().redo()} onClick={() => editor.chain().focus().redo().run()}>↷</ToolButton>
-      <ToolButton label="Paragraf" active={editor.isActive("paragraph")} onClick={() => editor.chain().focus().setParagraph().run()}>Paragraf</ToolButton>
-      {([1, 2, 3] as const).map((level) => (
-        <ToolButton key={level} label={`Heading ${level}`} active={editor.isActive("heading", { level })} onClick={() => editor.chain().focus().toggleHeading({ level }).run()}>H{level}</ToolButton>
-      ))}
-      <ToolButton label="Bold" active={editor.isActive("bold")} onClick={() => editor.chain().focus().toggleBold().run()}>B</ToolButton>
+      <ToolButton label="Undo" disabled={!editor.can().undo()} onClick={() => editor.chain().focus().undo().run()}>{"\u21B6"}</ToolButton>
+      <ToolButton label="Redo" disabled={!editor.can().redo()} onClick={() => editor.chain().focus().redo().run()}>{"\u21B7"}</ToolButton>
+      <select
+        aria-label="Gaya paragraf"
+        className="field min-h-[36px] w-[132px] shrink-0 !py-1 text-xs"
+        value={blockValue}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (v === "paragraph") editor.chain().focus().setParagraph().run();
+          else editor.chain().focus().setHeading({ level: Number(v.slice(1)) as 1 | 2 | 3 }).run();
+        }}
+      >
+        <option value="paragraph">Paragraf</option>
+        <option value="h1">Judul 1</option>
+        <option value="h2">Judul 2</option>
+        <option value="h3">Judul 3</option>
+      </select>
+      {divider}
+      <ToolButton label="Bold" active={editor.isActive("bold")} onClick={() => editor.chain().focus().toggleBold().run()}><span className="font-black">B</span></ToolButton>
       <ToolButton label="Italic" active={editor.isActive("italic")} onClick={() => editor.chain().focus().toggleItalic().run()}><span className="italic">I</span></ToolButton>
       <ToolButton label="Underline" active={editor.isActive("underline")} onClick={() => editor.chain().focus().toggleUnderline().run()}><span className="underline">U</span></ToolButton>
-      <ToolButton label="Strikethrough" active={editor.isActive("strike")} onClick={() => editor.chain().focus().toggleStrike().run()}><span className="line-through">S</span></ToolButton>
-      <ToolButton label="Bullet list" active={editor.isActive("bulletList")} onClick={() => editor.chain().focus().toggleBulletList().run()}>• List</ToolButton>
-      <ToolButton label="Numbered list" active={editor.isActive("orderedList")} onClick={() => editor.chain().focus().toggleOrderedList().run()}>1. List</ToolButton>
+      {divider}
+      <ToolButton label="Bullet list" active={editor.isActive("bulletList")} onClick={() => editor.chain().focus().toggleBulletList().run()}><span aria-hidden="true">{"\u2022\u2261"}</span></ToolButton>
+      <ToolButton label="Numbered list" active={editor.isActive("orderedList")} onClick={() => editor.chain().focus().toggleOrderedList().run()}><span aria-hidden="true">1{"\u2261"}</span></ToolButton>
+      {divider}
       {(["left", "center", "right", "justify"] as const).map((align) => (
-        <ToolButton key={align} label={`Rata ${align}`} active={editor.isActive({ textAlign: align })} onClick={() => editor.chain().focus().setTextAlign(align).run()}>
-          {align === "left" ? "Kiri" : align === "center" ? "Tengah" : align === "right" ? "Kanan" : "Justify"}
+        <ToolButton key={align} label={`Rata ${align === "left" ? "kiri" : align === "center" ? "tengah" : align === "right" ? "kanan" : "rata kiri-kanan"}`} active={editor.isActive({ textAlign: align })} onClick={() => editor.chain().focus().setTextAlign(align).run()}>
+          <AlignGlyph align={align} />
         </ToolButton>
       ))}
-      <ToolButton label="Sisipkan tabel" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}>Tabel</ToolButton>
+      {divider}
+      <ToolButton label="Sisipkan tabel" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><span aria-hidden="true">{"\u25A6"}</span> Insert Table</ToolButton>
+      <ToolButton label="Tautan belum tersedia" title="Tautan belum tersedia di editor A4" disabled onClick={() => undefined}>Tautan</ToolButton>
+      <ToolButton label="Gambar belum tersedia" title="Gambar belum tersedia di editor teks ini; foto pendukung dikelola pada tab Temuan" disabled onClick={() => undefined}>Gambar</ToolButton>
       {onCreateComment && (
         <ToolButton
           label="Komentar pada teks terpilih"
@@ -127,6 +175,8 @@ function Toolbar({ editor, onCreateComment }: { editor: Editor; onCreateComment?
           Komentar
         </ToolButton>
       )}
+      {onExportWord && <ToolButton label="Export Word" onClick={onExportWord}>Export Word</ToolButton>}
+      {onResetTemplate && <ToolButton label="Reset ke template awal" onClick={onResetTemplate}>Reset Template</ToolButton>}
       <ToolButton label="Hapus format" onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()}>Bersihkan</ToolButton>
     </>
   );
@@ -166,7 +216,7 @@ type FindingDraft = {
 
 type PicOption = { id: string; nama: string };
 
-function FindingDraftPanel({ reportId, editor }: { reportId: string; editor: Editor }) {
+export function FindingDraftPanel({ reportId, editor }: { reportId: string; editor: Editor }) {
   const [drafts, setDrafts] = useState<FindingDraft[]>([]);
   const [pics, setPics] = useState<PicOption[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -247,7 +297,7 @@ function FindingDraftPanel({ reportId, editor }: { reportId: string; editor: Edi
   }
 
   return (
-    <aside className="glass-panel h-fit rounded-xl p-3 xl:sticky xl:top-16" aria-label="Panel temuan">
+    <aside className="glass-panel h-fit rounded-xl p-3" aria-label="Panel temuan">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-bold text-slate-800 dark:text-white">Temuan Terstruktur ({drafts.length})</h3>
         <div className="flex flex-wrap gap-1">
@@ -302,7 +352,7 @@ function FindingDraftPanel({ reportId, editor }: { reportId: string; editor: Edi
   );
 }
 
-export default function ReportA4Editor({ reportId, status, onCreateComment }: { reportId: string; status?: string; onCreateComment?: (input: { anchorId: string; quotedText: string; body: string }) => void }) {
+export default function ReportA4Editor({ reportId, status, reportTitle, collaborators, onFinalize, finalizeBusy, onEditorReady, onCreateComment }: { reportId: string; status?: string; reportTitle?: string; collaborators?: Array<{ nama: string }>; onFinalize?: () => void; finalizeBusy?: boolean; onEditorReady?: (editor: Editor | null) => void; onCreateComment?: (input: { anchorId: string; quotedText: string; body: string }) => void }) {
   const storageKey = `ia_report_editor_${reportId}`;
   const initial = useMemo(() => readStored(storageKey), [storageKey]);
   const [initialContent] = useState<unknown>(() => initial?.contentJson ?? TEMPLATE_HTML);
@@ -384,6 +434,8 @@ export default function ReportA4Editor({ reportId, status, onCreateComment }: { 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, reportId]);
 
+  useEffect(() => { onEditorReady?.(editor); }, [editor, onEditorReady]);
+
   async function saveToServer(contentJson: unknown) {
     const version = serverVersionRef.current;
     if (version === null) return;
@@ -435,64 +487,102 @@ export default function ReportA4Editor({ reportId, status, onCreateComment }: { 
     return <div className="rounded-xl border border-slate-900/10 bg-surface p-6 text-sm text-slate-500">Memuat editor…</div>;
   }
 
+  const draftStatus = status === "draft" || !status;
+
   return (
-    <div className="space-y-3" aria-label="Editor A4">
-      <header className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-900/10 bg-surface p-3 shadow-sm dark:border-white/[0.1]">
-        <div className="flex min-w-0 items-center gap-2">
-          <Link to="/laporan" className="btn-secondary px-2" aria-label="Kembali ke daftar laporan">←</Link>
+    <div aria-label="Editor A4">
+      <header className="flex flex-wrap items-start justify-between gap-3 pb-3">
+        <div className="flex min-w-0 items-start gap-1">
+          <Link to="/laporan" className="btn-ghost px-2 text-lg leading-none" aria-label="Kembali ke daftar laporan">{"\u2190"}</Link>
           <div className="min-w-0">
-            <h3 className="truncate text-sm font-bold text-slate-800 dark:text-white">Buat Report</h3>
-            <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-              {reportId} · {savedAt ? `tersimpan ${new Date(savedAt).toLocaleString("id-ID")}` : "belum tersimpan"}
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-lg font-bold leading-tight text-slate-900 dark:text-white">Buat Report</h3>
+              <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${draftStatus ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200" : "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-200"}`}>
+                <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${draftStatus ? "bg-amber-500" : "bg-emerald-500"}`} />
+                {draftStatus ? "Draft" : status}
+              </span>
+            </div>
+            <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
+              {reportTitle?.trim() || reportId}
+              {" \u00B7 "}
+              {savedAt
+                ? `Terakhir disimpan ${new Date(savedAt).toLocaleString("id-ID", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}`
+                : "Belum tersimpan"}
             </p>
           </div>
-          <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${status === "draft" || !status ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200" : "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-200"}`}>
-            {status === "draft" || !status ? "Draft" : status}
-          </span>
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-          <span className="rounded-md border border-slate-900/10 px-2 py-1 dark:border-white/[0.1]">A4</span>
-          <span>{wordCount} kata</span>
-          <span className={`rounded-md px-2 py-1 ${syncState === "saved" ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-200" : syncState === "conflict" ? "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200" : "bg-slate-900/[0.05] text-slate-600 dark:bg-white/[0.08] dark:text-slate-300"}`}>
-            {syncState === "saved" ? "Tersimpan otomatis" : syncState === "saving" ? "Menyimpan…" : syncState === "conflict" ? "Konflik versi" : "Draft lokal"}
-          </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {collaborators && collaborators.length > 0 && (
+            <div className="flex items-center" aria-label={`${collaborators.length} kolaborator laporan`} title={collaborators.map((c) => c.nama).join(", ")}>
+              <span className="flex -space-x-2">
+                {collaborators.slice(0, 3).map((c) => (
+                  <span key={c.nama} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-surface text-[10px] font-bold text-white dark:border-deep" style={{ backgroundColor: "var(--brand)" }}>
+                    {initialsOf(c.nama)}
+                  </span>
+                ))}
+                {collaborators.length > 3 && (
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-surface bg-slate-200 text-[10px] font-bold text-slate-700 dark:border-deep dark:bg-white/20 dark:text-white">
+                    +{collaborators.length - 3}
+                  </span>
+                )}
+              </span>
+              <span className="ml-2 hidden text-xs font-medium text-slate-500 dark:text-slate-400 lg:inline">{collaborators.length} kolaborator</span>
+            </div>
+          )}
+          <button type="button" className="btn-secondary px-3" onClick={saveNow}>Simpan Draft</button>
+          <button
+            type="button"
+            className="btn-primary px-3"
+            disabled={!onFinalize || finalizeBusy}
+            title={onFinalize ? "Finalisasi & kirim ke Temuan" : "Finalisasi tersedia setelah laporan disetujui Manager dan seluruh tanda tangan selesai"}
+            onClick={onFinalize}
+          >
+            {finalizeBusy ? "Memfinalisasi…" : "Finalisasi"}
+          </button>
         </div>
       </header>
-      <div className="rounded-xl border border-slate-900/10 bg-surface p-3 shadow-sm dark:border-white/[0.1]">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p className="text-sm font-bold text-slate-800 dark:text-white">Editor A4 (draft lokal)</p>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">Langkah 1: satu pengguna · tersimpan di perangkat ini (localStorage), belum ke database.</p>
-          </div>
-          <div className="flex flex-wrap gap-1">
-            <button type="button" className="btn-secondary px-3" onClick={saveNow}>Simpan Draft</button>
-            <button type="button" className="btn-secondary px-3" onClick={() => {
-              void buildDocxFromTiptap(editor?.getJSON())
+
+      <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-y border-slate-200/80 bg-surface/95 py-2 backdrop-blur dark:border-white/[0.08]">
+        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+          <Toolbar
+            editor={editor}
+            onCreateComment={onCreateComment}
+            onResetTemplate={resetTemplate}
+            onExportWord={() => {
+              void buildDocxFromTiptap(editor.getJSON())
                 .then((blob) => saveBlob(blob, `laporan-${reportId}.docx`))
                 .catch(() => notify.error("Gagal membuat file Word"));
-            }}>Export Word</button>
-            <button type="button" className="btn-secondary px-3 text-red-700" onClick={resetTemplate}>Reset Template</button>
-          </div>
+            }}
+          />
         </div>
-        <div className="mt-2 flex flex-wrap gap-1 overflow-x-auto rounded-lg border border-slate-900/10 p-1 dark:border-white/[0.1]">
-          <Toolbar editor={editor} onCreateComment={onCreateComment} />
+        <div className="flex shrink-0 items-center gap-1.5 pl-2 text-[11px] font-medium text-slate-500 dark:text-slate-400" aria-live="polite">
+          <span className="font-bold" style={{ color: "var(--brand)" }}>A4</span>
+          <span aria-hidden="true">{"\u00B7"}</span>
+          <span>{wordCount.toLocaleString("id-ID")} kata</span>
+          <span aria-hidden="true">{"\u00B7"}</span>
+          {syncState === "saved" ? (
+            <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-300"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-500" />Tersimpan otomatis</span>
+          ) : syncState === "saving" ? (
+            <span className="font-semibold">Menyimpan…</span>
+          ) : syncState === "conflict" ? (
+            <span className="font-semibold text-amber-700 dark:text-amber-300">Konflik versi</span>
+          ) : (
+            <span>Draft lokal</span>
+          )}
         </div>
-        <TableControls editor={editor} />
-        {syncState === "conflict" && (
-          <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
-            Versi server berubah. Muat versi server sebelum melanjutkan.
-            <button type="button" className="btn-secondary px-2" onClick={() => void reloadServer()}>Muat Versi Server</button>
-          </div>
-        )}
       </div>
-
-      <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="overflow-x-auto rounded-xl bg-slate-100 p-2 dark:bg-white/[0.03] sm:p-4">
-          <div className="mx-auto w-full max-w-[794px] rounded-md bg-white px-4 py-8 shadow-panel sm:min-h-[1123px] sm:px-16 sm:py-14">
-            <EditorContent editor={editor} />
-          </div>
+      <TableControls editor={editor} />
+      {syncState === "conflict" && (
+        <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+          Versi server berubah. Muat versi server sebelum melanjutkan.
+          <button type="button" className="btn-secondary px-2" onClick={() => void reloadServer()}>Muat Versi Server</button>
         </div>
-        <FindingDraftPanel reportId={reportId} editor={editor} />
+      )}
+
+      <div className="mt-3 overflow-x-auto rounded-xl bg-[#EEF1F5] p-3 dark:bg-white/[0.03] sm:p-6">
+        <div className="mx-auto w-full max-w-[794px] rounded-[4px] bg-white px-5 py-10 shadow-[0_2px_16px_rgba(15,23,42,0.12)] dark:text-slate-900 sm:min-h-[1123px] sm:px-14 sm:py-12">
+          <EditorContent editor={editor} />
+        </div>
       </div>
     </div>
   );
