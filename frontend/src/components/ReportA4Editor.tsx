@@ -21,6 +21,7 @@ import { ySyncPlugin, ySyncPluginKey, yCursorPlugin, yUndoPlugin, yUndoPluginKey
 import { Extension } from "@tiptap/core";
 import { ReportCollabProvider } from "../lib/yProvider";
 import { notify } from "../lib/toast";
+import { fmtDateTime } from "../lib/format";
 import { buildDocxFromTiptap } from "../lib/exportDocx";
 
 // Langkah 1: editor A4 satu pengguna. Draft disimpan di localStorage sebagai
@@ -226,7 +227,7 @@ function Toolbar({ editor, onCreateComment, onExportWord, onResetTemplate }: {
       )}
       {onExportWord && <ToolButton label="Export Word" onClick={onExportWord}>Export Word</ToolButton>}
       {onResetTemplate && <ToolButton label="Reset ke template awal" onClick={onResetTemplate}>Reset Template</ToolButton>}
-      <ToolButton label="Hapus format" onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()}>Bersihkan</ToolButton>
+      <ToolButton label="Hapus format" onClick={() => { if (!window.confirm("Bersihkan akan menghapus semua format (teks menebal, daftar, tabel, dan elemen non-teks)? Konten teks tetap ada.")) return; editor.chain().focus().unsetAllMarks().clearNodes().run(); }}>Bersihkan</ToolButton>
     </>
   );
 }
@@ -288,7 +289,7 @@ type PicOption = { id: string; nama: string };
 import { applyDraftToDocJson, removeBlockFromDocJson } from "../lib/findingDocSync";
 import { mergeDetectedDrafts } from "../lib/findingDraftMerge";
 
-export function FindingDraftPanel({ reportId, editor, readOnly }: { reportId: string; editor: Editor; readOnly?: boolean }) {
+export function FindingDraftPanel({ reportId, editor, readOnly, onDraftsChanged }: { reportId: string; editor: Editor; readOnly?: boolean; onDraftsChanged?: () => void }) {
   const [drafts, setDrafts] = useState<FindingDraft[]>([]);
   const [pics, setPics] = useState<PicOption[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -381,7 +382,10 @@ export function FindingDraftPanel({ reportId, editor, readOnly }: { reportId: st
         });
         if (cancelled) return;
         const detected = res.data ?? [];
-        if (detected.length) mergeDetected(detected);
+        if (detected.length) {
+          mergeDetected(detected);
+          onDraftsChanged?.();
+        }
       } catch { /* deteksi otomatis bersifat informatif */ }
     };
     const onUpdate = () => {
@@ -406,6 +410,7 @@ export function FindingDraftPanel({ reportId, editor, readOnly }: { reportId: st
       const added = mergeDetected(detected);
       if (!detected.length) notify.info("Tidak ada temuan terbaca dari isi editor saat ini");
       else if (!added) notify.info("Draft temuan disegarkan dari isi editor");
+      if (detected.length) onDraftsChanged?.();
       setWarnings(res.warnings ?? []);
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal mendeteksi temuan");
@@ -427,6 +432,7 @@ export function FindingDraftPanel({ reportId, editor, readOnly }: { reportId: st
       });
       setDrafts(res.data ?? drafts);
       notify.success("Draft temuan disimpan");
+      onDraftsChanged?.();
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Gagal menyimpan draft temuan");
     } finally {
@@ -528,7 +534,7 @@ export function FindingDraftPanel({ reportId, editor, readOnly }: { reportId: st
                   {pics.map((pic) => <option key={pic.id} value={pic.id}>{pic.nama}</option>)}
                 </select>
                 <input aria-label="Target tanggal" type="date" className="field" value={draft.target_date} onChange={(e) => patch(index, { target_date: e.target.value })} />
-                <button type="button" className="btn-secondary justify-self-start px-2 text-xs text-red-700" onClick={() => removeDraft(index)}>Hapus Temuan</button>
+                <button type="button" className="btn-secondary justify-self-start px-2 text-xs text-red-700" onClick={() => { if (!window.confirm(`Hapus Temuan ${index + 1} dari panel dan dokumen?`)) return; removeDraft(index); }}>Hapus Temuan</button>
               </div>
             </details>
           ))}
@@ -892,7 +898,7 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
           <span>{wordCount.toLocaleString("id-ID")} kata</span>
           <span aria-hidden="true">{"\u00B7"}</span>
           {syncState === "saved" ? (
-            <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-300"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-500" />Tersimpan otomatis</span>
+            <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-300"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-500" />Tersimpan otomatis{savedAt ? ` · ${fmtDateTime(savedAt)}` : ""}</span>
           ) : syncState === "saving" ? (
             <span className="font-semibold">Menyimpan…</span>
           ) : syncState === "conflict" ? (

@@ -318,3 +318,20 @@ test("panel laporan memakai 5 tab (Temuan/TTD/Komentar/Versi/Aktivitas) dengan A
   assert.equal(detail.split("Aktivitas Terakhir").length - 1, 1);
   assert.equal(detail.includes("Aktivitas Ter Last"), false);
 });
+
+test("Langkah 3: sinkron progres draft, konfirmasi hapus, timestamp autosave, cetak tanpa appendix ganda", () => {
+  const editorSrc = read("src/components/ReportA4Editor.tsx");
+  const detailSrc = read("src/pages/LaporanDetail.tsx");
+  // Panel draft temuan memberi callback sinkron progres (refresh collab).
+  assert.match(editorSrc, /onDraftsChanged\?: \(\) => void/);
+  assert.match(detailSrc, /onDraftsChanged=\{\(\) => void loadCollab\(\)\}/);
+  // "Hapus Temuan" dan "Bersihkan" memakai konfirmasi sebelum menghapus.
+  assert.match(editorSrc, /window\.confirm\(`Hapus Temuan \$\{index \+ 1\} dari panel dan dokumen\?`\)/);
+  assert.match(editorSrc, /window\.confirm\("Bersihkan akan menghapus semua format/);
+  // Status autosave menampilkan timestamp terakhir.
+  assert.match(editorSrc, /Tersimpan otomatis\{savedAt \? ` · \$\{fmtDateTime\(savedAt\)\}` : ""\}/);
+  // Cetak memakai isi preview editor (tabel TTD sudah ikut dari dokumen),
+  // tanpa appendix tanda tangan manual yang berpotongan.
+  assert.equal(detailSrc.includes("<h2>Penandatangan</h2>"), false);
+  assert.equal(detailSrc.includes("appendix"), false);
+});

@@ -898,16 +898,9 @@ export default function LaporanDetail({ user }: { user: User }) {
 
   function printPreview() {
     if (!tipTapPreviewHtml) { notify.error("Preview editor belum siap"); return; }
-    const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-    const signerRows = signatures.map((sig) => {
-      const img = (sig as { signature_image?: string }).signature_image;
-      const imgHtml = img ? `<img src="${img}" alt="TTD" style="max-height:56px" />` : "";
-      return `<tr><td>${esc(sig.slot ?? String(sig.sign_order))}</td><td>${esc(sig.signer_name)}</td><td>${esc(sig.signer_role)}</td><td>${imgHtml}<div>${esc(sig.status)}${sig.signed_at ? ` · ${esc(sig.signed_at)}` : ""}</div></td></tr>`;
-    }).join("");
-    const appendix = signatures.length
-      ? `<h2>Penandatangan</h2><table><thead><tr><th>Slot</th><th>Nama</th><th>Jabatan</th><th>Tanda Tangan</th></tr></thead><tbody>${signerRows}</tbody></table>`
-      : "";
-    const ok = printHtmlDocument(`Laporan ${reportTitle}`, REPORT_CSS, tipTapPreviewHtml + appendix);
+    // Tabel tanda tangan sudah ikut preview editor (tabel TTD dinamis dari
+    // document_signatures), jadi cetak memakai isi editor yang sama.
+    const ok = printHtmlDocument(`Laporan ${reportTitle}`, REPORT_CSS, tipTapPreviewHtml);
     if (!ok) notify.error("Jendela cetak diblokir browser. Izinkan pop-up untuk mencetak.");
   }
 
@@ -1090,7 +1083,7 @@ export default function LaporanDetail({ user }: { user: User }) {
             Draft temuan terdeteksi langsung dari dokumen editor (TipTap). Lengkapi risiko, kategori, PIC, dan target pada tiap kartu lalu klik Simpan Draft Temuan — draft inilah yang menjadi temuan resmi saat finalisasi.
           </p>
           {a4Editor ? (
-            <div className="mt-3"><FindingDraftPanel reportId={reportId} editor={a4Editor} readOnly={!canEditDrafts} /></div>
+            <div className="mt-3"><FindingDraftPanel reportId={reportId} editor={a4Editor} readOnly={!canEditDrafts} onDraftsChanged={() => void loadCollab()} /></div>
           ) : (
             <p className="mt-2 text-sm italic text-slate-500 dark:text-slate-400">Editor belum siap.</p>
           )}
