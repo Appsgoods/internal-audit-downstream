@@ -438,6 +438,8 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
     });
   }
   const realtimeRef = useRef(true);
+  const bridgeBusyRef = useRef(false);
+  const bridgePendingRef = useRef<unknown>(null);
   const d1ContentRef = useRef<unknown>(null);
   const d1ReadyRef = useRef<Promise<void> | null>(null);
 
@@ -576,18 +578,36 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
 
   async function saveToServer(contentJson: unknown) {
     if (realtimeRef.current) {
-      setSyncState("saving");
+      // Serialisasi: satu PUT berjalan pada satu waktu; panggilan berikutnya
+      // menumpuk konten terbaru saja, menghindari 409 berebut versi.
+      if (bridgeBusyRef.current) {
+        bridgePendingRef.current = contentJson;
+        return;
+      }
+      bridgeBusyRef.current = true;
       try {
-        const cur = await api<{ data: { version: number } | null }>(`/api/laporan/${reportId}/a4-content`);
-        const version = cur.data?.version ?? 0;
-        const res = await api<{ data: { version: number } }>(`/api/laporan/${reportId}/a4-content`, {
-          method: "PUT",
-          body: JSON.stringify({ content_json: contentJson, expected_version: version }),
-        });
-        updateServerVersion(res.data.version);
-        setSyncState("saved");
-      } catch {
-        setSyncState("saved");
+        let current: unknown = contentJson;
+        for (;;) {
+          setSyncState("saving");
+          try {
+            const cur = await api<{ data: { version: number } | null }>(`/api/laporan/${reportId}/a4-content`);
+            const version = cur.data?.version ?? 0;
+            const res = await api<{ data: { version: number } }>(`/api/laporan/${reportId}/a4-content`, {
+              method: "PUT",
+              body: JSON.stringify({ content_json: current, expected_version: version }),
+            });
+            updateServerVersion(res.data.version);
+            setSyncState("saved");
+          } catch {
+            setSyncState("saved");
+          }
+          const pending = bridgePendingRef.current;
+          if (pending === null) break;
+          bridgePendingRef.current = null;
+          current = pending;
+        }
+      } finally {
+        bridgeBusyRef.current = false;
       }
       return;
     }

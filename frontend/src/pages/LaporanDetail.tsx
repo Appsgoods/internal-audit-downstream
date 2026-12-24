@@ -315,7 +315,7 @@ function TableEditor({ table, onChange }: {
   const aligns = table.aligns ?? [];
   const widths = table.widths ?? [];
   const emit = (patch: Partial<{ headers: string[]; rows: string[][]; merges: TableMerge[]; aligns: string[]; widths: number[] }>): void =>
-    emit({ headers, rows, merges, aligns, widths, ...patch });
+    onChange({ headers, rows, merges, aligns, widths, ...patch });
   const origin = (r: number, c: number) => merges.find((m) => m.r === r && m.c === c);
   const covered = (r: number, c: number) => merges.some((m) =>
     !(m.r === r && m.c === c) && r >= m.r && r < m.r + m.rowspan && c >= m.c && c < m.c + m.colspan);
