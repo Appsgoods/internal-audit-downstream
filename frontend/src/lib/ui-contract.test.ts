@@ -335,3 +335,16 @@ test("Langkah 3: sinkron progres draft, konfirmasi hapus, timestamp autosave, ce
   assert.equal(detailSrc.includes("<h2>Penandatangan</h2>"), false);
   assert.equal(detailSrc.includes("appendix"), false);
 });
+
+test("Langkah 5: char count + page indicator, tab Info removed, Komentar terstruktur", () => {
+  const editorSrc = read("src/components/ReportA4Editor.tsx");
+  const detailSrc = read("src/pages/LaporanDetail.tsx");
+  // Tab Info sudah dihapus (5 tab: Temuan/TTD/Komentar/Versi/Aktivitas)
+  assert.equal(detailSrc.includes('<section id="panel-info"'), false, "Tab Info harus sudah dihapus");
+  // Char count dan page indicator di status bar (cek melalui substring)
+  assert.equal(editorSrc.includes('{charCount.toLocaleString("id-ID")} karakter'), true, "Char count harus tampil");
+  assert.equal(editorSrc.includes('~{pageCount} halaman'), true, "Page indicator harus tampil");
+  // Tab Kommentar menampilkan Komentar Teks + Catatan Review sebagai dua bagian terpisah
+  assert.match(detailSrc, /aria-label="Komentar laporan"/);
+  assert.match(detailSrc, /aria-label="Catatan review"/);
+});
