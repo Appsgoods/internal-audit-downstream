@@ -30,6 +30,46 @@ import { buildDocxFromTiptap } from "../lib/exportDocx";
 const STORAGE_VERSION = 1;
 
 const TEMPLATE_HTML = `
+<!-- COVER PAGE (Halaman 1) -->
+<div style="position: relative; width: 210mm; min-height: 297mm; padding: 15mm 15mm 15mm 18mm; font-family: Tahoma, 'Segoe UI', Arial, sans-serif; font-size: 9pt; line-height: 1.12; color: #111;">
+  <!-- Logo CBI Group kiri atas (30mm x 30mm) -->
+  <div style="position: absolute; left: 15mm; top: 15mm; width: 30mm; height: 30mm; background: #003366; color: white; font-size: 10pt; display: flex; align-items: center; justify-content: center;">
+    [Logo CBI Group]
+  </div>
+  <div style="margin-top: 10pt; text-align: center;">
+    Karya Nyata Untuk Negeri
+  </div>
+  <div style="margin-top: 22pt; text-align: center;">
+    CITRA BORNEO UTAMA
+  </div>
+  <div style="margin-top: 18mm; text-align: center; text-transform: uppercase; letter-spacing: 1mm; font-size: 14pt; font-weight: bold;">
+    GENERAL AUDIT
+  </div>
+  <div style="margin-top: 8mm; text-align: center; text-transform: uppercase; font-size: 13pt;">
+    KERNEL CRUSHING PLANT
+  </div>
+  <div style="margin-top: 2mm; text-align: center; text-transform: uppercase; font-size: 26pt; font-weight: bold;">
+    AUDIT REPORT
+  </div>
+  <div style="margin-top: 18mm; text-align: center; text-transform: uppercase; font-size: 11pt;">
+    INTERNAL AUDIT DEPARTMENT
+  </div>
+  <div style="margin-top: 14mm; text-align: center; font-size: 10pt;">
+    No. 005/CBU/AR-IR/X/2026
+  </div>
+  <div style="margin-top: 10pt; text-align: center; font-size: 10pt;">
+    Tanggal Pemeriksaan : 18 Agustus - 16 Sept 2026
+  </div>
+  <div style="margin-top: 10pt; text-align: center; font-size: 10pt;">
+    Periode Pemeriksaan : 01 Januari 2025 - 31 Jul 2026
+  </div>
+  <div style="margin-top: 22mm; text-align: center; text-transform: uppercase; font-size: 10pt; font-weight: bold; letter-spacing: 1mm;">
+    RAHASIA
+  </div>
+</div>
+<!-- END COVER PAGE -->
+
+<!-- EDITOR CONTENT (dimulai setelah cover) -->
 <h1>LAPORAN HASIL AUDIT</h1>
 <p style="text-align: center; font-size: 9pt; letter-spacing: 0.2em; color: #64748b;">INTERNAL USE ONLY</p>
 <table>
@@ -72,7 +112,11 @@ const TEMPLATE_HTML = `
 <p><Rekomendasi></p>
 <h2>5. Tanggapan Manajemen</h2>
 <p><Tanggapan manajemen></p>
-<h2>6. Action Plan</h2>
+<table>
+  <thead><tr><th>No</th><th>Tindakan</th><th>PIC</th><th>Target Selesai</th><th>Status</th></tr></thead>
+  <tbody><tr><td>1</td><td><Tindakan></td><td><PIC></td><td><Target selesai></td><td><Status></td></tr></tbody>
+</table>
+`.trim();<h2>6. Action Plan</h2>
 <table>
   <thead><tr><th>No</th><th>Tindakan</th><th>PIC</th><th>Target Selesai</th><th>Status</th></tr></thead>
   <tbody><tr><td>1</td><td><Tindakan></td><td><PIC></td><td><Target selesai></td><td><Status></td></tr></tbody>
