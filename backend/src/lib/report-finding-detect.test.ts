@@ -105,3 +105,54 @@ test("detectFindingDrafts memberi risiko kosong bila Indikasi Risiko tidak lengk
   assert.equal(drafts.length, 1);
   assert.equal(drafts[0].risk_level, "");
 });
+
+test("detectFindingDrafts mengabaikan tabel info & narasi laporan, hanya membaca blok temuan", () => {
+  const cell = (v: string, header = false) => ({ type: header ? "tableHeader" : "tableCell", content: [paragraph(v)] });
+  const table = (rows: string[][], header = false) => ({
+    type: "table",
+    content: rows.map((cells) => ({ type: "tableRow", content: cells.map((v) => cell(v, header)) })),
+  });
+  const headerNodes = [
+    heading("LAPORAN HASIL AUDIT", 1),
+    paragraph("INTERNAL USE ONLY"),
+    table([
+      ["Judul Audit", "GENERAL AUDIT PT. CBU"],
+      ["No. Dokumen", "ST-001/IA/DS"],
+      ["Periode Audit", "23 Desember 2026 s.d. 31 Desember 2026"],
+      ["Auditor", "Ambron"],
+    ]),
+    heading("Dasar Pemeriksaan"),
+    paragraph("Surat Tugas No. ST-001/IA/DS tanggal 23 Desember 2026"),
+    heading("Overview"),
+    paragraph("Pemeriksaan dilakukan atas 1 temuan."),
+  ];
+  assert.deepEqual(detectFindingDrafts({ type: "doc", content: headerNodes }), []);
+
+  const templateNodes = [
+    heading("1. Temuan Audit"),
+    paragraph("[Uraian temuan audit]"),
+    heading("2. Faktor Penyebab"),
+    paragraph("[Faktor penyebab]"),
+    heading("3. Indikasi Risiko"),
+    paragraph("[Indikasi risiko]"),
+    heading("4. Rekomendasi"),
+    paragraph("[Rekomendasi]"),
+    heading("5. Tanggapan Manajemen"),
+    paragraph("[Tanggapan manajemen]"),
+    heading("6. Action Plan"),
+    table([
+      ["No", "Tindakan", "PIC", "Target Selesai", "Status"],
+      ["1", "Pasang line marking", "Budi", "13 Jun 2026", "[Status]"],
+    ], true),
+    table([
+      ["Disusun oleh", "Diketahui oleh"],
+      ["[Nama Auditor]", "[Nama Penyetuju]"],
+    ]),
+  ];
+  const drafts = detectFindingDrafts({ type: "doc", content: [...headerNodes, ...templateNodes] });
+  assert.equal(drafts.length, 1, "tabel info & narasi tidak menjadi temuan palsu");
+  assert.equal(drafts[0].title, "");
+  assert.equal(drafts[0].action_plan, "Pasang line marking");
+  assert.equal(drafts[0].pic_name, "Budi");
+  assert.equal(drafts[0].target_date, "2026-06-13");
+});

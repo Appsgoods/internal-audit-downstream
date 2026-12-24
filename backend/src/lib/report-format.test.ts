@@ -86,9 +86,30 @@ test("buildTipTapDocFromPayload menanam dokumen dari header + temuan", () => {
   assert.equal(doc.type, "doc");
   assert.match(flat, /Audit Gudang/);
   assert.match(flat, /Surat Tugas 1/);
+  assert.match(flat, /1\. Temuan Audit/);
+  assert.match(flat, /2\. Faktor Penyebab/);
+  assert.match(flat, /3\. Indikasi Risiko/);
+  assert.match(flat, /6\. Action Plan/);
   assert.match(flat, /Kondisi X/);
   assert.match(flat, /Kategori: Operasional/);
   assert.match(flat, /Risiko: Tinggi/);
   assert.match(flat, /Budi/);
   assert.match(flat, /3 Feb 2026/);
+});
+
+test("buildTipTapDocFromPayload memberi nomor bagian berlanjut untuk temuan berikutnya", () => {
+  const payload = sanitizeReportPayload({
+    header: { nomor_laporan: "IA-2" },
+    findings: [
+      { judul: "Temuan A", kondisi: "Kondisi A" },
+      { judul: "Temuan B", kondisi: "Kondisi B" },
+    ],
+  });
+  const flat = JSON.stringify(buildTipTapDocFromPayload(payload));
+  assert.match(flat, /1\. Temuan Audit/);
+  assert.match(flat, /6\. Action Plan/);
+  assert.match(flat, /7\. Temuan Audit/);
+  assert.match(flat, /8\. Faktor Penyebab/);
+  assert.match(flat, /12\. Action Plan/);
+  assert.match(flat, /\[Faktor penyebab\]/);
 });

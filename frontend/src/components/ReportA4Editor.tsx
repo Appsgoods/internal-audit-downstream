@@ -33,14 +33,28 @@ const TEMPLATE_HTML = `
 <p style="text-align: center; font-size: 9pt; letter-spacing: 0.2em; color: #64748b;">INTERNAL USE ONLY</p>
 <table>
   <tbody>
-    <tr><th>Perusahaan</th><td>[Nama PT]</td></tr>
-    <tr><th>Plant / Area</th><td>[Plant / Area]</td></tr>
-    <tr><th>Periode Audit</th><td>[Periode Audit]</td></tr>
-    <tr><th>Auditor</th><td>[Auditor]</td></tr>
-    <tr><th>Tanggal Report</th><td>[Tanggal Report]</td></tr>
+    <tr><th>Judul Audit</th><td>[Judul Audit]</td></tr>
     <tr><th>No. Dokumen</th><td>[No. Dokumen]</td></tr>
+    <tr><th>Periode Audit</th><td>[Periode Audit]</td></tr>
+    <tr><th>Tanggal Pemeriksaan</th><td>[Tanggal Pemeriksaan]</td></tr>
+    <tr><th>Tanggal Report</th><td>[Tanggal Report]</td></tr>
+    <tr><th>Auditor</th><td>[Auditor]</td></tr>
   </tbody>
 </table>
+<h2>Dasar Pemeriksaan</h2>
+<p>[Dasar pemeriksaan]</p>
+<h2>Ruang Lingkup</h2>
+<p>[Ruang lingkup]</p>
+<h2>Tujuan Pemeriksaan</h2>
+<p>[Tujuan pemeriksaan]</p>
+<h2>Teknik Pemeriksaan</h2>
+<p>[Teknik pemeriksaan]</p>
+<h2>Latar Belakang</h2>
+<p>[Latar belakang]</p>
+<h2>Overview</h2>
+<p>[Overview]</p>
+<h2>Sumber Data</h2>
+<p>[Sumber data]</p>
 <h2>1. Temuan Audit</h2>
 <p>[Uraian temuan audit]</p>
 <h2>2. Faktor Penyebab</h2>
@@ -273,6 +287,7 @@ type FindingDraft = {
 type PicOption = { id: string; nama: string };
 
 import { applyDraftToDocJson, removeBlockFromDocJson } from "../lib/findingDocSync";
+import { mergeDetectedDrafts } from "../lib/findingDraftMerge";
 
 export function FindingDraftPanel({ reportId, editor, readOnly }: { reportId: string; editor: Editor; readOnly?: boolean }) {
   const [drafts, setDrafts] = useState<FindingDraft[]>([]);
@@ -344,36 +359,13 @@ export function FindingDraftPanel({ reportId, editor, readOnly }: { reportId: st
   }
 
   // Gabung hasil deteksi dokumen ke state panel: field dari dokumen menang,
-  // nilai panel dipertahankan bila dokumen kosong untuk field itu.
+  // nilai panel dipertahankan bila dokumen kosong untuk field itu. Draft
+  // manual dicocokkan lewat posisi blok sehingga tidak terduplikasi.
   function mergeDetected(detected: FindingDraft[]): number {
-    const prev = draftsRef.current;
-    const byKey = new Map(detected.map((d) => [d.finding_key, d]));
-    const merged = prev.map((d) => {
-      const det = byKey.get(d.finding_key);
-      if (!det) return d;
-      return {
-        ...d,
-        title: det.title || d.title,
-        kategori: det.kategori || d.kategori,
-        cause: det.cause || d.cause,
-        impact: det.impact || d.impact,
-        risk_level: det.risk_level || d.risk_level,
-        recommendation: det.recommendation || d.recommendation,
-        management_response: det.management_response || d.management_response,
-        action_plan: det.action_plan || d.action_plan,
-        pic_name: det.pic_name || d.pic_name,
-        target_date: det.target_date || d.target_date,
-        pic_user_id: resolvePicId(det.pic_name) || d.pic_user_id,
-      };
-    });
-    const prevKeys = new Set(prev.map((d) => d.finding_key));
-    const additions = detected
-      .filter((d) => !prevKeys.has(d.finding_key))
-      .map((d) => ({ ...d, kategori: d.kategori ?? "", pic_name: d.pic_name ?? "", target_date: d.target_date ?? "", pic_user_id: d.pic_user_id || resolvePicId(d.pic_name) }));
-    const next = [...merged, ...additions].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
-    draftsRef.current = next;
-    setDrafts(next);
-    return additions.length;
+    const result = mergeDetectedDrafts(draftsRef.current, detected, resolvePicId);
+    draftsRef.current = result.drafts;
+    setDrafts(result.drafts);
+    return result.additions;
   }
 
   // Auto-deteksi: perubahan dokumen (ketikan di editor) menyegarkan panel

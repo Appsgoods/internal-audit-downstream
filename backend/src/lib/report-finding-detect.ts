@@ -80,6 +80,21 @@ type Block = {
   actionTableSeen: boolean;
 };
 
+function isSignatureTable(node: any): boolean {
+  const text = tiptapText(node).toLowerCase();
+  return text.includes("disusun oleh") || text.includes("diketahui oleh");
+}
+
+function looksLikeActionPlanTable(node: any): boolean {
+  const rows: any[] = Array.isArray(node?.content) ? node.content : [];
+  const headerCells: string[] = Array.isArray(rows[0]?.content)
+    ? rows[0].content.map((cell: any) => tiptapText(cell).trim().toLowerCase())
+    : [];
+  const joined = headerCells.join(" | ");
+  if (joined.includes("tindakan")) return true;
+  return joined.includes("pic") && (joined.includes("target") || joined.includes("status"));
+}
+
 function parseActionTable(node: any, fields: Record<string, string>): void {
   const rows: any[] = Array.isArray(node?.content) ? node.content : [];
   const dataRow = rows[1] ?? rows[0];
@@ -136,7 +151,10 @@ export function detectFindingDrafts(contentJson: any): Array<Record<string, unkn
     if (!current) continue;
 
     if (node.type === "table") {
-      const inAction = current.mode === "template" ? currentField === "action" : true;
+      // Tabel info laporan / tabel tanda tangan bukan Action Plan; tabel
+      // Action Plan hanya dibaca setelah bagian Action Plan atau bila
+      // header tabel memang berisi kolom Tindakan/PIC.
+      const inAction = !isSignatureTable(node) && (currentField === "action" || looksLikeActionPlanTable(node));
       if (inAction && !current.actionTableSeen) {
         const before = { ...current.fields };
         parseActionTable(node, current.fields);
@@ -171,6 +189,7 @@ export function detectFindingDrafts(contentJson: any): Array<Record<string, unkn
     const hit = labelled.find(([re]) => re.test(paraText));
     if (hit) {
       appendField(current.fields, hit[1], paraText.replace(hit[0], "$1"));
+      if (hit[1] === "action_plan") currentField = "action";
       current.hasField = true;
       continue;
     }

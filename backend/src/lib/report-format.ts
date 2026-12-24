@@ -528,22 +528,23 @@ export function buildTipTapDocFromPayload(payload: ReportPayload, picNames: Map<
   }
   const findings: Array<ReportFindingData | null> = payload.findings.length ? payload.findings : [null];
   findings.forEach((finding, fi) => {
-    content.push(ttHeading(2, `${fi + 1}. Temuan Audit`));
+    const sectionBase = fi * 6;
+    content.push(ttHeading(2, `${sectionBase + 1}. Temuan Audit`));
     content.push(ttPara(finding ? (finding.kondisi || finding.judul || "[Uraian temuan audit]") : "[Uraian temuan audit]"));
     if (finding?.kategori?.trim()) content.push(ttPara(`Kategori: ${finding.kategori.trim()}`));
-    content.push(ttHeading(2, "Faktor Penyebab"));
+    content.push(ttHeading(2, `${sectionBase + 2}. Faktor Penyebab`));
     const causes = finding ? splitPayloadItems(finding.faktor) : [];
     if (causes.length) causes.forEach((c) => content.push(ttPara(c))); else content.push(ttPara("[Faktor penyebab]"));
-    content.push(ttHeading(2, "Indikasi Risiko"));
+    content.push(ttHeading(2, `${sectionBase + 3}. Indikasi Risiko`));
     const impacts = finding ? splitPayloadItems(finding.indikasi_risiko) : [];
     if (impacts.length) impacts.forEach((c) => content.push(ttPara(c))); else content.push(ttPara("[Indikasi risiko]"));
     if (finding && ["Tinggi", "Menengah", "Rendah"].includes(finding.indikasi)) content.push(ttPara(`Risiko: ${finding.indikasi}`));
-    content.push(ttHeading(2, "Rekomendasi"));
+    content.push(ttHeading(2, `${sectionBase + 4}. Rekomendasi`));
     const recs = finding ? splitPayloadItems(finding.rekomendasi) : [];
     if (recs.length) recs.forEach((c) => content.push(ttPara(c))); else content.push(ttPara("[Rekomendasi]"));
-    content.push(ttHeading(2, "Tanggapan Manajemen"));
+    content.push(ttHeading(2, `${sectionBase + 5}. Tanggapan Manajemen`));
     content.push(ttPara(finding?.konfirmasi_isi?.trim() || "[Tanggapan manajemen]"));
-    content.push(ttHeading(2, "Action Plan"));
+    content.push(ttHeading(2, `${sectionBase + 6}. Action Plan`));
     const plans = finding?.action_plans ?? [];
     const rows: TipTapNode[] = [ttRow(["No", "Tindakan", "PIC", "Target Selesai", "Status"], true)];
     if (plans.length) {
