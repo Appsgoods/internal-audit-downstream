@@ -1057,7 +1057,7 @@ export default function LaporanDetail({ user }: { user: User }) {
             </p>
           </div>
           <div className="mt-3 pt-3 border-t border-slate-900/10 dark:border-white/[0.1]">
-        <!-- Format Laporan link dipindah ke top bar editor -->
+        {/* Format Laporan link dipindah ke top bar editor */}
       </div>
         </div>
           </div>

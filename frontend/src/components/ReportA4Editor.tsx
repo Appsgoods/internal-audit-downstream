@@ -12,6 +12,12 @@ import TableCell from "@tiptap/extension-table-cell";
 import Placeholder from "@tiptap/extension-placeholder";
 import TipTapLink from "@tiptap/extension-link";
 import TipTapImage from "@tiptap/extension-image";
+import Subscript from "@tiptap/extension-subscript";
+import Superscript from "@tiptap/extension-superscript";
+import Highlight from "@tiptap/extension-highlight";
+import TextStyle from "@tiptap/extension-text-style";
+import FontFamily from "@tiptap/extension-font-family";
+import FontSize from "../lib/fontSize";
 import AppIcon from "./icons";
 import { CommentMark } from "../lib/commentMark";
 import { api, apiPublicUrl, getToken, saveBlob } from "../lib/api";
@@ -31,15 +37,15 @@ const STORAGE_VERSION = 1;
 
 const TEMPLATE_HTML = `
 <!-- COVER PAGE (Halaman 1) -->
-<div style="position: relative; width: 210mm; min-height: 297mm; padding: 15mm 15mm 15mm 18mm; font-family: Tahoma, 'Segoe UI', Arial, sans-serif; font-size: 9pt; line-height: 1.12; color: #111;">
+<div class="report-page" style="padding: 0; margin: 0;">
   <!-- Logo CBI Group kiri atas (30mm x 30mm) -->
   <div style="position: absolute; left: 15mm; top: 15mm; width: 30mm; height: 30mm; background: #003366; color: white; font-size: 10pt; display: flex; align-items: center; justify-content: center;">
     [Logo CBI Group]
   </div>
-  <div style="margin-top: 10pt; text-align: center;">
+  <div style="margin-top: 10pt; text-align: center; font-style: italic;">
     Karya Nyata Untuk Negeri
   </div>
-  <div style="margin-top: 22pt; text-align: center;">
+  <div style="margin-top: 22pt; text-align: center; font-weight: bold;">
     CITRA BORNEO UTAMA
   </div>
   <div style="margin-top: 18mm; text-align: center; text-transform: uppercase; letter-spacing: 1mm; font-size: 14pt; font-weight: bold;">
@@ -69,59 +75,279 @@ const TEMPLATE_HTML = `
 </div>
 <!-- END COVER PAGE -->
 
-<!-- EDITOR CONTENT (dimulai setelah cover) -->
-<h1>LAPORAN HASIL AUDIT</h1>
-<p style="text-align: center; font-size: 9pt; letter-spacing: 0.2em; color: #64748b;">INTERNAL USE ONLY</p>
-<table>
-  <tbody>
-    <tr><th>Judul Audit</th><td>GENERAL AUDIT PT. CBU</td></tr>
-    <tr><th>No. Dokumen</th><td>ST-001/IA/DS</td></tr>
-    <tr><th>Periode Audit</th><td>23 Desember 2026 s.d. 31 Desember 2026</td></tr>
-    <tr><th>Tanggal Pemeriksaan</th><td>2026-12-24</td></tr>
-    <tr><th>Auditor</th><td>Yuda Tri Utomo — Supervisor</td></tr>
-  </tbody>
-</table>
-<h2>Dasar Pemeriksaan</h2>
-<p>Surat Tugas No. ST-001/IA/DS tanggal 23 Desember 2026</p>
-<h2>Ruang Lingkup</h2>
-<p>Prosedur dan dokumen pendukung atas transaksi pada area yang diperiksa.</p>
-<h2>Kepatuhan terhadap kebijakan dan prosedur internal yang berlaku.</p>
-<h2>Pengujian atas data pendukung yang diserahkan oleh unit terkait.</p>
-<h2>Tujuan Pemeriksaan</h2>
-<p>Menilai efisiensi dan efektivitas pengendalian internal pada area yang diperiksa.</p>
-<p>Memastikan kepatuhan terhadap kebijakan, prosedur, dan ketentuan yang berlaku.</p>
-<p>Mengidentifikasi risiko dan peluang perbaikan beserta rekomendasi tindak lanjut.</p>
-<h2>Teknik Pemeriksaan</h2>
-<p>Analisis dokumen dan data pendukung.</p>
-<p>Wawancara dan konfirmasi dengan pihak terkait.</p>
-<p>Pengujian sampel atas transaksi terpilih.</p>
-<p>Observasi lapangan bila diperlukan.</p>
-<h2>Latar Belakang</h2>
-<p>Area PT. CBU merupakan bagian yang diawasi melalui penugasan audit ST-001/IA/DS. Pemeriksaan ini menilai pengendalian internal, kepatuhan, dan keandalan data pada area tersebut.</p>
-<h2>Overview</h2>
-<p>Pemeriksaan dilakukan atas 1 temuan yang berasal dari penugasan ST-001/IA/DS. Rincian temuan, faktor penyebab, indikasi risiko, rekomendasi, dan action plan diuraikan pada bagian berikut.</p>
-<h2>Sumber Data</h2>
-<p>Dokumen dan data yang diserahkan oleh unit terkait serta hasil konfirmasi selama pemeriksaan.</p>
-<h2>1. Temuan Audit</h2>
-<p><Uraian temuan audit></p>
-<h2>2. Faktor Penyebab</h2>
-<p><Faktor penyebab></p>
-<h2>3. Indikasi Risiko</h2>
-<p><Indikasi risiko></p>
-<h2>4. Rekomendasi</h2>
-<p><Rekomendasi></p>
-<h2>5. Tanggapan Manajemen</h2>
-<p><Tanggapan manajemen></p>
-<table>
-  <thead><tr><th>No</th><th>Tindakan</th><th>PIC</th><th>Target Selesai</th><th>Status</th></tr></thead>
-  <tbody><tr><td>1</td><td><Tindakan></td><td><PIC></td><td><Target selesai></td><td><Status></td></tr></tbody>
-</table>
-`.trim();<h2>6. Action Plan</h2>
-<table>
-  <thead><tr><th>No</th><th>Tindakan</th><th>PIC</th><th>Target Selesai</th><th>Status</th></tr></thead>
-  <tbody><tr><td>1</td><td><Tindakan></td><td><PIC></td><td><Target selesai></td><td><Status></td></tr></tbody>
-</table>
-`.trim();
+<!-- EXECUTIVE SUMMARY (Halaman 2) -->
+<div class="report-page">
+  <!-- Logo PT CBU kecil kanan atas (±20×20mm) -->
+  <div style="position: absolute; right: 15mm; top: 10mm; width: 20mm; height: 20mm; background: #003366; color: white; font-size: 8pt; display: flex; align-items: center; justify-content: center; border-radius: 50%;">
+    PT CBU
+  </div>
+  <div style="margin-top: 16mm; text-align: center; font-size: 12pt; font-weight: bold; letter-spacing: 1mm;">
+    EXECUTIVE SUMMARY
+  </div>
+  <div style="margin-top: 8pt; text-align: center; font-size: 9pt;">
+    Pangkalan Bun, 01 Oktober 2026
+  </div>
+  <!-- Memo: Kepada / Tembusan / Dari / Perihal -->
+  <div style="margin-top: 8pt; font-size: 9pt;">
+    <div style="font-weight: bold;">Kepada Yth,</div>
+    <div style="margin-left: 8mm;">CEO PT. Citra Borneo Utama, Tbk</div>
+    <div style="margin-top: 6pt; font-weight: bold;">Tembusan :</div>
+    <div style="margin-left: 8mm;">- CEO CBI Group</div>
+    <div style="margin-left: 8mm;">- CEO PT. Sawit Sumbermas Sarana, Tbk</div>
+    <div style="margin-left: 8mm;">- GM PT CBU Tbk</div>
+    <div style="margin-left: 8mm;">- FC PT CBU Tbk</div>
+    <div style="margin-left: 8mm;">- Group Head Internal Audit</div>
+    <div style="margin-left: 8mm;">- File</div>
+    <table style="margin-top: 6pt; border-collapse: collapse; font-size: 9pt; width: 100%;">
+      <tbody>
+        <tr>
+          <td style="width: 26mm; padding: 0.3mm 0; vertical-align: top;">Dari</td>
+          <td style="width: 4mm; padding: 0.3mm 0; vertical-align: top;">:</td>
+          <td style="padding: 0.3mm 0; vertical-align: top;">Head of Internal Audit PT CBU Tbk</td>
+        </tr>
+        <tr>
+          <td style="padding: 0.3mm 0; vertical-align: top;">Perihal</td>
+          <td style="padding: 0.3mm 0; vertical-align: top;">:</td>
+          <td style="padding: 0.3mm 0; vertical-align: top;">Executive Summary - Audit Report No. 005/CBU/AR-IR/X/2026 PT Citra Borneo Utama, Tbk</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <div style="margin-top: 8pt; font-size: 9pt; text-align: justify;">
+    Dengan hormat,
+  </div>
+  <div style="margin-top: 4pt; font-size: 9pt; text-align: justify; line-height: 1.5;">
+    Kami telah melakukan pemeriksaan kinerja dan produktivitas Kernel Crushing Plant (KCP) periode 01 Januari 2025 – 31 Juli 2026. Pemeriksaan meliputi evaluasi dokumen, pengamatan lapangan, permintaan keterangan kepada pejabat terkait, serta berbagai pendekatan lain yang sistematis dan teratur yang kami pandang perlu untuk mengevaluasi data dan pengembangan informasi.
+  </div>
+  <div style="margin-top: 6pt; font-size: 9pt; text-align: justify; line-height: 1.5;">
+    Berdasarkan hasil pemeriksaan, terdapat beberapa permasalahan yang perlu ditindaklanjuti dan perlu menjadi perhatian semua pihak yaitu:
+  </div>
+  <!-- Tabel ringkasan: No 8% | RINGKASAN 92% -->
+  <table class="report-table" style="width: 100%; border-collapse: collapse; margin-top: 6pt; font-size: 8.5pt; table-layout: fixed;">
+    <thead>
+      <tr>
+        <th style="width: 8%; border: 0.5pt solid #000; padding: 1.2mm 1.5mm; text-align: center; font-weight: bold; background: #F2F2F2;">No</th>
+        <th style="width: 92%; border: 0.5pt solid #000; padding: 1.2mm 1.5mm; text-align: center; font-weight: bold; background: #F2F2F2;">RINGKASAN</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td style="border: 0.5pt solid #000; padding: 1.2mm 1.5mm; text-align: center; vertical-align: top;">1</td>
+        <td style="border: 0.5pt solid #000; padding: 1.2mm 1.5mm; text-align: justify; vertical-align: top;">
+          <div style="font-weight: bold; margin-bottom: 1.2mm;">Kapasitas Olah KCP Periode Januari 2025 s.d. Juli 2026 Sebesar 301 MT/Hari atau 75% Dari Targetnya 400 MT/Hari (Indikasi Risiko : Tinggi)</div>
+          <div>Kapasitas olah KCP belum mencapai target karena keterbatasan pasokan bahan baku dan gangguan operasional lini produksi.</div>
+          <div style="font-weight: bold; margin-top: 1.5mm;">Faktor Penyebab :</div>
+          <div style="margin-left: 6mm;">• Keterbatasan pasokan bahan baku TBS</div>
+          <div style="margin-left: 6mm;">• Gangguan operasional lini produksi</div>
+          <div style="font-weight: bold; margin-top: 1.5mm;">Indikasi Risiko :</div>
+          <div style="margin-left: 6mm;">• Tinggi</div>
+        </td>
+      </tr>
+      <tr>
+        <td style="border: 0.5pt solid #000; padding: 1.2mm 1.5mm; text-align: center; vertical-align: top;">2</td>
+        <td style="border: 0.5pt solid #000; padding: 1.2mm 1.5mm; text-align: justify; vertical-align: top;">
+          <div style="font-weight: bold; margin-bottom: 1.2mm;">Adanya kerusakan Gearbox pada periode Januari s.d. Agustus 2025 yang memerlukan ganti bagian major (Indikasi Risiko : Tinggi)</div>
+          <div>Kerusakan Gearbox memerlukan penggantian bagian major yang berdampak pada waktu henti produksi.</div>
+          <div style="font-weight: bold; margin-top: 1.5mm;">Faktor Penyebab :</div>
+          <div style="margin-left: 6mm;">• Belum ditetapkannya minimum stok dan re-order point sparepart</div>
+          <div style="margin-left: 6mm;">• Pemeriksaan kondisi gearbox belum terjadwal</div>
+          <div style="font-weight: bold; margin-top: 1.5mm;">Indikasi Risiko :</div>
+          <div style="margin-left: 6mm;">• Tinggi</div>
+        </td>
+      </tr>
+      <tr>
+        <td style="border: 0.5pt solid #000; padding: 1.2mm 1.5mm; text-align: center; vertical-align: top;">3</td>
+        <td style="border: 0.5pt solid #000; padding: 1.2mm 1.5mm; text-align: justify; vertical-align: top;">
+          <div style="font-weight: bold; margin-bottom: 1.2mm;">Penerapan half-line menurunkan kapasitas produksi KCP (Indikasi Risiko : Sedang)</div>
+          <div>Penerapan half-line pada lini produksi menurunkan kapasitas produksi KCP.</div>
+          <div style="font-weight: bold; margin-top: 1.5mm;">Faktor Penyebab :</div>
+          <div style="margin-left: 6mm;">• Keterbatasan peralatan pendukung lini produksi</div>
+          <div style="font-weight: bold; margin-top: 1.5mm;">Indikasi Risiko :</div>
+          <div style="margin-left: 6mm;">• Sedang</div>
+        </td>
+      </tr>
+      <tr>
+        <td style="border: 0.5pt solid #000; padding: 1.2mm 1.5mm; text-align: center; vertical-align: top;">4</td>
+        <td style="border: 0.5pt solid #000; padding: 1.2mm 1.5mm; text-align: justify; vertical-align: top;">
+          <div style="font-weight: bold; margin-bottom: 1.2mm;">Kenaikan harga CPKO berdampak pada kenaikan biaya operasional KCP (Indikasi Risiko : Tinggi)</div>
+          <div>Fluktuasi harga pasar CPKO mempengaruhi biaya operasional KCP.</div>
+          <div style="font-weight: bold; margin-top: 1.5mm;">Faktor Penyebab :</div>
+          <div style="margin-left: 6mm;">• Fluktuasi harga pasar CPKO</div>
+          <div style="font-weight: bold; margin-top: 1.5mm;">Indikasi Risiko :</div>
+          <div style="margin-left: 6mm;">• Tinggi</div>
+        </td>
+      </tr>
+      <tr>
+        <td style="border: 0.5pt solid #000; padding: 1.2mm 1.5mm; text-align: center; vertical-align: top;">5</td>
+        <td style="border: 0.5pt solid #000; padding: 1.2mm 1.5mm; text-align: justify; vertical-align: top;">
+          <div style="font-weight: bold; margin-bottom: 1.2mm;">Tim Maintenance dan Tim Produksi belum menetapkan minimum stok dan re-order point sparepart (Indikasi Risiko : Sedang)</div>
+          <div>Belum ditetapkannya minimum stok dan re-order point sparepart berpotensi menimbulkan kerusakan lebih lanjut.</div>
+          <div style="font-weight: bold; margin-top: 1.5mm;">Faktor Penyebab :</div>
+          <div style="margin-left: 6mm;">• Belum tersedianya prosedur pengadaan sparepart yang tegas</div>
+          <div style="font-weight: bold; margin-top: 1.5mm;">Indikasi Risiko :</div>
+          <div style="margin-left: 6mm;">• Sedang</div>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <div style="margin-top: 8pt; font-size: 9pt; text-align: justify; line-height: 1.5;">
+    Demikian Executive Summary ini kami sampaikan. Atas perhatian dan kerja sama Bapak/Ibu, kami ucapkan terima kasih.
+  </div>
+  <!-- Best Regards + area TTD 3-4 cm, rata kanan -->
+  <div style="margin-top: 10pt; text-align: right; font-size: 9pt;">
+    Best Regards,
+  </div>
+  <div style="margin-top: 4pt; text-align: right;">
+    <div style="height: 30mm; width: 70mm; border: 0.5pt dashed #9ca3af; margin-left: auto;"></div>
+  </div>
+  <div style="margin-top: 4pt; text-align: right; font-size: 9pt;">
+    <div style="font-weight: bold; text-decoration: underline;">Trisnawan Partogi</div>
+  </div>
+  <div style="margin-top: 2pt; text-align: right; font-size: 9pt;">
+    Head of Internal Audit
+  </div>
+  <div style="margin-top: 2pt; text-align: right; font-size: 9pt;">
+    PT CBU Tbk
+  </div>
+</div>
+<!-- END EXECUTIVE SUMMARY -->
+
+<!-- SECTION A-F: Audit Report Detail (Halaman 3+) -->
+<!-- 6.1 Header halaman pertama Detail -->
+<!-- Logo PT CBU kecil di kanan atas -->
+<!-- AUDIT REPORT ← 11pt bold uppercase, underline -->
+<!-- PT CITRA BORNEO UTAMA, TBK ← 11pt bold uppercase -->
+<!-- GENERAL AUDIT KCP PLANT ← 10pt bold uppercase -->
+<!-- No. AR : 005/CBU/AR-IA/X/2026 ← 9pt, 2 kolom: label | value -->
+<!-- Tim Pemeriksa : Penanggung Jawab : Trisnawan -->
+<!-- Team Leader : Handrofo -->
+<!-- Anggota : Hendrik Simbolon -->
+<!-- : Anniy Nurin Najma -->
+<!-- : Yuda Tri Utomo -->
+<!-- Tanggal Pemeriksaan : 18 Agustus s/d 16 September 2026 -->
+<!-- Periode Pemeriksaan : 01 Januari 2025 s/d 31 Juli 2026 -->
+
+<!-- text -->
+<!-- - Layout 2 kolom: label kiri 38mm, colon 4mm, value kanan -->
+<!-- - Tim Pemeriksa multi-baris: Anggota pakai indentasi 6mm pada baris ke-2 dst -->
+<!-- - Setelah metadata → langsung ke section A -->
+
+<!-- 6.2 Struktur section A-F -->
+<!-- A. DASAR PEMERIKSAAN ← 11pt bold underline uppercase -->
+<!-- Surat tugas Internal Audit Head No.005/CBU/ST-IA/VII/2026 ← 9pt regular -->
+<!-- atau dalam list: -->
+<!-- Surat Tugas No. ... -->
+<!-- ... -->
+
+<!-- B. SCOPE PEMERIKSAAN ← 11pt bold underline uppercase -->
+<!-- Scope pemeriksaan sebagai berikut: -->
+<!-- ┌────┬────────────────────────────────────────────────┐ -->
+<!-- │ No │ Scope Pemeriksaan │ ← tabel 2 kolom -->
+<!-- ├────┼────────────────────────────────────────────────┤ -->
+<!-- │ 1 │ Perencanaan Produksi KCP Plant │ -->
+<!-- │ 2 │ Proses Produksi KCP Plant │ -->
+<!-- │ 4 │ Cost Produksi │ -->
+<!-- │ 5 │ Pengawasan Kualitas Produksi │ -->
+<!-- │ 6 │ Pelaporan Hasil Produksi │ -->
+<!-- └────┴────────────────────────────────────────────────┘ -->
+
+<!-- C. TUJUAN PEMERIKSAAN ← 11pt bold underline uppercase -->
+<!-- Mengevaluasi pencapaian target yang telah ditetapkan ← bullet dengan dash "-" -->
+<!-- Manajemen. -->
+<!-- Mengevaluasi kelayakan sistem, prosedur, data dan laporan serta memberikan rekomendasi perbaikan... -->
+<!-- Menilai dan menjaga aset perusahaan. -->
+<!-- Memberikan kesesuaian dengan kebijakan, prosedur, hukum dan aturan lainnya. -->
+<!-- Meningkatkan efisiensi operasional perusahaan. -->
+<!-- Memeriksa kesesuaian transaksi terhadap aturan yang ditetapkan perusahaan. -->
+
+<!-- D. TEKNIK PEMERIKSAAN ← 11pt bold underline uppercase -->
+<!-- Analisa Data -->
+<!-- Melakukan interview dengan pejabat terkait -->
+<!-- Pendekatan lain sistematis dan teratur -->
+
+<!-- E. LATAR BELAKANG ← 11pt bold underline uppercase -->
+<!-- Kernel Crushing Plant (KCP) PT. Citra Borneo Utama, Tbk ← paragraf 9pt justified -->
+<!-- (PT CBU) adalah Plant yang mengolah Palm Kernel (PK) menjadi Crude Palm Kernel Oil (CPKO) serta memiliki -->
+<!-- by product yaitu Palm Kernel Expeller (PKE).... -->
+<!-- [opsional] tabel data produksi baseline: -->
+<!-- ┌─────────┬────┬──────┬────────┬───────────┐ -->
+<!-- │ Periode │ PK │ Jam │ Hari │ Kapasitas │ -->
+<!-- │ │Feed│ Olah│ Olah │ Aktual │ -->
+<!-- └─────────┴────┴──────┴────────┴───────────┘ -->
+<!-- Sumber data : Daily Production dan COGS KCP Plant -->
+
+<!-- F. HASIL PEMERIKSAAN ← 11pt bold underline uppercase -->
+<!-- Overview ← 9.5pt bold (bukan underline) -->
+<!-- Dari hasil review produksi dan biaya diketahui ← paragraf 9pt justified -->
+<!-- bahwa realisasi produksi CPKO tahun 2025 -->
+<!-- mencapai 49,56% dari budget 58.480 ton dan todate -->
+<!-- Juli 2026 mencapai 59,33% dengan rincian berikut: -->
+
+<!-- [TABLE: Budget vs Aktual multi-header] -->
+<!-- ┌──────────┬─────┬──────────────────────────────┐ -->
+<!-- │ Parameter│ UoM │ Januari - Desember 2025 │ -->
+<!-- │ │ │ Aktual │ Budget │ % Pencapaian│ ← sub-header -->
+<!-- │ │ │ │ │ │ -->
+<!-- ├──────────┼─────┼──────────────────────────────┤ -->
+<!-- │ PK Olah │ MT │ 68.891 │ 136.000│ 50,66% │ -->
+<!-- │ CPKO Prod│ MT │ 28.983 │ 58.480 │ 49,56% │ -->
+<!-- │ Yield CPKO│ % │ 42,24% │ 43,00% │ -0,76% │ -->
+<!-- │ PKE Prod │ MT │ 37.098 │ 72.080 │ 51,47% │ -->
+<!-- │ ... │ ... │ ... │ ... │ ... │ -->
+<!-- └──────────┴─────┴──────────────────────────────┘ -->
+<!-- Sumber data : Daily Production dan COGS KCP Plant -->
+
+<!-- Dari hasil pemeriksaan biaya dan operasional, ← paragraf transisi -->
+<!-- ditemukan terdapat beberapa hal yang perlu -->
+<!-- menjadi perhatian dari manajemen yang dibahas -->
+<!-- pada berikut ini: -->
+
+<!-- Kapasitas Olah KCP Periode Januari 2025 s.d Juli 2026 Sebesar 301 MT/Hari atau 75% Dari -->
+<!-- Targetnya Budget 400 MT/Hari (Indikasi Risiko : Tinggi) -->
+<!-- Berdasarkan hasil pemeriksaan terhadap data --> -->
+<!-- produksi periode tahun 2025 sampai dengan Juli -->
+<!-- 2026, diketahui bahwa realisasi kapasitas -->
+<!-- produksi Kernel Crushing Plant (KCP) belum -->
+<!-- mencapai target yang ditetapkan sebesar 400 -->
+<!-- MT/hari secara konsisten. -->
+
+<!-- [TABLE data per bulan — dari findings.detail_tables] -->
+<!-- ┌─────────┬─────────┬──────────┬────────────┬──────────────┐ -->
+<!-- │ Periode │ PK Feed │ Jam Olah │ Hari Olah │ Kap Aktual │ -->
+<!-- │ │ (MT) │ (Jam/Hari)│ (Hari) │ (MT/Hari) │ -->
+<!-- │ (a) │ (b) │ (c) │ (d) │ (e) │ -->
+<!-- ├─────────┼─────────┼──────────┼────────────┼──────────────┤ -->
+<!-- │ Jan-25 │ 4.368,07│ 707 │ 29 │ 148 │ -->
+<!-- │ Feb-25 │ 3.057,33│ 499 │ 21 │ 147 │ -->
+<!-- │ ... │ ... │ ... │ ... │ ... │ -->
+<!-- │ Total │ 68.611 │ 6.251 │ 261 │ 263 │ -->
+<!-- └─────────┴─────────┴──────────┴────────────┴──────────────┘ -->
+<!-- Sumber Data : Daily Report Production KCP Plant -->
+
+<!-- text -->
+
+<!-- ### 6.4 Tabel multi-header (rowspan/colspan) -->
+<!-- Contoh Budget vs Aktual: -->
+<!-- ┌─────────┬─────────┬──────────┬────────────┬──────────────┐ -->
+<!-- │ Periode │ PK Feed │ Jam Olah │ Hari Olah │ Kap Aktual │ -->
+<!-- │ │ (MT) │ (Jam/Hari)│ (Hari) │ (MT/Hari) │ -->
+<!-- │ (a) │ (b) │ (c) │ (d) │ (e) │ -->
+<!-- ├─────────┼─────────┼──────────┼────────────┼──────────────┤ -->
+<!-- │ Jan-25 │ 4.368,07│ 707 │ 29 │ 148 │ -->
+<!-- │ Feb-25 │ 3.057,33│ 499 │ 21 │ 147 │ -->
+<!-- │ ... │ ... │ ... │ ... │ ... │ -->
+<!-- │ Total │ 68.611 │ 6.251 │ 261 │ 263 │ -->
+<!-- └─────────┴─────────┴──────────┴────────────┴──────────────┘ -->
+<!-- Sumber Data : Daily Report Production KCP Plant -->
+
+<!-- text -->
+<div class="report-doc">
+  <!-- Setiap halaman wrapper -->
+  <div class="report-page">
+    <placeholder />
+  </div>
+</div>
+`;
 
 type StoredDraft = { version: number; contentJson: unknown; updatedAt: string };
 
@@ -192,11 +418,12 @@ function AlignGlyph({ align }: { align: "left" | "center" | "right" | "justify" 
   );
 }
 
-function Toolbar({ editor, onCreateComment, onExportWord, onResetTemplate }: {
+function Toolbar({ editor, onCreateComment, onExportWord, onResetTemplate, onFullscreen }: {
   editor: Editor;
   onCreateComment?: (input: { anchorId: string; quotedText: string; body: string; onCommentSaved?: () => void }) => void;
   onExportWord?: () => void;
   onResetTemplate?: () => void;
+  onFullscreen?: () => void;
 }) {
   const headingLevel = ([1, 2, 3] as const).find((level) => editor.isActive("heading", { level }));
   const blockValue = headingLevel ? `h${headingLevel}` : "paragraph";
@@ -204,29 +431,79 @@ function Toolbar({ editor, onCreateComment, onExportWord, onResetTemplate }: {
   const yUndoState = (() => { try { return yUndoPluginKey.getState(editor.state) as { undoManager?: { canUndo?: () => boolean; canRedo?: () => boolean } } | undefined; } catch { return undefined; } })();
   const canYUndo = yUndoState?.undoManager?.canUndo ? yUndoState.undoManager.canUndo() : false;
   const canYRedo = yUndoState?.undoManager?.canRedo ? yUndoState.undoManager.canRedo() : false;
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const toggleFullscreen = () => {
+    const next = !isFullscreen;
+    setIsFullscreen(next);
+    if (next) {
+      const viewDom = editor.view.dom;
+      viewDom.style.position = "fixed";
+      viewDom.style.top = "0";
+      viewDom.style.left = "0";
+      viewDom.style.width = "100%";
+      viewDom.style.height = "100%";
+      viewDom.style.zIndex = "9999";
+      document.body.style.overflow = "hidden";
+    } else {
+      const viewDom = editor.view.dom;
+      viewDom.style.position = "";
+      viewDom.style.top = "";
+      viewDom.style.left = "";
+      viewDom.style.width = "";
+      viewDom.style.height = "";
+      viewDom.style.zIndex = "";
+      document.body.style.overflow = "";
+    }
+    onFullscreen?.();
+  };
+  
   return (
     <>
       <ToolButton label="Undo" disabled={!canYUndo} onClick={() => { yUndo(editor.state); editor.view.focus(); }}>{"\u21B6"}</ToolButton>
       <ToolButton label="Redo" disabled={!canYRedo} onClick={() => { yRedo(editor.state); editor.view.focus(); }}>{"\u21B7"}</ToolButton>
-      <select
-        aria-label="Gaya paragraf"
-        className="field min-h-[36px] w-[132px] shrink-0 !py-1 text-xs"
-        value={blockValue}
-        onChange={(e) => {
-          const v = e.target.value;
-          if (v === "paragraph") editor.chain().focus().setParagraph().run();
-          else editor.chain().focus().setHeading({ level: Number(v.slice(1)) as 1 | 2 | 3 }).run();
-        }}
-      >
-        <option value="paragraph">Paragraf</option>
-        <option value="h1">Judul 1</option>
-        <option value="h2">Judul 2</option>
-        <option value="h3">Judul 3</option>
-      </select>
-      {divider}
-      <ToolButton label="Bold" active={editor.isActive("bold")} onClick={() => editor.chain().focus().toggleBold().run()}><span className="font-black">B</span></ToolButton>
-      <ToolButton label="Italic" active={editor.isActive("italic")} onClick={() => editor.chain().focus().toggleItalic().run()}><span className="italic">I</span></ToolButton>
-      <ToolButton label="Underline" active={editor.isActive("underline")} onClick={() => editor.chain().focus().toggleUnderline().run()}><span className="underline">U</span></ToolButton>
+      <div className="flex items-center gap-1">
+        <select
+          aria-label="Font family"
+          className="field min-h-[30px] w-[130px] shrink-0 !py-1 text-xs"
+          onChange={(e) => {
+            const fontFamily = e.target.value;
+            editor.chain().focus().setFontFamily(fontFamily).run();
+          }}
+        >
+          <option value="Times New Roman">Times New Roman</option>
+          <option value="Arial">Arial</option>
+          <option value="Aptos">Aptos</option>
+          <option value="Segoe UI">Segoe UI</option>
+          <option value="Tahoma">Tahoma</option>
+          <option value="Arial Black">Arial Black</option>
+        </select>
+        <select
+          aria-label="Font size"
+          className="field min-h-[30px] w-[80px] shrink-0 !py-1 text-xs"
+          onChange={(e) => {
+            const fontSize = e.target.value;
+            editor.chain().focus().setFontSize({ fontSize: fontSize.replace("pt", "") }).run();
+          }}
+        >
+          <option value="8pt">8pt</option>
+          <option value="9pt">9pt</option>
+          <option value="10pt">10pt</option>
+          <option value="11pt">11pt</option>
+          <option value="12pt">12pt</option>
+          <option value="14pt">14pt</option>
+          <option value="16pt">16pt</option>
+          <option value="18pt">18pt</option>
+          <option value="20pt">20pt</option>
+          <option value="22pt">22pt</option>
+        </select>
+      </div>
+      <div className="flex items-center gap-2">
+        <ToolButton label="Bold" active={editor.isActive("bold")} onClick={() => editor.chain().focus().toggleBold().run()}><span className="font-black">B</span></ToolButton>
+        <ToolButton label="Italic" active={editor.isActive("italic")} onClick={() => editor.chain().focus().toggleItalic().run()}><span className="italic">I</span></ToolButton>
+        <ToolButton label="Underline" active={editor.isActive("underline")} onClick={() => editor.chain().focus().toggleUnderline().run()}><span className="underline">U</span></ToolButton>
+        <ToolButton label="Strike" active={editor.isActive("strike")} onClick={() => editor.chain().focus().toggleStrike().run()}><span className="strikethrough">S</span></ToolButton>
+      </div>
       {divider}
       <ToolButton label="Bullet list" active={editor.isActive("bulletList")} onClick={() => editor.chain().focus().toggleBulletList().run()}><span aria-hidden="true">{"\u2022\u2261"}</span></ToolButton>
       <ToolButton label="Numbered list" active={editor.isActive("orderedList")} onClick={() => editor.chain().focus().toggleOrderedList().run()}><span aria-hidden="true">1{"\u2261"}</span></ToolButton>
@@ -237,19 +514,23 @@ function Toolbar({ editor, onCreateComment, onExportWord, onResetTemplate }: {
         </ToolButton>
       ))}
       {divider}
-      <ToolButton label="Sisipkan tabel" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><span aria-hidden="true">{"\u25A6"}</span> Insert Table</ToolButton>
-      <ToolButton
-        label="Sisipkan tautan"
-        active={editor.isActive("link")}
-        onClick={() => {
-          const current = editor.getAttributes("link").href as string | undefined;
-          const url = window.prompt("URL tautan (kosongkan untuk melepas tautan):", current ?? "");
-          if (url === null) return;
-          if (!url.trim()) { editor.chain().focus().unsetLink().run(); return; }
-          const href = /^(https?:|mailto:)/i.test(url.trim()) ? url.trim() : `https://${url.trim()}`;
-          if (editor.state.selection.empty) editor.chain().focus().insertContent(`<a href="${href}">${href}</a>`).run();
-          else editor.chain().focus().extendMarkRange("link").setLink({ href }).run();
-        }}
+      <ToolButton label="Highlight" active={editor.isActive("highlight")} onClick={() => editor.chain().focus().toggleHighlight().run()}><span className="bg-slate-200 dark:bg-white/10 h-2 w-2 rounded">{/* Warna highlight */}</span></ToolButton>
+      {divider}
+      <ToolButton label="Subscript" active={editor.isActive("subscript")} onClick={() => editor.chain().focus().toggleSubscript().run()}><span aria-hidden="true">⁺</span></ToolButton>
+      {divider}
+      <ToolButton label="Superscript" active={editor.isActive("superscript")} onClick={() => editor.chain().focus().toggleSuperscript().run()}><span aria-hidden="true">⁺</span></ToolButton>
+      {divider}
+      <ToolButton label="Horiz. rule" onClick={() => editor.chain().focus().setHorizontalRule().run()}><span aria-hidden="true">{"─"}</span> HR</ToolButton>
+      {divider}
+      <ToolButton label="Sisipkan tautan" active={editor.isActive("link")} onClick={() => {
+        const current = editor.getAttributes("link").href as string | undefined;
+        const url = window.prompt("URL tautan (kosongkan untuk melepas tautan):", current ?? "");
+        if (url === null) return;
+        if (!url.trim()) { editor.chain().focus().unsetLink().run(); return; }
+        const href = /^(https?:|mailto:)/i.test(url.trim()) ? url.trim() : `https://${url.trim()}`;
+        if (editor.state.selection.empty) editor.chain().focus().insertContent(`<a href="${href}">${href}</a>`).run();
+        else editor.chain().focus().extendMarkRange("link").setLink({ href }).run();
+      }}
       >
         <AppIcon name="link" className="h-4 w-4" />
       </ToolButton>
@@ -282,6 +563,14 @@ function Toolbar({ editor, onCreateComment, onExportWord, onResetTemplate }: {
       )}
       {onExportWord && <ToolButton label="Export .docx" onClick={onExportWord}>Export .docx</ToolButton>}
       {onResetTemplate && <ToolButton label="Reset ke template awal" onClick={onResetTemplate}>Reset Template</ToolButton>}
+      <ToolButton
+        label="Fullscreen"
+        title={isFullscreen ? "Keluar fullscreen" : "Masuk fullscreen"}
+        active={isFullscreen}
+        onClick={toggleFullscreen}
+      >
+        {isFullscreen ? "\u25d4" : "\u25c6"}
+      </ToolButton>
       <ToolButton label="Hapus format" onClick={() => { if (!window.confirm("Bersihkan akan menghapus semua format (teks menebal, daftar, tabel, dan elemen non-teks)? Konten teks tetap ada.")) return; editor.chain().focus().unsetAllMarks().clearNodes().run(); }}>Bersihkan</ToolButton>
     </>
   );
@@ -653,7 +942,16 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
     }
   }, [storageKey]);
 
-  const editor = useEditor({
+  const wordExtensions = [
+  TextStyle,
+  FontFamily,
+  FontSize,
+  Highlight,
+  Subscript,
+  Superscript,
+];
+
+const editor = useEditor({
     extensions: [
       StarterKit.configure({ heading: { levels: [1, 2, 3] }, history: false }),
       Underline,
@@ -665,6 +963,7 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
       Placeholder.configure({ placeholder: "Mulai menulis laporan…" }),
       TipTapLink.configure({ openOnClick: false, HTMLAttributes: { rel: "noopener noreferrer", target: "_blank" } }),
       TipTapImage.configure({ inline: false }),
+      ...wordExtensions,
       CommentMark,
       // Urutan dibalik dari urutan init yang diinginkan (sync -> cursor -> undo)
       // karena ExtensionManager TipTap menginisialisasi plugin ekstensi dalam
@@ -830,8 +1129,6 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
       } finally {
         bridgeBusyRef.current = false;
       }
-      // Log activity: content edited via autosave/save
-      void logActivity("edit_content", { source: "save", saved: true });
       return;
     }
     const version = serverVersionRef.current;
@@ -961,6 +1258,7 @@ export default function ReportA4Editor({ reportId, status, reportTitle, collabor
                 .then((blob) => saveBlob(blob, `laporan-${reportId}.docx`))
                 .catch(() => notify.error("Gagal membuat file Word"));
             }}
+            onFullscreen={() => {}}
           />
         </div>
         <div className="flex shrink-0 items-center gap-1.5 pl-2 text-[11px] font-medium text-slate-500 dark:text-slate-400" aria-live="polite">

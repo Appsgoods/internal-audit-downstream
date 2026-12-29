@@ -668,7 +668,7 @@ export function buildReportPages(ctx: ReportContext, opts: ReportOptions): strin
 export const REPORT_CSS = `
 .report-doc { font-family: Tahoma, "Segoe UI", Arial, sans-serif; /* dokumen formal tetap Tahoma */ font-size: 9pt; line-height: 1.12; color: #111; }
 .report-doc * { box-sizing: border-box; }
-.report-page { width: 210mm; min-height: 297mm; margin: 0 auto; padding: 15mm 15mm 15mm 18mm; background: #fff; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.report-page { width: 210mm; min-height: 297mm; margin: 0 auto; padding: 15mm 15mm 15mm 18mm; background: #fff; display: flex; flex-direction: column; overflow-wrap: anywhere; position: relative; }
 .report-doc img, .report-doc svg, .report-doc canvas { max-width: 100%; height: auto; }
 .report-body { flex: 1; }
 .report-footer { margin-top: 5mm; text-align: center; font-size: 8pt; color: #111; }

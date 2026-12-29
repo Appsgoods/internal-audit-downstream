@@ -767,6 +767,7 @@ app.put("/:id/a4-content", async (c) => {
   }
   await c.env.DB.prepare("UPDATE audit_reports SET content_version = content_version + 1, updated_at = ? WHERE id = ?")
     .bind(now, report.id).run();
+  await writeCollabLog(c.env.DB, user, "A4_CONTENT_EDITED", "Mengedit konten editor A4", report.id, { version: expected + 1, sectionKey: A4_SECTION_KEY });
   return c.json({ data: { version: expected + 1, updated_at: now }, message: "Konten editor tersimpan" });
 });
 
